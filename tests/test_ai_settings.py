@@ -92,3 +92,36 @@ def test_system_prompt_carries_the_setup(monkeypatch):
         raise AssertionError("too long notes accepted")
     except SettingsError:
         pass
+
+
+def test_analyst_knows_suricata_sees_dns_before_the_nat_redirect():
+    # a Suricata / LAN-side hit to 1.1.1.1:53 is the client's intended destination, not proof of a DNS bypass
+    assert "BEFORE NAT port forwards" in ai.SYSTEM_PROMPT and "LEAVING towards the internet" in ai.SYSTEM_PROMPT
+    assert "no proof of isolation" in ai.SYSTEM_PROMPT
+
+
+def test_setup_summary_names_the_dns_redirect():
+    rule = "rdr lan udp any → any:53 ⇒ 127.0.0.1:53 (Force DNS)"
+    s = Settings(opnsense_url="https://fw", opnsense_api_key="k", opnsense_api_secret="s")
+    text = ai.setup_summary(s, dns_redirects=[rule])
+    assert rule in text and "answered by the user's own resolver" in text
+    # privacy mode: the system prompt is not pseudonymized, so no rule details
+    private = ai.setup_summary(s, dns_redirects=[rule], private=True)
+    assert rule not in private and "1 rule(s)" in private
+    assert "no OPNsense NAT port forward sends port 53" in ai.setup_summary(s, dns_redirects=[])
+    # unknown (no snapshot) or OPNsense not set up: nothing said
+    assert "DNS redirect" not in ai.setup_summary(s) and "DNS redirect" not in ai.setup_summary(Settings(), dns_redirects=[rule])
+
+
+def test_system_prompt_reads_the_nat_rule_snapshot(monkeypatch):
+    class Pool:
+        async def fetch(self, sql, *args):
+            return []
+
+        async def fetchrow(self, sql, *args):
+            assert args == ("nat_rules",)
+            return {"data": [{"interface": "lan", "protocol": "TCP/UDP", "destination_port": "53",
+                              "target": "127.0.0.1", "local-port": "53", "descr": "Force DNS"}]}
+    monkeypatch.setattr(db, "pool", lambda: Pool())
+    prompt = asyncio.run(ai.Analyst(Settings(opnsense_url="https://fw", opnsense_api_key="k", opnsense_api_secret="s")).system_message(False))
+    assert "DNS redirect (OPNsense NAT port forwards" in prompt and "Force DNS" in prompt

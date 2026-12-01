@@ -23,6 +23,12 @@ fail2ban switched off in SWAG) is treated the same. It is also told that SWAG's 
 called (e.g. `lookingglass.log` from [the site name in every request](swag.md#optional-the-site-name-in-every-request)),
 are SWAG's request logs for all its sites, not Looking Glass's own traffic.
 
+With the OPNsense API set up, it is also told which NAT port forwards redirect DNS (port 53) to your own resolver
+(read with the *Firewall: NAT: Port Forward* privilege; in privacy mode only how many rules there are). Suricata on a
+LAN interface sees packets *before* that redirect, so a Suricata hit to `1.1.1.1:53` is where the device wanted to
+go, not where the packet ended up. The analyst only calls something a DNS bypass when the firewall logged port 53 /
+853 traffic leaving on the WAN, the same check the `dns_bypass` detection makes.
+
 **Settings › AI analyst › Notes for the analyst**: a few short lines of your own facts it should always take into
 account, e.g. *Looking Glass is only reachable over the VPN* or *the NAS uploads to the cloud every night at 2:00*.
 They are sent with every question, so keep them short (at most 2,000 characters). For a single alert, a comment on
