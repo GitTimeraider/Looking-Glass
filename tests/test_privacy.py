@@ -139,7 +139,7 @@ def test_analyst_sends_only_pseudonyms_and_answers_with_real_values(monkeypatch)
     async def fake_session(_s):
         return sess
 
-    async def fake_prompt(self):
+    async def fake_prompt(self, *_):
         return "system"
 
     async def fake_tool(name, args, *_):
@@ -185,7 +185,7 @@ def test_analyst_sends_only_pseudonyms_and_answers_with_real_values(monkeypatch)
 def test_privacy_off_sends_real_values(monkeypatch):
     sent = []
 
-    async def fake_prompt(self):
+    async def fake_prompt(self, *_):
         return "system"
 
     monkeypatch.setattr(Analyst, "_system_prompt", fake_prompt)
