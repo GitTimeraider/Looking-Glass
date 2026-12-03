@@ -117,7 +117,7 @@ function build(d) {
     const body = p.type === "stat" ? `<div class="grid kpis" id="p-${p.id}"></div>`
       : ["timeseries", "bar", "hbar", "pie"].includes(p.type) ? `<div class="chart-box${p.type === "hbar" ? " tall" : ""}"><canvas id="c-${p.id}"></canvas></div>`
       : `<div id="p-${p.id}"></div>`;
-    return p.type === "stat" ? `<div class="${span}">${body}</div>` : `<div class="card ${span}"><h3>${LG.esc(p.title || "")}${SORTABLE_CHARTS.includes(p.type) ? `<span data-sort-slot="${p.id}"></span>` : ""}<span class="sp"></span>${p.search ? `<input type="search" class="tsearch" data-search="${p.id}" placeholder="${LG.esc(p.search.placeholder || "Search…")}" value="${LG.esc(searchQ[p.id] || "")}" aria-label="Search ${LG.esc(p.title || "")}">` : ""}${p.type === "log" ? `${pageScope ? "" : fromToggle(p)}<a class="small" data-search-all="${p.id}" href="${logSearchUrl(d, p)}">search all →</a>` : ""}</h3>${body}</div>`;
+    return p.type === "stat" ? `<div class="${span}">${body}</div>` : `<div class="card ${span}"><h3>${LG.esc(p.title || "")}${p.count ? `<span class="hcount" data-count="${p.id}" hidden></span>` : ""}${SORTABLE_CHARTS.includes(p.type) ? `<span data-sort-slot="${p.id}"></span>` : ""}<span class="sp"></span>${p.search ? `<input type="search" class="tsearch" data-search="${p.id}" placeholder="${LG.esc(p.search.placeholder || "Search…")}" value="${LG.esc(searchQ[p.id] || "")}" aria-label="Search ${LG.esc(p.title || "")}">` : ""}${p.type === "log" ? `${pageScope ? "" : fromToggle(p)}<a class="small" data-search-all="${p.id}" href="${logSearchUrl(d, p)}">search all →</a>` : ""}</h3>${body}</div>`;
   }).join("");
   box.querySelectorAll("[data-from]").forEach(seg => seg.querySelectorAll("button").forEach(b => b.onclick = () => {
     const id = seg.dataset.from, cur = logFrom(id);
@@ -232,6 +232,13 @@ function render(d, only) {
       LG.barChart("c-" + p.id, sorted, p.type === "hbar", base && (r => go(p, { ...base, ...rowFilters(p, r) })));
     } else if (p.type === "table") {
       const s = p.search ? searched(p, rows) : { rows, note: "", empty: "No data" };
+      // count in the title (Active bans): all rows the query returned (one per address), not only those shown / matching
+      const cnt = p.count && document.querySelector(`[data-count="${p.id}"]`);
+      if (cnt) {
+        const n = rows.length, more = p.count.limit && n >= p.count.limit;
+        cnt.innerHTML = `<b>${LG.num(n)}${more ? "+" : ""}</b> ${LG.esc(n === 1 ? p.count.one : p.count.many)}`;
+        cnt.hidden = false;
+      }
       LG.table("#p-" + p.id, tableCols(p), s.rows, s.empty, base && (r => go(p, { ...base, ...rowFilters(p, r) })),
                { sortAll: true, order: p.order });
       if (s.note) document.getElementById("p-" + p.id).insertAdjacentHTML("beforeend", `<div class="small muted" style="margin-top:6px">${LG.esc(s.note)}</div>`);
