@@ -488,6 +488,14 @@ FIELDS: list[Field] = [
           "trusted, named yourself, wrote notes for or gave their own "
           "alert limits are kept. A removed device that comes back is a new device again.",
           min=0, max=3650),
+    Field("login_quiet_trusted_opnsense", "data", "No login alert for OPNsense logins from trusted devices", "bool",
+          "A successful login to OPNsense (web GUI, SSH, API) from a device you marked trusted on the Devices page "
+          "raises no 'Login to …' alert. Only devices inside your network count; logins from the internet, failed "
+          "logins, brute force and 'login after failures' still alert. Also covers logins on other syslog hosts "
+          "that are not one of your Unraid servers."),
+    Field("login_quiet_trusted_unraid", "data", "No login alert for Unraid logins from trusted devices", "bool",
+          "The same for logins to an Unraid server (web GUI, SSH) - recognised by the server's name under "
+          "Settings › Unraid servers, or the host name in its URL."),
     Field("detection_interval", "data", "Detection interval (seconds)", "int", "", min=10, max=3600),
     Field("source_silence_hours", "data", "Alert when a source goes quiet (hours)", "int", "A source that normally sends "
           "something every hour (firewall, web server, DNS, Suricata …) but has sent nothing new for this long raises an "
