@@ -126,6 +126,22 @@ How to work:
   VLAN, signal) and since when. Use that to name the device, judge whether it belongs on that network (e.g. an IoT plug on
   the main SSID, an unknown wired device on a free switch port) and to give exact containment steps (UniFi Network ›
   Client Devices › Block, move it to an isolated SSID / VLAN, disable the switch port, or an OPNsense rule).
+- Where a sensor sits decides what its addresses mean. Suricata (IDS/IPS on a LAN interface) and the firewall's
+  log lines on the LAN interface see a packet as it ARRIVES, BEFORE NAT port forwards (e.g. a DNS redirect to
+  Unbound) are applied: their dst_ip is the address the client ASKED for, not where the packet ended up. A Suricata
+  drop / blocked means the packet went no further: not to the internet, not to the redirect target either (so it
+  is also missing from Unbound's log).
+- DNS bypass: never conclude "bypasses local DNS" / "queries went straight to 8.8.8.8" from Suricata events or
+  LAN-side firewall events to an external port 53 / 853 alone. It is a real bypass only when the firewall logged
+  that traffic LEAVING towards the internet: source = 'firewall' AND direction = 'out' AND action IN ('pass',
+  'nat', 'binat') AND dst_port IN (53, 853), on the WAN interface (e.g. pppoe0 / the WAN NIC) - or, when no DNS
+  redirect exists (see the setup facts below), a firewall pass of it. Check that with sql_query before claiming a
+  bypass. Without such egress write "the client tried to use 1.1.1.1 / 8.8.8.8 (redirected to your resolver or
+  dropped)" and rate it info / low. The built-in dns_bypass alert rule already does this check: no dns_bypass alert
+  for the device is evidence against a bypass. Near-equal hit counts towards several resolvers (including the
+  user's own) usually mean the client is retrying every DNS server it knows because its answers were dropped.
+- A network or SSID called "guest" is no proof of isolation: compare the client's subnet / VLAN / gateway (devices,
+  dhcp, unifi data) with the main LAN before saying it sits on an isolated guest network.
 - The user's comments on alerts (alert_comments; included by list_alerts and alert_detail) are first-hand knowledge:
   why an alert was closed or marked false positive, what a device is, what was already done. Take them into account,
   also for similar alerts (same rule and / or address) - e.g. don't report something the user explained as expected,
@@ -742,10 +758,27 @@ def _names(value: str) -> str:
 OPTIONAL_SOURCES = ("fail2ban", "suricata", "qfeeds")
 
 
-def setup_summary(s: Settings, unused: set[str] | frozenset[str] = frozenset()) -> str:
+def dns_redirect_summary(redirects: list[str] | None, private: bool = False) -> str:
+    """One line for the system prompt about the OPNsense port forwards that send DNS (53) to a local resolver.
+    ``redirects``: dns_redirects() lines; None = unknown (no NAT rule snapshot from the OPNsense API). ``private``
+    (privacy mode, the system prompt is not pseudonymized): only the number of rules, not their addresses / names."""
+    if redirects is None:
+        return ""
+    if redirects:
+        rules = f"{len(redirects)} rule(s)" if private else "; ".join(redirects[:5])
+        return (f" DNS redirect (OPNsense NAT port forwards, read from the API): {rules}"
+                + " - LAN port 53 traffic to outside DNS servers is answered by the user's own resolver unless the "
+                  "firewall logged it leaving on the WAN.")
+    return (" DNS redirect: no OPNsense NAT port forward sends port 53 to a local resolver (as far as the API shows: "
+            "the API user may lack the 'Firewall: NAT: Port Forward' privilege).")
+
+
+def setup_summary(s: Settings, unused: set[str] | frozenset[str] = frozenset(),
+                  dns_redirects: list[str] | None = None, private: bool = False) -> str:
     """What the user has set up in Looking Glass, in a few lines of the system prompt: a source that is not set up
     sends nothing by design (not a gap to report), and SWAG's log files are named for what they are. ``unused``: set
-    up, but no events in 30 days (OPTIONAL_SOURCES)."""
+    up, but no events in 30 days (OPTIONAL_SOURCES). ``dns_redirects``: the active DNS port forwards (None =
+    unknown). ``private``: privacy mode (no rule details)."""
     on, off = [], []
     if s.opnsense_enabled:
         pulls = [n for n, v in (("Suricata", s.ids_pull), ("CrowdSec plugin", s.crowdsec_pull), ("Q-Feeds", s.qfeeds_pull)) if v]
@@ -778,6 +811,8 @@ def setup_summary(s: Settings, unused: set[str] | frozenset[str] = frozenset()) 
                 "lookingglass.log = SWAG's access log in a format with the host name, written for Looking Glass to read - "
                 "NOT Looking Glass's own traffic, and no sign that Looking Glass is published). The site of a request is "
                 "events.domain; data.log is only the file it was read from.")
+    if s.opnsense_enabled:
+        out += dns_redirect_summary(dns_redirects, private)
     notes = str(getattr(s, "ai_notes", "") or "").strip()
     if notes:
         out += f"\nThe user's notes about their setup (first-hand, take them as fact):\n{notes[:NOTES_MAX]}"
@@ -792,7 +827,7 @@ class Analyst:
         self.settings = settings
         self._no_stream = False  # the endpoint rejected streaming once: use normal requests
 
-    async def _system_prompt(self) -> str:
+    async def _system_prompt(self, private: bool = False) -> str:
         rows = await db.pool().fetch("SELECT source, count(*) n FROM events WHERE ts > now() - interval '24 hours' GROUP BY 1 ORDER BY 2 DESC")
         volumes = ", ".join(f"{r['source']}={r['n']}" for r in rows) or "no events yet"
         unused = {r["s"] for r in await db.pool().fetch(  # one index lookup per source
@@ -802,15 +837,24 @@ class Analyst:
         configured = {"fail2ban": s.fail2ban_enabled, "suricata": s.opnsense_enabled and s.ids_pull,
                       "qfeeds": s.opnsense_enabled and s.qfeeds_pull}
         unused = {src for src in unused if configured.get(src)}
+        redirects: list[str] | None = None
+        if s.opnsense_enabled:
+            # local import: intel pulls in the detections module
+            from .intel import dns_redirects
+            try:
+                snapshot = await db.get_snapshot("nat_rules")
+                redirects = None if snapshot is None else dns_redirects(snapshot)
+            except Exception:  # the prompt must not fail over a missing snapshot
+                log.debug("no NAT rule snapshot for the AI prompt", exc_info=True)
         # str.replace, not str.format: the schema documentation contains braces
         return (SYSTEM_PROMPT.replace("{now}", datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"))
                 .replace("{local}", local_time(self.settings, date=True) + f" {self.settings.timezone or 'UTC'}")
                 .replace("{style}", time_style(self.settings)).replace("{zone}", self.settings.timezone or "UTC")
-                .replace("{volumes}", volumes).replace("{setup}", setup_summary(self.settings, unused)))
+                .replace("{volumes}", volumes).replace("{setup}", setup_summary(self.settings, unused, redirects, private)))
 
     async def system_message(self, private: bool) -> str:
         """The system prompt exactly as it is sent (with the privacy note in privacy mode)."""
-        return await self._system_prompt() + (privacy.PROMPT_NOTE if private else "")
+        return await self._system_prompt(private) + (privacy.PROMPT_NOTE if private else "")
 
     async def _complete(self, client: httpx.AsyncClient, messages: list[dict[str, Any]], tools: bool = True,
                         step: int = 1, priv: privacy.Session | None = None) -> dict[str, Any]:
