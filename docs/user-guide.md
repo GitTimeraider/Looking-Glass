@@ -102,6 +102,9 @@ A tour of the pages: overview, alerts, dashboards, infrastructure, devices, even
   Devices stay on the list until you **delete** them (Devices page, next to *edit*; what was learned about them goes
   too) or *Settings › Data & detection › Remove devices not seen for (days)* removes them (default 0 = never; trusted
   devices, devices you named, devices with notes and devices with a type or their own settings are kept).
+  *Settings › Data & detection › No login alert for OPNsense / Unraid logins from trusted devices* (two separate
+  switches, both off by default) stop the "Login to …" alert when you log in from a trusted device inside the network;
+  logins from the internet, failed logins and brute force still alert.
 * **Unraid** – see [Unraid](unraid.md).
 * **Settings › Data & detection › Backup** – one file with the database and the encryption key; see
   [Backup and restore](installation.md#backup-and-restore).

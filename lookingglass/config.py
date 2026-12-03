@@ -246,6 +246,8 @@ class Settings(BaseSettings):
     pkg_timeout: int = 30  # minutes per image
     retention_days: int = 30
     device_remove_days: int = 0
+    login_quiet_trusted_opnsense: bool = False  # no 'Login to …' alert for OPNsense logins from a trusted device
+    login_quiet_trusted_unraid: bool = False  # the same for logins to an Unraid server
     metrics_retention_days: int = 90
     detection_interval: int = 60
     source_silence_hours: int = 3  # alert when a normally continuous source sends nothing for this long (0 = off)

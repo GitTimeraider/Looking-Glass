@@ -10,6 +10,7 @@ import time
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from urllib.parse import urlsplit
 
 from . import alert_filters, db, event_filter, snooze
 from .parsers.common import real_name
@@ -545,6 +546,46 @@ def login_target(source: str, host: str | None, programs: Any = None) -> str:
     return f"{name} ({prog})" if prog and prog != name else name
 
 
+def login_system(source: str, host: str | None, unraid_hosts: set[str]) -> str | None:
+    """Which system a login went to, for the "trusted device" settings: "unraid", "opnsense" or None (VPN, UniFi)."""
+    if source != "auth":
+        return None
+    return "unraid" if host and host.strip().lower() in unraid_hosts else "opnsense"
+
+
+async def unraid_hosts() -> set[str]:
+    """Names an Unraid server's logins carry as host: its name in Settings and the host name in its URL (short and full)."""
+    names: set[str] = set()
+    try:
+        rows = await db.pool().fetch("SELECT name, url FROM unraid_servers")
+    except Exception:  # noqa: BLE001 - table missing on a very old database
+        return names
+    for r in rows:
+        if r["name"]:
+            names.add(r["name"].strip().lower())
+        hostname = (urlsplit(r["url"] or "").hostname or "").lower()
+        if hostname and not _is_ip(hostname):
+            names.update({hostname, hostname.split(".")[0]})
+    return names
+
+
+def _is_ip(text: str) -> bool:
+    try:
+        ipaddress.ip_address(text)
+        return True
+    except ValueError:
+        return False
+
+
+async def trusted_device(ip: str) -> bool:
+    """The address belongs to a device marked trusted on the Devices page."""
+    try:
+        return bool(await db.pool().fetchval(
+            "SELECT trusted FROM devices WHERE ip = $1::inet OR $1::inet = ANY(ips) ORDER BY last_seen DESC LIMIT 1", ip))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def entropy(s: str) -> float:
     if not s:
         return 0.0
@@ -949,10 +990,16 @@ class DetectionEngine:
         rows = await db.pool().fetch(
             "SELECT src_ip, username, source, program, host, count(*) AS n FROM events WHERE id > $1 AND id <= $2 "
             "AND action = 'login_success' AND src_ip IS NOT NULL GROUP BY 1, 2, 3, 4, 5", last, current)
+        quiet = {k for k, on in (("opnsense", getattr(self.settings, "login_quiet_trusted_opnsense", False)),
+                                 ("unraid", getattr(self.settings, "login_quiet_trusted_unraid", False))) if on}
+        unraid = await unraid_hosts() if quiet and rows else set()
         for r in rows:
             ip = str(r["src_ip"])
             internal = self.internal(ip)
             vpn = r["source"] == "vpn"
+            # Settings › Data & detection: logins from a trusted device inside the network raise nothing
+            if internal and login_system(r["source"], r["host"], unraid) in quiet and await trusted_device(ip):
+                continue
             if internal:
                 rating = Rating("info", "login from inside the network")
             elif vpn:
