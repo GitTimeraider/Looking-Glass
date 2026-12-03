@@ -290,6 +290,7 @@ DASHBOARDS: dict[str, dict[str, Any]] = {
             # the bans in force (snapshot of the last poll): time left counts down in the browser; Unban deletes the
             # decision through the Local API (needs the machine login - "id" is empty without it, so no button)
             {"id": "csl_active", "tab": "crowdsec", "title": "Active bans (now)", "type": "table", "span": 3, "unban_by": "docker",
+             "count": {"one": "address banned", "many": "addresses banned", "limit": 5000},
              "search": {"cols": ["value", "country", "scenario", "origin"], "placeholder": "Search IP, country, scenario…", "show": 200},
              "drill": {"base": {**CSL_DRILL, "hours": 24 * 90}},
              "cols": [["value", "Target"], ["country", "", "flag"], ["type", "Type"], ["scenario", "Scenario"], ["origin", "Origin"],
@@ -476,7 +477,7 @@ DASHBOARDS: dict[str, dict[str, Any]] = {
             # the decisions CrowdSec holds now (snapshot of the last pull, rows normalised by crowdsec_ban_row); "ends"
             # counts down in the browser, the unban column deletes the decision on OPNsense (POST /api/crowdsec/unban)
             {"id": "cs_bans", "tab": "crowdsec", "title": "Active bans", "type": "table", "span": 3, "needs": "crowdsec",
-             "unban_by": "opnsense",
+             "unban_by": "opnsense", "count": {"one": "address banned", "many": "addresses banned", "limit": 5000},
              "search": {"cols": ["ip", "country", "reason", "origin"], "placeholder": "Search IP, country, reason…", "show": 200},
              "drill": {"base": {**CS_OPN_DRILL, "hours": 24 * 90}},
              "cols": [["ip", "IP / value", "ip"], ["country", "", "flag"], ["type", "Type"], ["reason", "Reason"],
