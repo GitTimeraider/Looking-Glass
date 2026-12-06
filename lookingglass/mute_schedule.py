@@ -38,7 +38,8 @@ _DAY = {**{d: i for i, d in enumerate(DAYS)},
 GROUPS: dict[str, str] = {
     "firewall": "OPNsense firewall", "logins": "Logins & VPN", "web": "Web server (nginx)",
     "swag": "SWAG & CrowdSec (Docker)", "suricata": "Suricata / CrowdSec / Q-Feeds", "dns": "DNS",
-    "correlation": "Correlation", "behaviour": "Behaviour & ML", "intel": "Threat intel & traps",
+    "correlation": "Correlation", "coordinated": "Coordinated attacks", "services": "Risky services",
+    "behaviour": "Behaviour & ML", "intel": "Threat intel & traps",
     "devices": "Devices", "opnsense": "OPNsense system", "unifi": "UniFi", "backups": "Backups", "unraid": "Unraid",
 }
 GROUP_RULES: dict[str, frozenset[str]] = {k: frozenset(r for r, _ in af.RULES[g]) for k, g in GROUPS.items()}

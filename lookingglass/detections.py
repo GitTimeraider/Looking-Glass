@@ -31,6 +31,18 @@ SUSPICIOUS_OUT_PORTS = {
     5555: "ADB", 6667: "IRC", 6697: "IRC/TLS", 1337: "leet/backdoor", 31337: "back orifice", 9001: "Tor OR",
     9030: "Tor dir", 5900: "VNC", 1080: "SOCKS", 3128: "proxy", 8333: "Bitcoin", 3333: "mining pool",
     4242: "mining pool", 14444: "Monero pool", 25: "SMTP (spam?)",
+    # what IoT botnets (Mirai and its many successors) use to infect the next device on the internet: a device of yours
+    # connecting OUT to these is taking part
+    2323: "telnet (alt)", 7547: "TR-069 (router management)", 37215: "Huawei router exploit port",
+    52869: "Realtek UPnP exploit port", 8291: "MikroTik Winbox", 2375: "Docker API (unencrypted)",
+}
+# services that have no business being reachable from the internet: no login at all, or one that is attacked all
+# day. Default of Settings › Coordinated attacks › "Risky ports that should not be reachable from the internet".
+EXPOSED_PORTS = {
+    23: "telnet", 135: "MS-RPC", 139: "NetBIOS", 445: "SMB", 1433: "MS SQL", 1883: "MQTT", 2049: "NFS",
+    2375: "Docker API (no login)", 3306: "MySQL", 3389: "RDP", 5432: "PostgreSQL", 5555: "ADB (Android debug, no login)",
+    5900: "VNC", 5985: "WinRM", 6379: "Redis", 8291: "MikroTik Winbox", 9200: "Elasticsearch", 11211: "memcached",
+    11434: "Ollama (AI model API, no login)", 27017: "MongoDB", 7547: "TR-069",
 }
 
 
@@ -68,7 +80,10 @@ def was_blocked(passed: bool, fw_blocked: int = 0) -> bool:
 
 # remote admin / file sharing: what ransomware and worms use to spread inside a network (MITRE T1021)
 LATERAL_PORTS = {22: "SSH", 23: "telnet", 135: "RPC", 139: "NetBIOS", 445: "SMB", 3389: "RDP", 5900: "VNC",
-                 5985: "WinRM", 5986: "WinRM", 2375: "Docker API", 2376: "Docker API"}
+                 5985: "WinRM", 5986: "WinRM", 2375: "Docker API", 2376: "Docker API",
+                 # Android debug bridge: open without a login on many TV boxes - how the Kimwolf botnet (2026) took over
+                 # devices from INSIDE home networks, coming in through residential proxy apps
+                 5555: "ADB"}
 
 # alerts that count for combinations (corroboration, attack chains, risk score): open ones, and the ones a device
 # keeps silent (Devices page › settings: stored closed with close_reason 'muted', never shown as open)
@@ -77,16 +92,20 @@ COUNTS_SQL = "(status = 'open' OR close_reason = 'muted')"
 EXTERNAL_CHAIN = [("Recon", {"port_scan", "host_sweep", "web_scanner", "threat_intel_inbound", "honeypot"}),
                   ("Attack", {"web_attack", "ids", "crowdsec", "fail2ban", "brute_force", "password_spray",
                               "distributed_brute_force"}),
-                  ("Access", {"success_after_failures", "admin_login", "login_new_location"}),
-                  # the web proxy answered an attack and the site's container got into trouble right after
-                  ("Impact", {"web_container_trouble"})]
+                  ("Access", {"success_after_failures", "admin_login", "login_new_location", "canary_user"}),
+                  # the web proxy answered an attack and the site's container got into trouble right after; or the
+                  # login was followed by changes that weaken the defences
+                  ("Impact", {"web_container_trouble", "defense_impairment"})]
 INTERNAL_CHAIN = [("Threat sign", {"threat_intel_outbound", "dns_malicious_blocked", "dns_dga", "ids",
                                    "threat_feed", "malicious_tls", "young_domain", "crypto_mining", "new_behavior",
-                                   "ml_anomaly"}),
+                                   "ml_anomaly", "proxyware", "oast_callback"}),
                   ("Command & control", {"beaconing", "suspicious_outbound_port", "dns_tunnel", "dns_bypass",
-                                         "internal_blocked_outbound", "tor", "proxy_callback"}),
+                                         "internal_blocked_outbound", "tor", "proxy_callback", "tunnel_service",
+                                         "doh_bypass", "exfil_service", "remote_access_tool"}),
                   ("Spreading / theft", {"port_scan", "host_sweep", "lateral_movement", "password_spray", "brute_force",
-                                         "canary", "honeypot", "arp_spoofing", "volume_spike"})]
+                                         "canary", "honeypot", "arp_spoofing", "volume_spike", "slow_scan",
+                                         "cross_system_login", "infection_spread", "internal_pivot", "canary_user",
+                                         "compromised_login", "defense_impairment"})]
 # signs of a compromise on their own: one of these (at any severity) makes a chain worth an alert. The other chain rules
 # are behaviour heuristics (beaconing, traffic spike, new behaviour ...): a chain of only those needs one of them rated
 # high or critical. Not medium: two of them on one device lift each other to medium ("also seen: open alerts"), and a
@@ -95,7 +114,9 @@ STRONG_CHAIN_RULES = {"threat_intel_outbound", "dns_malicious_blocked", "dns_dga
                       "malicious_tls", "crypto_mining", "dns_tunnel", "tor", "lateral_movement", "canary", "arp_spoofing",
                       "port_scan", "host_sweep", "password_spray", "brute_force", "web_attack", "crowdsec", "honeypot",
                       "distributed_brute_force", "success_after_failures", "login_new_location", "threat_intel_inbound",
-                      "proxy_callback", "web_container_trouble"}
+                      "proxy_callback", "web_container_trouble", "proxyware", "oast_callback", "tunnel_service",
+                      "slow_scan", "infection_spread", "internal_pivot", "canary_user", "compromised_login",
+                      "defense_impairment", "cross_system_login"}
 
 # a name from a better source replaces one from a worse source, never the other way round
 NAME_RANK = {"manual": 100, "opnsense": 90, "unifi-alias": 70, "dnsmasq-static": 60, "unifi": 45, "dhcp": 50, "wireguard": 40, "dns": 30, "arp": 20}
@@ -178,8 +199,10 @@ REPEAT_PERIODS, REPEAT_TARGETS = 6, 5
 
 # alerts built from the same events must not confirm each other
 RULE_FAMILIES = [{"brute_force", "success_after_failures", "admin_login", "password_spray", "distributed_brute_force",
-                  "login_new_location"},
-                 {"port_scan", "host_sweep", "internal_blocked_outbound"}]
+                  "login_new_location", "cross_system_login", "canary_user", "compromised_login"},
+                 {"port_scan", "host_sweep", "internal_blocked_outbound", "slow_scan"},
+                 # alerts made of other alerts about the same device
+                 {"infection_spread", "internal_pivot", "lateral_movement"}]
 
 
 IDS_ALERT = "(source = 'suricata' AND action IN ('alert', 'drop', 'blocked', 'reject'))"
@@ -234,7 +257,8 @@ async def evidence(ip: str | None, rule: str, hours: int = 24, dst: str | None =
             # acknowledged = you looked at it and know it: no longer a sign that something else is wrong
             f"SELECT a.id, a.rule, a.title FROM alerts a WHERE (a.src_ip = $1::inet OR a.dst_ip = $1::inet) AND {COUNTS_SQL} "
             "AND NOT (a.rule = ANY($2::text[])) AND a.last_seen > now() - make_interval(hours => $3) "
-            "AND a.rule NOT IN ('new_device', 'admin_login', 'config_change', 'port_scan', 'host_sweep', 'attack_chain', 'risk_score') "
+            "AND a.rule NOT IN ('new_device', 'admin_login', 'config_change', 'port_scan', 'host_sweep', 'attack_chain', 'risk_score', "
+            "'shared_destination', 'coordinated_activity', 'coordinated_beaconing', 'compromised_login', 'defense_impairment') "
             # a threat-intel / CrowdSec / Suricata alert rated low or info is "blocked / handled / policy noise": no sign
             # that anything else is wrong (rated higher, it is: repeated, not blocked, or a serious signature)
             "AND NOT (a.rule IN ('threat_intel_outbound', 'threat_intel_inbound', 'crowdsec', 'ids') AND a.severity IN ('low', 'info')) "
@@ -796,6 +820,10 @@ class DetectionEngine:
         self.behavior = Behavior(settings, self.internal)
         self.intel = Intel(settings)
         self.crosslink = CrossLink(settings, self.internal)
+        from .coordination import Coordination
+        from .services import ServiceWatch
+        self.coordination = Coordination(settings, self.internal, self.crosslink)
+        self.services = ServiceWatch(settings, self.internal)
 
     async def run(self) -> None:
         await asyncio.sleep(20)
@@ -807,10 +835,13 @@ class DetectionEngine:
                          self.web_container_trouble, self.qfeeds_hits, self.dns_anomalies,
                          self.internal_blocked_outbound, self.suspicious_outbound_ports, self.config_changes,
                          self.password_spray, self.distributed_brute_force, self.login_location, self.dns_bypass,
-                         self.beaconing, self.lateral_movement,
+                         self.beaconing, self.lateral_movement, self.slow_scan, self.exposed_services,
+                         self.canary_users, self.risky_services,
                          self.threat_intel, self.canary, self.arp_spoofing, self.young_domains,
                          self.behavior_profiles, self.behavior_hourly, self.behavior_cleanup,
-                         self.system_health, self.wan_quality, self.log_silence, self.source_silence, self.attack_chains, self.risk_scores):
+                         self.system_health, self.wan_quality, self.log_silence, self.source_silence,
+                         # devices acting together / moving on (coordination.py): after the rules whose alerts they read
+                         self.compromised_logins, self.coordinated, self.attack_chains, self.risk_scores):
                 try:
                     await rule()
                 except Exception:  # noqa: BLE001
@@ -1684,6 +1715,11 @@ class DetectionEngine:
                     "SELECT count(DISTINCT src_ip) FROM events WHERE source = 'unbound' AND ts > now() - interval '24 hours' "
                     "AND (domain = $1 OR domain LIKE $2)", s, "%." + s.replace("%", "").replace("_", "\\_")) > 2}
                 common |= {r["dst"] for r in rows if registered_domain(r["dst"]) in busy}
+            # a small group of devices checking in with the same destination at the same rhythm (coordination.py)
+            try:
+                await self.coordination.beacons(kind, rows)
+            except Exception:  # noqa: BLE001
+                log.exception("coordinated beaconing failed")
             for r in rows:
                 if r["dst"] in common:
                     continue  # several devices talk to it: a normal service (updates, time, cloud)
@@ -1754,6 +1790,149 @@ class DetectionEngine:
                 blocked=not r["passed"] and "every connection was blocked",
                 description=f"{src} contacted {services} on {internal_dsts} internal hosts within 15 minutes "
                             f"({r['passed']} allowed). Is this a backup / management tool? Otherwise isolate the device.")
+
+
+    # ------------------------------------------- newer techniques (2025-2026) ---
+    async def slow_scan(self) -> None:
+        """A scan spread over hours stays under the port scan / host sweep limits (15 ports or 10 hosts in 10 minutes):
+        what a patient intruder or a bot that hides does. Counted over 24 hours, inside the network only."""
+        need = int(getattr(self.settings, "slow_scan_targets", 40) or 0)
+        if not need or not self._due("slow_scan", 900):
+            return
+        from .behavior import internal_cidrs
+        rows = await db.pool().fetch(
+            "SELECT host(src_ip) ip, count(DISTINCT (dst_ip, dst_port)) targets, count(DISTINCT dst_ip) hosts, "
+            "count(DISTINCT dst_port) ports, count(*) hits, min(ts) first, max(ts) last, "
+            "count(DISTINCT date_trunc('hour', ts)) hours, "
+            "(array_agg(DISTINCT dst_port ORDER BY dst_port))[1:30] port_list FROM events "
+            f"WHERE source = 'firewall' AND action = 'block' AND ts > now() - interval '24 hours' AND {FW_PROBE} "
+            "AND src_ip <<= ANY($1::cidr[]) AND dst_ip <<= ANY($1::cidr[]) AND src_ip <> dst_ip AND dst_port IS NOT NULL "
+            # broadcast / discovery chatter (NetBIOS, SSDP, mDNS, DHCP) is no scan
+            "AND dst_port NOT IN (67, 68, 137, 138, 1900, 5353, 5355) AND host(dst_ip) !~ '[.]255$' "
+            "GROUP BY 1 HAVING count(DISTINCT (dst_ip, dst_port)) >= $2 AND count(DISTINCT date_trunc('hour', ts)) >= 3",
+            internal_cidrs(self.settings), need)
+        for r in rows:
+            ip = r["ip"]
+            if r["hosts"] < 3 and r["ports"] < 25:
+                continue  # one or two hosts on a handful of ports: a device retrying something that is blocked
+            if await db.pool().fetchval(
+                    "SELECT 1 FROM alerts WHERE src_ip = $1::inet AND rule IN ('port_scan', 'host_sweep') "
+                    "AND last_seen > now() - interval '24 hours' LIMIT 1", ip):
+                continue  # a fast scan: it has its alert
+            rating = corroborate(Rating("medium", f"a scan spread over {r['hours']} hours, slow enough to stay under the "
+                                                  "port scan limits - a device looking around quietly (an intruder, a "
+                                                  "bot), or a monitoring tool"), await evidence(ip, "slow_scan"), 1)
+            await raise_alert(
+                "slow_scan", rating, f"Slow scan from {ip}: {r['targets']} blocked targets on {r['hosts']} internal hosts in 24h",
+                f"slow_scan:{ip}", src_ip=ip, count=r["hits"], mode="max", span=(r["first"], r["last"]),
+                events={"source": "firewall", "src": ip, "action": "block"}, blocked="the firewall blocked the probes",
+                description=f"{ip} tried {r['targets']} different host:port combinations ({r['hosts']} internal hosts, "
+                            f"{r['ports']} ports, {r['hits']} packets) that the firewall blocked, spread over {r['hours']} "
+                            f"different hours. Ports: {list(r['port_list'] or [])}. Your own monitoring / inventory tool? "
+                            "Mute it (Mute similar…) or raise Settings › Coordinated attacks › Slow scan.")
+
+    def _exposed_ports(self) -> dict[int, str]:
+        """Settings › Coordinated attacks › Risky ports: 'port' or 'port name' per entry."""
+        out: dict[int, str] = {}
+        for part in (getattr(self.settings, "exposed_ports", "") or "").split(","):
+            port, _, name = part.strip().partition(" ")
+            if port.isdigit() and 0 < int(port) < 65536:
+                out[int(port)] = name.strip() or EXPOSED_PORTS.get(int(port), "")
+        return out
+
+    async def exposed_services(self) -> None:
+        """An internet address got a connection THROUGH to a service that should never be reachable from outside
+        (a database, Docker, ADB, RDP, SMB, an AI model API ...): a port forward or rule that is too wide, UPnP, or
+        IPv6 without a default-deny rule. One alert per service; the exposure watch covers the rule, this the use."""
+        last, current = await self._watermark("exposed")
+        ports = self._exposed_ports()
+        if not ports or current <= last:
+            await self._commit("exposed", current)
+            return
+        from .behavior import Matcher, internal_cidrs
+        rows = await db.pool().fetch(
+            "SELECT host(dst_ip) dst, dst_port port, count(*) n, count(DISTINCT src_ip) sources, min(ts) first, max(ts) last, "
+            "(array_agg(DISTINCT host(src_ip)))[1:8] sample, max(data->>'label') label FROM events "
+            "WHERE id > $1 AND id <= $2 AND source = 'firewall' AND action = 'pass' AND dst_port = ANY($3::int[]) "
+            "AND src_ip IS NOT NULL AND dst_ip <<= ANY($4::cidr[]) AND NOT (src_ip <<= ANY($4::cidr[])) "
+            "AND coalesce(direction, 'in') = 'in' "
+            # the start of a connection: not the firewall's log line for a packet of a session your side opened
+            "AND (coalesce(data->>'tcpflags', '') = '' OR (data->>'tcpflags' LIKE '%S%' AND data->>'tcpflags' NOT LIKE '%A%')) "
+            "GROUP BY 1, 2", last, current, list(ports), internal_cidrs(self.settings))
+        skip = [p.strip() for p in (getattr(self.settings, "exposed_ignore", "") or "").split(",") if p.strip()]
+        skip_ips = Matcher(",".join(p for p in skip if not (p.count(":") == 1 and p.rsplit(":", 1)[1].isdigit())))
+        for r in rows:
+            dst = r["dst"]
+            sample = [x for x in r["sample"] or [] if not self.internal(x)]
+            if not self.internal(dst) or not sample or f"{dst}:{r['port']}" in skip or skip_ips.match(dst):
+                continue
+            name = ports.get(r["port"]) or f"port {r['port']}"
+            rating = Rating("medium", f"{name} accepted a connection from the internet - a service that is attacked "
+                                      "within minutes of being reachable, often without any login", sticky=True)
+            flagged = []
+            for x in sample[:5]:
+                if fw := await self.crosslink.firewall_view(x):
+                    flagged.append(f"{x}: {'; '.join(fw)}")
+            if flagged:
+                rating.up("the address that connected is a known attacker (" + " | ".join(flagged[:2]) + ")")
+            await raise_alert(
+                "exposed_service", rating, f"Reachable from the internet: {name} on {dst}:{r['port']}",
+                f"exposed:{dst}:{r['port']}", dst_ip=dst, count=r["n"], span=(r["first"], r["last"]),
+                events={"source": "firewall", "dst": dst, "port": r["port"], "action": "pass"},
+                data={"port": r["port"], "service": name, "sources": sample},
+                description=f"{r['n']} connection(s) from {r['sources']} internet address(es) (e.g. {', '.join(sample[:5])}) "
+                            f"were ALLOWED in to {dst}:{r['port']} ({name})"
+                            + (f", by rule “{r['label']}”" if r["label"] else "") + ". Check OPNsense › Firewall › NAT › "
+                            "Port Forward and the WAN rules (and UPnP, and IPv6 rules: every device has a public IPv6 "
+                            "address). Put it behind the VPN instead. On purpose? Settings › Coordinated attacks › "
+                            "Exposed services to ignore.")
+        await self._commit("exposed", current)
+
+    async def canary_users(self) -> None:
+        """Decoy accounts (Settings › Threat intel & traps › Canary usernames): names nobody uses, so any login attempt
+        with one from inside the network is someone trying account names - and a successful one is a break-in."""
+        last, current = await self._watermark("canary_user")
+        names = {n.strip().lower() for n in (getattr(self.settings, "canary_users", "") or "").split(",") if n.strip()}
+        if not names or current <= last:
+            await self._commit("canary_user", current)
+            return
+        rows = await db.pool().fetch(
+            "SELECT host(src_ip) ip, username, source, coalesce(host, '') host, "
+            "array_agg(DISTINCT program) FILTER (WHERE program IS NOT NULL) programs, count(*) n, "
+            "count(*) FILTER (WHERE action = 'login_success') ok, min(ts) first, max(ts) last FROM events "
+            "WHERE id > $1 AND id <= $2 AND action IN ('login_failed', 'login_success') AND lower(username) = ANY($3::text[]) "
+            "GROUP BY 1, 2, 3, 4", last, current, sorted(names))
+        for r in rows:
+            ip = r["ip"]
+            inside = bool(ip) and self.internal(ip)
+            if not inside and not r["ok"]:
+                continue  # bots on the internet try every name: only a login that WORKED matters from there
+            target = login_target(r["source"], r["host"], r["programs"])
+            if r["ok"]:
+                rating = Rating("critical", "a login with a decoy account SUCCEEDED - nobody should know or use it", sticky=True)
+            else:
+                rating = Rating("high", "a device INSIDE the network tried a decoy account - nobody legitimate uses that "
+                                        "name, so something is trying account names", sticky=True)
+            await raise_alert(
+                "canary_user", rating,
+                f"Decoy account '{r['username']}' {'LOGGED IN' if r['ok'] else 'tried'} on {target} from {ip or 'an unknown address'}",
+                f"canary_user:{ip}:{r['username']}:{r['host'] or r['source']}", src_ip=ip, count=r["n"],
+                span=(r["first"], r["last"]), events={"user": r["username"], "action": "login_failed,login_success"},
+                description=f"{r['n']} login attempt(s) as '{r['username']}' on {target}"
+                            + (f" from {ip}" if ip else "") + f" ({r['ok']} successful). The name is listed under Settings › "
+                            "Threat intel & traps › Canary usernames.")
+        await self._commit("canary_user", current)
+
+    async def risky_services(self) -> None:
+        await self.services.run(self._watermark, self._commit)
+
+    async def compromised_logins(self) -> None:
+        last, current = await self._watermark("comp_login")
+        await self.coordination.compromised_login(last, current)
+        await self._commit("comp_login", current)
+
+    async def coordinated(self) -> None:
+        await self.coordination.run()
 
     async def attack_chains(self) -> None:
         """Connect the dots: separate alerts about one address that together tell a story (MITRE ATT&CK stages).

@@ -118,6 +118,13 @@ How to work:
 - Look for: intrusion attempts, successful compromises, brute force, port scans, web attacks, malware / C2 beaconing,
   DNS tunneling / DGA, data exfiltration (unusual volumes or destinations), new or rogue devices, policy weaknesses
   (overly permissive rules, exposed services), vulnerable or outdated components and misconfigurations.
+- Several devices together say more than one: alerts of the rules shared_destination, coordinated_activity,
+  coordinated_beaconing (devices calling the same destination / doing the same thing at once: a botnet or worm),
+  infection_spread and internal_pivot (an intruder moving from device to device), compromised_login and
+  defense_impairment (a login followed by changes that weaken the defences) tie other alerts together - read the alerts
+  they list (data.alerts / data.devices) and say which device was first. proxyware, tunnel_service, oast_callback,
+  exfil_service, remote_access_tool and doh_bypass are services intruders use because no blocklist stops them; ask
+  whether the user installed them before calling them malicious.
 - Distinguish background internet noise (mass scanners hitting WAN that were blocked) from things that matter
   (anything ALLOWED, anything originating INSIDE the network, successful logins, repeated targeting).
 - Rate findings by severity (critical/high/medium/low/info), and give concrete remediation steps that reference the

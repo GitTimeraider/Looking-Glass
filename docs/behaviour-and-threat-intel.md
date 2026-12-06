@@ -41,6 +41,9 @@ the global setting (also when that changes later); unticked, the value next to i
   / off; *traffic spike*, *machine learning*: alert / silent). **Silent** alerts are stored closed (marked *silent* on
   the Alerts page), never shown as open and never notified. They still count for combined alerts: attack chains, the
   risk score and the corroboration of other alerts about the device. You hear about them only when they add up.
+* **Newer techniques** - *Risky services* (alert / silent / off for this device: the PC you run AnyDesk on, the
+  server with cloudflared) and *Coordinated attack checks* (off = never counted when Looking Glass looks for devices
+  acting together: a scanner, monitoring, a backup server).
 * Also per device: **predictable** (max. new things per day) and the **quiet period** before a device is judged.
 * **Normal hour** - what the traffic spike and machine learning checks take as this device's normal hour, per
   category (connections, destinations, ports, countries, DNS lookups, failed lookups, blocked connections): the
@@ -75,6 +78,8 @@ device behaviour* (spike, machine learning, new things) or the *Risk score* is o
 | **Exposure watch** | alerts when a port forward or firewall rule is added / changed (medium when it opens something to the internet) | on / off; OPNsense 25.7+ shows details (API privileges *Firewall: Rules* and *Firewall: NAT*), older versions compare rule names |
 | **ARP spoofing** | a device claiming the firewall's address, an IP flipping between devices, one device holding many IPs | IPs / MACs to ignore (CARP, repeaters, VM hosts), flips per hour |
 | **Malware TLS** | JA3 fingerprints of known malware (SSLBL) | needs TLS records: OPNsense › Services › Intrusion Detection › Administration › *Enable eve syslog output* with TLS logging |
+| **Canary usernames** | decoy account names: a login attempt with one from inside is high, a successful one critical | the names; see [Detections](detections.md) |
+| **Risky services** | residential proxy software, reverse tunnels, out-of-band exploit test domains, paste / file-drop / bot-API sites, remote access tools, encrypted DNS (DoH / DoQ) - by DNS name, TLS server name and resolver address | kinds, devices that may, names to skip, your own names; per device on the Devices page; see [Detections](detections.md) |
 
 **Canary setup** (traffic inside one subnet never passes the firewall, so use the firewall itself or another VLAN):
 1. OPNsense › Firewall › Rules › LAN › **+**: Action *Block*, Protocol *TCP*, Destination *This Firewall* (or *LAN address*),

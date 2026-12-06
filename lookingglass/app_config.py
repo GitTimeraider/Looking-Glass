@@ -51,6 +51,7 @@ GROUPS = {
     "behavior": "Behaviour & ML",
     "intel": "Threat intel & traps",
     "packages": "Container packages",
+    "coord": "Coordinated attacks",
     "blocking": "Blocking",
     "mute": "Recurring mute windows",  # shown under Settings › Alert filters
 }
@@ -461,7 +462,69 @@ FIELDS: list[Field] = [
     Field("arp_exclude", "intel", "ARP: ignore these IPs / MACs", "list", "e.g. failover (CARP / VRRP) addresses, "
           "Wi-Fi repeaters, VM hosts with bridged guests."),
     Field("arp_flips", "intel", "ARP: IP changes per hour before alerting", "int", "", min=2, max=100),
+    Field("canary_users", "intel", "Canary usernames (decoy accounts)", "list", "Account names nobody uses - e.g. an "
+          "old admin name, 'backup', 'svc_scanner'. A login attempt with one from inside the network is a high alert "
+          "(something is trying account names); a login that succeeds, from anywhere, is critical. Failed tries from "
+          "the internet are ignored (bots try every name). Works for OPNsense, Unraid, UniFi and VPN logins. Tip: "
+          "create the account on Unraid / OPNsense with a long random password and no rights."),
+    Field("svc_enabled", "intel", "Risky services", "bool", "Legitimate internet services that intruders and unwanted "
+          "software use because no blocklist stops them, seen in DNS lookups, TLS server names and (for encrypted DNS) "
+          "connections. The kinds are below; per device: Devices › settings › Risky services."),
+    Field("svc_kinds", "intel", "Risky services: kinds", "multi", "proxyware = residential proxy / 'share your "
+          "bandwidth' networks (strangers surf through your line; botnets such as Kimwolf come in through them). "
+          "tunnels = reverse tunnels that publish something inside on the internet (TryCloudflare, ngrok, dev tunnels "
+          "…). oast = out-of-band exploit test domains (interact.sh, Burp Collaborator …): an exploit worked far "
+          "enough to call out. exfil = paste sites, anonymous file drops, webhook catchers, the Telegram bot API. "
+          "remote_access = remote desktop / RMM tools (AnyDesk, TeamViewer, ScreenConnect, RustDesk …). doh = DNS "
+          "over HTTPS / QUIC to public resolvers, past your own DNS and its blocklists.",
+          choices=("proxyware", "tunnels", "oast", "exfil", "remote_access", "doh")),
+    Field("svc_allow", "intel", "Risky services: devices that may", "list", "IPs / CIDRs / MACs that are never "
+          "checked for any kind - e.g. the PC you use AnyDesk on, the server that runs cloudflared. For one kind or "
+          "one service only: use an alert filter (Mute similar… on the alert)."),
+    Field("svc_allow_domains", "intel", "Risky services: names to skip", "list", "Domains (incl. their subdomains) "
+          "and resolver addresses that are never flagged, e.g. api.telegram.org when your home automation sends you "
+          "messages, or 1.1.1.1. 'Never flag these domains / IPs' above and 'DNS: domains to ignore' count too."),
+    Field("svc_extra", "intel", "Risky services: your own names", "text", "One 'kind: domain' per line (subdomains "
+          "included), e.g. 'remote_access: support.example.com' or 'tunnels: mytunnel.example'. Kinds: proxyware, "
+          "tunnels, oast, exfil, remote_access, doh."),
     # display
+    # Coordinated attacks (coordination.py) and newer techniques (detections.py)
+    Field("coord_enabled", "coord", "Detect devices acting together", "bool", "Ties what several devices (or systems) "
+          "did into one alert. Off = none of the checks below; each one can be unticked on its own."),
+    Field("coord_rules", "coord", "Checks", "multi", "shared_destination = several devices have threat alerts about "
+          "the same remote address / listed domain. coordinated_activity = several devices do the same suspicious "
+          "thing at the same time (scanning, password guessing, mining, touching traps …): an outbreak. "
+          "coordinated_beaconing = a small group of devices checks in with one rarely used destination at the same "
+          "rhythm. infection_spread = a device with signs of compromise connected to another one, which then showed "
+          "signs too. internal_pivot = an attacker from the internet reached a device, which then opened admin / "
+          "file-sharing connections to internal hosts it never contacted before. compromised_login = a device with "
+          "signs of compromise logs in to OPNsense / Unraid / UniFi / the VPN. defense_impairment = a suspicious "
+          "login followed by configuration changes, a stopped security service, silent logs or a new port forward. "
+          "cross_system_login = one device inside failing logins on several different systems.",
+          choices=("shared_destination", "coordinated_activity", "coordinated_beaconing", "infection_spread",
+                   "internal_pivot", "compromised_login", "defense_impairment", "cross_system_login")),
+    Field("coord_min_devices", "coord", "Devices that make a group", "int", "How many devices must do the same thing "
+          "(or reach the same destination) before it counts as acting together. 2 = most sensitive.", min=2, max=20),
+    Field("coord_window", "coord", "… within (minutes)", "int", "For 'the same thing at the same time': how close "
+          "together the devices' alerts must have been active.", min=5, max=1440),
+    Field("coord_exclude", "coord", "Never count these devices", "list", "IPs / CIDRs / MACs left out of every check "
+          "above - devices that act together on purpose: your network scanner, monitoring, a backup server that "
+          "opens SSH / SMB everywhere, a management PC. Per device also on the Devices page (settings › Coordinated "
+          "attack checks)."),
+    Field("coord_beacon_max", "coord", "Shared check-ins: a destination used by at most (devices)", "int",
+          "For coordinated_beaconing: a destination that more devices than this use (in 7 days) is a normal service. "
+          "Devices of one make that check in with a destination your network has known for more than a week are "
+          "never reported (their maker's cloud). 0 = off.", min=0, max=50),
+    Field("slow_scan_targets", "coord", "Slow scan: blocked internal targets in 24 hours", "int", "A device inside "
+          "that tries this many different host:port combinations on internal hosts in 24 hours (blocked by the "
+          "firewall, spread over at least 3 different hours) without ever reaching the port scan limit: a scan that "
+          "hides. 0 = off.", min=0, max=10000),
+    Field("exposed_ports", "coord", "Risky ports that should not be reachable from the internet", "list",
+          "'port' or 'port name' per line. When the firewall lets an internet address open a connection to one of "
+          "these on an internal host (a port forward or WAN rule that is too wide, UPnP, IPv6) you get one alert per "
+          "service. Needs the allowing rule to log. Empty = off."),
+    Field("exposed_ignore", "coord", "Exposed services to ignore", "list", "An internal 'IP' (every port) or 'IP:port' "
+          "you expose on purpose, e.g. 192.168.1.20:3389."),
     Field("time_format", "display", "Time format", "choice", "24h = 14:05, 12h = 2:05 PM, browser = whatever your browser's "
           "language uses. Applies to the web UI, notification mails and the AI analyst's answers and reports (mails and "
           "AI use the Time zone under Ingestion & network; browser = 24h there).", choices=("24h", "12h", "browser")),
@@ -696,6 +759,17 @@ def _coerce(f: Field, value: Any) -> Any:
                 ipaddress.ip_network(part.strip(), strict=False)
             except ValueError as exc:
                 raise SettingsError(f"{f.label}: '{part.strip()}' is not an IP address or CIDR") from exc
+    if f.key == "svc_extra" and v:
+        from .services import check_extra
+        try:
+            check_extra(v)
+        except ValueError as exc:
+            raise SettingsError(f"{f.label}: {exc}") from exc
+    if f.key == "exposed_ports" and v:
+        for part in v.split(","):
+            port = part.strip().partition(" ")[0]
+            if not port.isdigit() or not 0 < int(port) < 65536:
+                raise SettingsError(f"{f.label}: '{part.strip()}' must start with a port number (1-65535)")
     if f.key == "seasonal_ignore" and v:
         from .behavior import parse_seasonal_ignore
         try:

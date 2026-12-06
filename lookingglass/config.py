@@ -140,6 +140,28 @@ class Settings(BaseSettings):
     arp_watch: bool = True
     arp_exclude: str = ""
     arp_flips: int = 3
+    canary_users: str = ""  # decoy account names: any login attempt with one from inside is an alert
+    # risky services (services.py): proxyware, reverse tunnels, exploit test domains, drop sites, remote access, DoH
+    svc_enabled: bool = True
+    svc_kinds: str = "proxyware, tunnels, oast, exfil, remote_access, doh"
+    svc_allow: str = ""
+    svc_allow_domains: str = ""
+    svc_extra: str = ""
+    # devices acting together / attacks moving on (coordination.py; Settings › Coordinated attacks)
+    coord_enabled: bool = True
+    coord_rules: str = ("shared_destination, coordinated_activity, coordinated_beaconing, infection_spread, "
+                        "internal_pivot, compromised_login, defense_impairment, cross_system_login")
+    coord_min_devices: int = 2
+    coord_window: int = 60
+    coord_exclude: str = ""
+    coord_beacon_max: int = 5
+    slow_scan_targets: int = 40
+    exposed_ports: str = ("23 telnet, 135 MS-RPC, 139 NetBIOS, 445 SMB, 1433 MS SQL, 1883 MQTT, 2049 NFS, "
+                          "2375 Docker API (no login), 3306 MySQL, 3389 RDP, 5432 PostgreSQL, "
+                          "5555 ADB (Android debug - no login), 5900 VNC, 5985 WinRM, 6379 Redis, 7547 TR-069, "
+                          "8291 MikroTik Winbox, 9200 Elasticsearch, 11211 memcached, "
+                          "11434 Ollama (AI model API - no login), 27017 MongoDB")
+    exposed_ignore: str = ""
     syslog_allowed_senders: str = ""
     internal_networks: str = ""
     opnsense_url: str = ""

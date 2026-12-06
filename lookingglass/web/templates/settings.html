@@ -6,9 +6,9 @@
   Changes apply immediately - no restart needed.</p>
 <div class="tabs" id="tabs">
   <button data-t="opnsense" class="on">OPNsense</button><button data-t="unifi">UniFi</button><button data-t="backrest">Backrest</button><button data-t="bichon">Bichon</button><button data-t="swag">SWAG &amp; CrowdSec</button><button data-t="ai">AI analyst</button><button data-t="reports">Reports</button>
-  <button data-t="unraid">Unraid servers</button><button data-t="ingest">Ingestion &amp; network</button><button data-t="data">Data &amp; detection</button><button data-t="behavior">Behaviour &amp; ML</button><button data-t="intel">Threat intel &amp; traps</button><button data-t="filters">Alert filters</button><button data-t="blocking">Blocking</button><button data-t="email">Email &amp; notifications</button><button data-t="display">Display</button>
+  <button data-t="unraid">Unraid servers</button><button data-t="ingest">Ingestion &amp; network</button><button data-t="data">Data &amp; detection</button><button data-t="behavior">Behaviour &amp; ML</button><button data-t="intel">Threat intel &amp; traps</button><button data-t="coord">Coordinated attacks</button><button data-t="filters">Alert filters</button><button data-t="blocking">Blocking</button><button data-t="email">Email &amp; notifications</button><button data-t="display">Display</button>
 </div>
-{% for g in ["opnsense", "unifi", "backrest", "bichon", "swag", "ai", "reports", "ingest", "data", "behavior", "intel", "blocking", "email", "display"] %}
+{% for g in ["opnsense", "unifi", "backrest", "bichon", "swag", "ai", "reports", "ingest", "data", "behavior", "intel", "coord", "blocking", "email", "display"] %}
 <section data-s="{{ g }}" {% if g != "opnsense" %}hidden{% endif %}>
   <div class="card">
     {% if g == "behavior" %}<p class="small muted">Looking Glass learns what is normal for every device and alerts on what is new
@@ -17,6 +17,13 @@
     {% if g == "intel" %}<p class="small muted">Known-bad lists from abuse.ch and the Tor project are downloaded daily and
       compared with DNS lookups, connections and TLS fingerprints. Traps (canaries), ARP spoofing and changes to what is open to the
       internet are watched too. Every part has its own switch and exception list.</p>{% endif %}
+    {% if g == "coord" %}<p class="small muted">Every other detection looks at one device at a time. These tie several
+      together: devices that call the same suspicious address, do the same thing at once or check in at the same rhythm
+      (a botnet), an infection or intruder moving from one device to the next, and a suspicious login followed by
+      changes that weaken your defences. Also here: scans that hide by going slowly, and risky services (databases,
+      Docker, RDP, ADB …) an internet address actually got through to. Only traffic that passes the firewall is seen -
+      between VLANs / interfaces, not inside one subnet. Devices that work together on purpose go in <i>Never count
+      these devices</i> (or Devices › settings for one device).</p>{% endif %}
     {% if g == "backrest" %}<p class="small muted">Reads plans, repositories and every backup run from
       <a href="https://github.com/garethgeorge/backrest" target="_blank" rel="noopener">Backrest</a> (restic) over its
       API - read only, nothing is changed in Backrest. Shown under Infrastructure › Backups. Repository passwords and
