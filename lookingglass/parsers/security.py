@@ -220,7 +220,11 @@ def parse_suricata(ts: datetime, host: str | None, program: str | None, message:
     msg = message.strip()
     if msg.startswith("{"):
         try:
-            return suricata_from_eve(json.loads(msg), ts, host)
+            d = json.loads(msg)
+            # the same alert is also pulled via the API (ids_from_api): the same key, so it is stored once
+            uid = f'ids:{d.get("timestamp")}:{d.get("flow_id")}:{d["alert"].get("signature_id")}' \
+                if isinstance(d.get("alert"), dict) else None
+            return suricata_from_eve(d, ts, host, uid=uid)
         except ValueError:
             pass
     m = _SURI_LOOSE.search(msg)

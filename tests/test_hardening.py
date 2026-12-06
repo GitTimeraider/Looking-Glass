@@ -122,3 +122,21 @@ def test_login_limits_per_account_and_bounded():
     auth.create_reset_code("evil\nWARNING fake line" + "x" * 500)
     assert "\n" not in auth._reset["username"] and len(auth._reset["username"]) <= 100
     auth._reset.clear()
+
+
+def test_eve_syslog_alert_has_the_key_of_the_api_alert():
+    """'Enable eve syslog output' and the API pull deliver the same alert: stored once (same uid); TLS records have none."""
+    import json
+    from datetime import datetime, timezone
+
+    from lookingglass.parsers.security import ids_from_api, parse_suricata
+    eve = {"timestamp": "2026-12-06T10:00:00.123456+0100", "flow_id": 123456789, "event_type": "alert", "src_ip": "10.0.0.5",
+           "dest_ip": "1.2.3.4", "proto": "TCP", "alert": {"signature_id": 2019401, "signature": "ET TEST", "severity": 2,
+                                                           "action": "allowed"}}
+    now = datetime.now(timezone.utc)
+    sys_ev = parse_suricata(now, "opnsense", "suricata", json.dumps(eve))
+    api_ev = ids_from_api({**eve, "alert": "ET TEST", "alert_sid": 2019401, "alert_action": "allowed", "filepos": 1})
+    assert sys_ev["uid"] and sys_ev["uid"] == api_ev["uid"]
+    tls = parse_suricata(now, "opnsense", "suricata", json.dumps({"timestamp": eve["timestamp"], "event_type": "tls",
+                                                                   "flow_id": 1, "tls": {"sni": "example.org"}}))
+    assert not tls.get("uid") and tls["action"] == "tls"

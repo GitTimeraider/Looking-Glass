@@ -179,16 +179,23 @@ async def run(settings: Settings) -> dict[str, Any]:
               ["OPNsense › Reporting › Settings: tick 'Unbound DNS statistics', Save. (No Unbound query logging needed.)"])
 
     # ---------------------------------------------------------------- IDS ---
-    ids_api, ids_sys = n("suricata:api"), n("suricata:syslog")
+    # alerts of the eve syslog output carry the same key as the API's (one is kept), its other records (TLS ...) are
+    # no alerts: only the plain alert lines of 'Enable syslog alerts' are stored next to the API's
+    ids_api = n("suricata:api")
+    ids_plain = await pool.fetchval(
+        "SELECT count(*) FROM events WHERE source = 'suricata' AND uid IS NULL AND ts > now() - interval '24 hours' "
+        "AND action IN ('alert', 'drop', 'blocked', 'reject') AND data->>'app_proto' IS NULL AND data ? 'classification'")
+    ids_sys = n("suricata:syslog")
     ij = _job(poller, "ids")
-    if ids_api and ids_sys:
-        check("ids", "Suricata", "duplicate", ["API", "syslog"], "Alerts arrive via the API and via syslog.",
-              ["OPNsense › Services › Intrusion Detection › Administration: untick 'Enable syslog alerts' / 'Enable eve syslog "
-               "output' (the API already pulls every alert), or switch off Looking Glass › Settings › OPNsense › Pull Suricata alerts."],
+    if ids_api and ids_plain and settings.ids_pull:
+        check("ids", "Suricata", "duplicate", ["API", "syslog"], "Alerts arrive via the API and as syslog alert lines.",
+              ["OPNsense › Services › Intrusion Detection › Administration: untick 'Enable syslog alerts' (the API already "
+               "pulls every alert; 'Enable eve syslog output' can stay on - its alerts are recognised as the same ones), or "
+               "switch off Looking Glass › Settings › OPNsense › Pull Suricata alerts."],
               count=ids_api, last_seen=last("suricata"), link="/dash/threats#suricata")
     elif ij.get("ok") and settings.ids_pull:
         check("ids", "Suricata", "ok", ["API"], "Alerts pulled via the API." + ("" if ids_api else " No alerts in 24 hours."),
-              avoid=["'Enable syslog alerts' in Intrusion Detection (would duplicate)."], count=ids_api, last_seen=last("suricata"), link="/dash/threats#suricata")
+              avoid=["'Enable syslog alerts' in Intrusion Detection (would duplicate; eve syslog output is fine)."], count=ids_api, last_seen=last("suricata"), link="/dash/threats#suricata")
     elif ids_sys:
         check("ids", "Suricata", "ok", ["syslog"], "Alerts via syslog.", count=ids_sys, last_seen=last("suricata"), link="/dash/threats#suricata")
     elif ij.get("forbidden"):
@@ -434,14 +441,26 @@ async def run(settings: Settings) -> dict[str, Any]:
           "into the data folder and restart.")
     from . import ai_sql
     from .web.headers import UNTRUSTED_PROXIES
-    if UNTRUSTED_PROXIES:
-        peers = ", ".join(UNTRUSTED_PROXIES)
+    used = {k: v for k, v in UNTRUSTED_PROXIES.items() if v.get("user")}
+    other = {k: v for k, v in UNTRUSTED_PROXIES.items() if not v.get("user")}
+    if used:
+        peers = ", ".join(used)
+        names = ", ".join(sorted({v["host"] for v in used.values() if v.get("host")}))
         check("proxy", "Reverse proxy", "action", [],
-              f"Requests arrive through a reverse proxy ({peers}) that Looking Glass does not trust: every visitor is seen "
-              "with the proxy's address (login limits, audit log), and pages may think they are served over http.",
-              [f"If {peers} is your reverse proxy (SWAG): add  FORWARDED_ALLOW_IPS={','.join(UNTRUSTED_PROXIES)}  to the "
-               "environment of the Looking Glass container (docker-compose.yml / the Unraid template) and restart it. "
-               "A network works too (172.18.0.0/16) when the proxy's address changes."])
+              f"You reach Looking Glass{f' ({names})' if names else ''} through a reverse proxy whose requests arrive from "
+              f"{peers}, and that address is not trusted: every visitor is seen with it (login limits, audit log), and "
+              "pages may think they are served over http. (The address is the one the proxy's connections come from - "
+              "the Docker host's when the proxy runs in a container there.)",
+              [f"Add  FORWARDED_ALLOW_IPS={','.join(used)}  to the environment of the Looking Glass container "
+               "(docker-compose.yml / the Unraid template) and restart it. A network works too (172.18.0.0/16) when the "
+               "address changes."])
+    elif other:
+        what = "; ".join(f"{k} (asked for {v.get('host') or '?'}, program: {v.get('agent') or '?'})" for k, v in other.items())
+        check("proxy", "Forwarded requests", "info", [],
+              f"Requests with an X-Forwarded-For header arrived from {what}, without anybody logged in. The header is "
+              "not believed, so nothing is wrong: a monitoring program or a proxy on that machine calls Looking Glass.",
+              ["Nothing to do - unless this is the reverse proxy you use for Looking Glass: then add its address to "
+               "FORWARDED_ALLOW_IPS in the environment of the Looking Glass container."])
     if settings.ai_enabled and ai_sql.STATE["mode"] == "fallback":
         check("ai_sql", "AI analyst database login", "info", [],
               "The analyst's SQL queries run with the normal database login (checked by a word list only): the separate "
