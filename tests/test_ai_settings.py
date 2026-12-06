@@ -125,3 +125,57 @@ def test_system_prompt_reads_the_nat_rule_snapshot(monkeypatch):
     monkeypatch.setattr(db, "pool", lambda: Pool())
     prompt = asyncio.run(ai.Analyst(Settings(opnsense_url="https://fw", opnsense_api_key="k", opnsense_api_secret="s")).system_message(False))
     assert "DNS redirect (OPNsense NAT port forwards" in prompt and "Force DNS" in prompt
+
+
+def test_analyst_is_told_about_every_coordinated_and_risky_service_rule():
+    from lookingglass import alert_filters
+    rules = [r for group in ("Coordinated attacks", "Risky services") for r, _ in alert_filters.RULES[group]]
+    assert rules and all(r in ai.SYSTEM_PROMPT for r in [*rules, "canary_user"]), \
+        [r for r in [*rules, "canary_user"] if r not in ai.SYSTEM_PROMPT]
+
+
+def test_analyst_knows_when_the_activity_happened(monkeypatch):
+    # created_at / last_seen are detection runs; the span of the traffic is data.events_from / events_to
+    assert "events_from" in ai.SCHEMA_DOC and "activity_from / activity_to" in ai.SYSTEM_PROMPT
+    seen = []
+
+    class Pool:
+        async def fetch(self, sql, *args):
+            seen.append(sql)
+            if "FROM alerts" in sql:
+                return [{"id": 1, "rule": "beaconing", "activity_from": "2026-12-06T01:00:00.000Z",
+                         "activity_to": "2026-12-06T03:00:00.000Z"},
+                        {"id": 2, "rule": "new_device", "activity_from": None, "activity_to": None}]
+            return []
+    monkeypatch.setattr(db, "pool", lambda: Pool())
+    out = asyncio.run(ai.tool_list_alerts())
+    assert "data->>'events_from' activity_from" in seen[0]
+    assert out[0]["activity_to"] == "2026-12-06T03:00:00.000Z" and "activity_from" not in out[1]
+
+
+def test_schema_names_the_tls_fingerprints_and_the_per_device_choices():
+    assert all(k in ai.SCHEMA_DOC for k in ("ja3", "ja4", "sni", "risky_services", "coordination"))
+    assert any("Devices page" in p["path"] and "Risky services" in p["what"] for p in ai.SETTINGS_PAGES)
+    from lookingglass import behavior
+    assert {"risky_services", "coordination"} <= set(behavior.LIMITS)
+
+
+def test_setup_status_gives_the_checks_and_the_environment(monkeypatch):
+    from lookingglass import setup_checks
+
+    async def run(settings):
+        return {"checks": [{"id": "proxy", "name": "Reverse proxy", "status": "action", "via": [], "summary": "not trusted",
+                            "todo": ["Add  FORWARDED_ALLOW_IPS=172.18.0.5  to the environment"], "avoid": [], "count": None,
+                            "last": None, "link": None}],
+                "summary": {"action": 1}, "generated": 0}
+    monkeypatch.setattr(setup_checks, "run", run)
+    s = Settings(forwarded_allow_ips="172.18.0.0/16", secret_key="session-key", admin_password="hunter2",
+                 database_url="postgresql://lg:dbpass@db/lg")
+    out = json.loads(asyncio.run(ai.run_tool("setup_status", {}, s)))
+    assert out["checks"] == [{"check": "Reverse proxy", "status": "action", "summary": "not trusted",
+                              "todo": ["Add  FORWARDED_ALLOW_IPS=172.18.0.5  to the environment"]}]
+    assert out["environment"]["values"]["FORWARDED_ALLOW_IPS"]["value"] == "172.18.0.0/16"
+    text = json.dumps(out)
+    assert all(leaked not in text for leaked in ("session-key", "hunter2", "dbpass"))
+    assert "setup_status" in ai.TOOL_NAMES and "setup_status" in ai.SYSTEM_PROMPT
+    assert any("FORWARDED_ALLOW_IPS" in n for n in ai.NOT_CONFIGURABLE)
