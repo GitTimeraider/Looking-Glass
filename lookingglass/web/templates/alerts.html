@@ -156,7 +156,10 @@ function statusPills(a) {
 function timelineUrl(a) {
   const ip = a.src_ip || a.dst_ip;
   if (!ip) return null;
-  const t0 = new Date(a.created_at).getTime() - 3600000, t1 = Math.min(Date.now(), new Date(a.last_seen || a.created_at).getTime() + 3600000);
+  // around the traffic itself when the alert knows it (it can be hours before the alert was raised)
+  const act = activity(a);
+  const t0 = (act ? act.from.getTime() : new Date(a.created_at).getTime()) - 3600000,
+    t1 = Math.min(Date.now(), (act ? act.to.getTime() : new Date(a.last_seen || a.created_at).getTime()) + 3600000);
   return "/timeline?" + new URLSearchParams({ ip, start: new Date(t0).toISOString(), end: new Date(t1).toISOString() });
 }
 const snoozeUrl = a => "/snooze?" + new URLSearchParams({ rule: a.rule, ...(a.src_ip ? { ip: a.src_ip } : {}),
@@ -183,6 +186,28 @@ async function block(a) {
   }
   load();
 }
+/* when the traffic behind an alert actually happened (data.events_from/_to, set by rules that look back over hours -
+   beaconing, scans ...): an alert raised by such a rule can come long after the traffic, and its last_seen keeps moving
+   while the look-back window still holds the old traffic. null for alerts that only have created_at / last_seen. */
+function activity(a) {
+  const d = a.data || {}, f = d.events_from ? new Date(d.events_from) : null, t = d.events_to ? new Date(d.events_to) : null;
+  return f && t && !isNaN(f) && !isNaN(t) ? { from: f, to: t } : null;
+}
+function dur(ms) {
+  const m = Math.round(Math.abs(ms) / 60000);
+  return m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m` : `${Math.round(m / 1440)}d`;
+}
+function timeRows(a) {
+  const act = activity(a);
+  if (!act) return `<div>First seen</div><div>${LG.esc(LG.time(a.created_at))}</div>
+      <div>Last seen</div><div>${LG.esc(LG.time(a.last_seen))} <span class="muted">(${LG.ago(a.last_seen)})</span></div>`;
+  const raised = new Date(a.created_at), late = raised - act.to;
+  return `<div>Activity</div><div><b>${LG.esc(LG.time(act.from.toISOString()))} – ${LG.esc(LG.time(act.to.toISOString()))}</b>
+        <span class="muted">(${dur(act.to - act.from)}, ended ${LG.ago(act.to.toISOString())})</span></div>
+      <div title="When Looking Glass raised this alert">Alert raised</div><div>${LG.esc(LG.time(a.created_at))}${late > 5 * 60000
+        ? ` <span class="muted">(${dur(late)} after the activity ended)</span>` : ""}</div>
+      <div title="The last detection run that still found it - the rule looks back over several hours, so this can lie well after the activity ended">Last re-checked</div><div>${LG.esc(LG.time(a.last_seen))} <span class="muted">(${LG.ago(a.last_seen)})</span></div>`;
+}
 function details(a) {
   const ev = eventsUrl(a), d = desc(a);
   return `<div class="al-detail">
@@ -195,8 +220,7 @@ function details(a) {
       ${portList(a, "dst") ? `<div>Destination ports</div><div class="mono small">${portList(a, "dst")}</div>` : ""}
       <div>Rule</div><div class="mono small al-rule">${LG.esc(a.rule)}</div>
       <div>Count</div><div>${LG.num(a.count)}</div>
-      <div>First seen</div><div>${LG.esc(LG.time(a.created_at))}</div>
-      <div>Last seen</div><div>${LG.esc(LG.time(a.last_seen))} <span class="muted">(${LG.ago(a.last_seen)})</span></div>
+      ${timeRows(a)}
       <div>Status</div><div>${statusPills(a)}</div>
     </div>
     <div class="al-actions">${ev ? `<a class="btn secondary small" href="${ev}" title="Show the events behind this alert">Events</a>` : ""}${timelineUrl(a) ? `<a class="btn secondary small" href="${timelineUrl(a)}" title="Everything this address did around the time of the alert">Timeline</a>` : ""}${blockButton(a)}<a class="btn secondary small" href="${snoozeUrl(a)}" title="Store alerts like this silently for a while (maintenance)">Snooze…</a>${a.muted_by ? `<button type="button" class="secondary small" data-unmute="${a.muted_by.id}" title="Delete the filter “${LG.esc(a.muted_by.name)}” so alerts like this are created again">Unmute</button>`
@@ -273,10 +297,16 @@ function wireComments(el) {
 }
 /* the automatic refresh waits while a comment is being written or edited */
 const typing = () => editing.size > 0 || (document.activeElement && document.activeElement.matches("#list textarea"));
+/* list row: how long ago it happened - the end of the traffic when known, not the last detection run */
+function when(a) {
+  const act = activity(a);
+  if (!act) return `<span title="first ${LG.esc(LG.time(a.created_at))}">${LG.ago(a.last_seen)}</span>`;
+  return `<span title="activity ${LG.esc(LG.time(act.from.toISOString()))} – ${LG.esc(LG.time(act.to.toISOString()))}; alert raised ${LG.esc(LG.time(a.created_at))}, last re-checked ${LG.esc(LG.time(a.last_seen))}">${LG.ago(act.to.toISOString())}</span>`;
+}
 function item(a) {
   const src = a.src_name || a.src_ip, dp = ((a.data || {}).ports || {});
   const port = (dp.dst || []).length === 1 && dp.dst_n === 1 ? `port ${LG.esc(String(dp.dst[0]))}` : "";
-  const meta = [`<span class="al-id" title="Alert number">#${a.id}</span>`, src ? LG.esc(src) : "", port, LG.esc(a.rule), `<span title="first ${LG.esc(LG.time(a.created_at))}">${LG.ago(a.last_seen)}</span>`].filter(Boolean).join(" · ");
+  const meta = [`<span class="al-id" title="Alert number">#${a.id}</span>`, src ? LG.esc(src) : "", port, LG.esc(a.rule), when(a)].filter(Boolean).join(" · ");
   const open = expanded.has(a.id);
   return `<div class="al sev-${LG.esc(a.severity)}${open ? " open" : ""}" id="a${a.id}">
     <div class="al-head">
