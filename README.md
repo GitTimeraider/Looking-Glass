@@ -188,7 +188,8 @@ user / password / SSL mode · first account.
 | `LG_ENCRYPTION_KEY_FILE` | `/data/lookingglass.key` | alternative location of the encryption key (e.g. a Docker secret) |
 | `PUBLIC_URL` / `WEBAUTHN_RP_ID` | auto | public https URL / passkey relying-party id when behind a reverse proxy |
 | `COOKIE_SECURE` | `false` | mark the session cookie HTTPS-only |
-| `SECRET_KEY` (or `SECRET_KEY_FILE`) | generated, stored in DB | cookie signing key |
+| `FORWARDED_ALLOW_IPS` | none | address(es) or network(s) of your reverse proxy (SWAG, Caddy …), comma separated: only its `X-Forwarded-For` / `-Proto` headers are believed. *Setup & status* shows the address to use when a proxy is not trusted yet |
+| `SECRET_KEY` (or `SECRET_KEY_FILE`) | generated, stored encrypted in DB | cookie signing key |
 | `WEB_PORT` / `SYSLOG_UDP_PORT` / `SYSLOG_TCP_PORT` | `8080` / `5514` / `5514` | container listen ports |
 | `LOG_LEVEL` | `INFO` | logging verbosity |
 | `LOG_AI_REQUESTS` | `false` | `true` logs every request to the AI endpoint and what started it (chat / Ask AI, report, daily report, connection test) |

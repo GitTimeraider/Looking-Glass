@@ -69,6 +69,10 @@ class Settings(BaseSettings):
     public_url: str = ""  # e.g. https://looking-glass.home.lan - used as WebAuthn origin (auto-detected if empty)
     webauthn_rp_id: str = ""  # passkey relying party id (defaults to the host name of public_url / the request)
     cookie_secure: bool = False  # set true when served over HTTPS
+    # FORWARDED_ALLOW_IPS: the reverse proxy (SWAG ...) whose X-Forwarded-For / -Proto headers are believed - its
+    # address(es) or network(s), comma separated ("172.18.0.5", "172.18.0.0/16"). Empty = nobody (direct access):
+    # anyone else could otherwise pick the address the login limits and the audit log see. "*" = everybody (unsafe).
+    forwarded_allow_ips: str = ""
     syslog_enabled: bool = True
     syslog_host: str = "0.0.0.0"
     syslog_udp_port: int = 5514

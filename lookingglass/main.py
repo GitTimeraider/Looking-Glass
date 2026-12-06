@@ -274,7 +274,8 @@ async def run_wizard(settings, need_db: bool, need_admin: bool, stop: asyncio.Ev
     """Serve the first-start wizard until the database and the first account exist. False = shut down instead."""
     wizard = Wizard(settings, need_db, need_admin)
     server = uvicorn.Server(uvicorn.Config(wizard.app(), host=settings.web_host, port=settings.web_port,
-                                           log_level="warning", proxy_headers=True, forwarded_allow_ips="*"))
+                                           log_level="warning", proxy_headers=True,
+                                           forwarded_allow_ips=settings.forwarded_allow_ips.strip() or "127.0.0.1"))
     server.install_signal_handlers = lambda: None
     web = asyncio.create_task(server.serve(), name="wizard")
     waiters = [asyncio.create_task(wizard.done.wait()), asyncio.create_task(stop.wait())]
@@ -326,8 +327,12 @@ async def amain() -> None:
     from .packages import PackageReader
     if not settings.secret_key:
         # persist a generated cookie key so logins survive restarts
-        settings.secret_key = await db.kv_get("secret_key") or secrets.token_urlsafe(48)
-        await db.kv_set("secret_key", settings.secret_key)
+        # (encrypted with the key file: a copy of the database alone cannot forge a login)
+        stored = await db.kv_get("secret_key")
+        settings.secret_key = crypto.decrypt(stored) or secrets.token_urlsafe(48)
+        if not crypto.is_encrypted(stored):
+            await db.kv_set("secret_key", crypto.encrypt(settings.secret_key))
+    await auth.encrypt_totp_secrets()
     enricher = Enricher(settings)
     writer = EventWriter(enricher)
     writer.listeners.append(dhcp_listener)
@@ -369,7 +374,8 @@ async def amain() -> None:
     app.state.packages = packages
     background("long_periods", app.state.periods.run)  # 7 / 30 day views, counted on a schedule (periods.py)
     server = uvicorn.Server(uvicorn.Config(app, host=settings.web_host, port=settings.web_port, log_level="warning",
-                                           proxy_headers=True, forwarded_allow_ips="*"))
+                                           proxy_headers=True,
+                                           forwarded_allow_ips=settings.forwarded_allow_ips.strip() or "127.0.0.1"))
     server.install_signal_handlers = lambda: None  # we handle signals ourselves
 
     web = asyncio.create_task(server.serve(), name="web")

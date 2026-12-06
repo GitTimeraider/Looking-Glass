@@ -12,7 +12,7 @@ from typing import Any
 
 import pyotp
 
-from . import db
+from . import crypto, db
 
 log = logging.getLogger("lookingglass.auth")
 
@@ -105,7 +105,16 @@ def totp_uri(secret: str, username: str) -> str:
 _used_totp: dict[tuple[int, str], float] = {}
 
 
+async def encrypt_totp_secrets() -> None:
+    """Authenticator secrets saved by an earlier version as plain text: encrypt them (startup)."""
+    for r in await db.pool().fetch("SELECT id, totp_secret FROM users WHERE totp_secret IS NOT NULL AND totp_secret <> '' "
+                                   "AND totp_secret NOT LIKE $1", crypto.PREFIX + "%"):
+        await db.pool().execute("UPDATE users SET totp_secret = $2 WHERE id = $1", r["id"], crypto.encrypt(r["totp_secret"]))
+
+
 def verify_totp(secret: str, code: str, user_id: int = 0) -> bool:
+    """``secret``: as stored (encrypted with the key file; plain text from an earlier version also works)."""
+    secret = crypto.decrypt(secret)
     code = "".join(ch for ch in code if ch.isdigit())
     if len(code) != 6 or not secret:
         return False
@@ -130,6 +139,8 @@ def create_reset_code(username: str) -> None:
     """Generate a one-time reset code and print it to the container log (docker logs)."""
     if _reset and time.time() - _reset.get("created", 0) < 60:
         return  # at most one code per minute
+    # the name is typed by somebody who is not logged in: one short line, nothing that fakes other log lines
+    username = "".join(ch for ch in username if ch.isprintable())[:100]
     raw = secrets.token_hex(4).upper()
     code = f"{raw[:4]}-{raw[4:]}"
     _reset.clear()
@@ -187,7 +198,18 @@ def too_many_failures(key: str, limit: int = 10, window: int = 900) -> bool:
 
 
 def record_failure(key: str) -> None:
-    _failures.setdefault(key, []).append(time.time())
+    now = time.time()
+    if len(_failures) > 5000:  # many different addresses / names tried: forget the ones that ran out
+        for k in [k for k, hits in _failures.items() if not hits or now - hits[-1] > 900]:
+            _failures.pop(k, None)
+        if len(_failures) > 5000:
+            _failures.clear()
+    _failures.setdefault(key, []).append(now)
+
+
+def user_key(username: str) -> str:
+    """The key of the per-account limit (next to the one per address: an attacker with many addresses)."""
+    return "user:" + username.strip().lower()[:100]
 
 
 def clear_failures(key: str) -> None:

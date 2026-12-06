@@ -111,6 +111,14 @@ async def run(settings: Settings) -> dict[str, Any]:
         check("syslog", "Remote syslog", "ok", ["syslog"],
               f"{syslog_db:,} syslog events stored in 24 hours"
               + (f"; sending: {', '.join(STATS.senders)}." if STATS.senders else "."), count=syslog_db)
+    if settings.syslog_enabled and not settings.syslog_allowed_senders.strip():
+        check("syslog_senders", "Syslog allowed senders", "info", [],
+              "Every device on the network can send log lines to Looking Glass - made-up lines can raise false alerts "
+              "(and, with automatic blocking on, get an address blocked).",
+              ["Looking Glass › Settings › Ingestion & network › Syslog allowed senders: the addresses of OPNsense and "
+               "the other devices that send logs"
+               + (f" (sending now: {', '.join(list(STATS.senders)[:10])})." if STATS.senders else ".")],
+              link="/settings#ingest")
 
     # ----------------------------------------------------------- firewall ---
     fw_sys, fw_api = n("firewall:syslog"), _job(poller, "firewall_log")
@@ -424,6 +432,23 @@ async def run(settings: Settings) -> dict[str, Any]:
     check("geoip", "GeoIP countries", "ok" if geo else "optional", [], "GeoLite2 database loaded." if geo else
           "No GeoLite2 database - countries stay empty. Optional: download GeoLite2-City.mmdb (free MaxMind account) "
           "into the data folder and restart.")
+    from . import ai_sql
+    from .web.headers import UNTRUSTED_PROXIES
+    if UNTRUSTED_PROXIES:
+        peers = ", ".join(UNTRUSTED_PROXIES)
+        check("proxy", "Reverse proxy", "action", [],
+              f"Requests arrive through a reverse proxy ({peers}) that Looking Glass does not trust: every visitor is seen "
+              "with the proxy's address (login limits, audit log), and pages may think they are served over http.",
+              [f"If {peers} is your reverse proxy (SWAG): add  FORWARDED_ALLOW_IPS={','.join(UNTRUSTED_PROXIES)}  to the "
+               "environment of the Looking Glass container (docker-compose.yml / the Unraid template) and restart it. "
+               "A network works too (172.18.0.0/16) when the proxy's address changes."])
+    if settings.ai_enabled and ai_sql.STATE["mode"] == "fallback":
+        check("ai_sql", "AI analyst database login", "info", [],
+              "The analyst's SQL queries run with the normal database login (checked by a word list only): the separate "
+              f"read-only login could not be made ({ai_sql.STATE['detail']}).",
+              ["In PostgreSQL: ALTER ROLE <the Looking Glass database user> CREATEROLE;  and allow password logins "
+               "of other users in pg_hba.conf (the bundled PostgreSQL container needs neither). Then restart "
+               "Looking Glass."])
     check("ai", "AI analyst", "ok" if settings.ai_enabled else "optional", [],
           f"{settings.ai_model} configured." if settings.ai_enabled else "Not configured. Optional: Settings › AI analyst.",
           link="/settings#ai")

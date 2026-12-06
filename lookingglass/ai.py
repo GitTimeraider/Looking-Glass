@@ -14,9 +14,10 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 
+import asyncpg
 import httpx
 
-from . import db, privacy
+from . import ai_sql, db, privacy
 from .app_config import FIELDS, GROUPS
 from .config import Settings, local_time, time_style
 from .reports import CATEGORIES, build_report, category_label, is_all, parse_categories
@@ -244,7 +245,11 @@ TOOLS: list[dict[str, Any]] = [
 ]
 
 _FORBIDDEN = re.compile(r"\b(insert|update|delete|drop|alter|create|truncate|grant|revoke|copy|vacuum|call|do|lock|set|reset|"
-                        r"pg_sleep|pg_read|pg_ls|lo_import|lo_export|dblink|pg_terminate|pg_cancel)\b", re.I)
+                        r"pg_sleep|pg_read\w*|pg_ls\w*|lo_\w+|dblink\w*|pg_terminate\w*|pg_cancel\w*|"
+                        # functions that run a query given as text (the text is built where this list cannot see it),
+                        # change the session or read server files
+                        r"\w*_to_xml\w*|xpath\w*|set_config|pg_stat_file|pg_file\w*|pg_execute\w*|pg_logical\w*|"
+                        r"pg_reload\w*|pg_rotate\w*|pg_advisory\w*|nextval|setval|into)\b", re.I)
 
 
 # secrets the model must never read (credentials, MFA material, session key)
@@ -277,12 +282,14 @@ async def tool_sql_query(query: str) -> Any:
         return {"error": "only a single statement is allowed"}
     if not re.match(r"^\s*(select|with|explain)\b", q, re.I) or _FORBIDDEN.search(re.sub(r"'[^']*'", "''", q)):
         return {"error": "only read-only SELECT queries are allowed"}
-    if _SECRET.search(q):
+    # U&"\0075sers" spells a name in escapes: nothing a normal question needs, and the lists below would not see it
+    if _SECRET.search(q) or re.search(r"\bu&\s*[\"']", q, re.I):
         return {"error": "that table/column holds credentials and is not accessible"}
-    async with db.pool().acquire() as conn:
-        async with conn.transaction(readonly=True):
-            await conn.execute("SET LOCAL statement_timeout = '30s'")
-            rows = await conn.fetch(f"SELECT * FROM ({q}) AS _q LIMIT 200" if not q.lower().startswith("explain") else q)
+    # the lists above are a first check only: the query runs as a database role that can read nothing else (ai_sql.py)
+    try:
+        rows = await ai_sql.fetch(f"SELECT * FROM ({q}) AS _q LIMIT 200" if not q.lower().startswith("explain") else q)
+    except asyncpg.InsufficientPrivilegeError:
+        return {"error": "that table or function is not accessible to the analyst"}
     return {"rows": db.records(rows), "row_count": len(rows)}
 
 

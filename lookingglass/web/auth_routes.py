@@ -28,6 +28,9 @@ PUBLIC_PATHS = ("/login", "/login/mfa", "/login/totp", "/login/passkey/options",
 # reachable while logged in but before MFA has been set up
 SETUP_PATHS = ("/account", "/logout")
 
+_hashing = asyncio.Semaphore(2)
+_DUMMY_HASH = auth.hash_password("-")  # what a login with an unknown name is compared with
+
 _user_cache: dict[int, tuple[float, dict[str, Any] | None, bool]] = {}
 
 
@@ -87,12 +90,19 @@ def register(app: FastAPI, settings: Settings, templates: Jinja2Templates) -> No
         ip = client_ip(request)
         form = await request.form()
         username, password = str(form.get("username", "")).strip(), str(form.get("password", ""))
-        if auth.too_many_failures(ip):
+        ukey = auth.user_key(username)
+        # per address, and per account (20: somebody who changes address for every try) - checked before the
+        # (deliberately expensive) password hash is calculated
+        if auth.too_many_failures(ip) or auth.too_many_failures(ukey, limit=20):
             return render(request, "login.html", 429, error="Too many failed attempts, try again in 15 minutes.", step="password")
         user = await auth.get_user_by_name(username)
-        ok = user is not None and await asyncio.to_thread(auth.verify_password, password, user["password_hash"])
+        async with _hashing:  # 32 MiB per hash: a burst of logins must not take the memory
+            # an unknown name is hashed too: the answer takes as long, so it does not tell which names exist
+            ok = await asyncio.to_thread(auth.verify_password, password, user["password_hash"] if user else _DUMMY_HASH)
+        ok = ok and user is not None
         if not ok:
             auth.record_failure(ip)
+            auth.record_failure(ukey)
             log.warning("failed login for %r from %s", username, ip)
             await audit.record("login_failed", username[:100], ip, detail={"step": "password"})
             await asyncio.sleep(1)
@@ -102,6 +112,7 @@ def register(app: FastAPI, settings: Settings, templates: Jinja2Templates) -> No
             # first login (or after a reset): log in and force MFA enrollment
             finish_login(request, user)
             await db.pool().execute("UPDATE users SET last_login = now() WHERE id = $1", user["id"])
+            auth.clear_failures(ukey)
             await audit.record("login", user["username"], ip, detail={"method": "password (MFA not set up yet)"})
             return RedirectResponse("/account?setup=1", status_code=303)
         request.session.update(pending_uid=user["id"], pending_at=time.time())
@@ -129,13 +140,17 @@ def register(app: FastAPI, settings: Settings, templates: Jinja2Templates) -> No
         if not user:
             return RedirectResponse("/login", status_code=303)
         form = await request.form()
-        if auth.too_many_failures(ip) or not auth.verify_totp(user["totp_secret"] or "", str(form.get("code", "")), user["id"]):
+        ukey = auth.user_key(user["username"])
+        if auth.too_many_failures(ip) or auth.too_many_failures(ukey, limit=20) \
+                or not auth.verify_totp(user["totp_secret"] or "", str(form.get("code", "")), user["id"]):
             auth.record_failure(ip)
+            auth.record_failure(ukey)
             await audit.record("login_failed", user["username"], ip, detail={"step": "authenticator code"})
             await asyncio.sleep(1)
             return render(request, "login.html", 401, step="mfa", error="Invalid code.", totp=user["totp_enabled"],
                           passkey=bool(await auth.passkeys(user["id"])), username=user["username"])
         auth.clear_failures(ip)
+        auth.clear_failures(ukey)
         finish_login(request, user)
         await db.pool().execute("UPDATE users SET last_login = now() WHERE id = $1", user["id"])
         log.info("login %s from %s (totp)", user["username"], ip)
@@ -187,12 +202,17 @@ def register(app: FastAPI, settings: Settings, templates: Jinja2Templates) -> No
         await audit.record("login", user["username"], ip, detail={"method": "passkey"})
         return {"ok": True, "redirect": "/"}
 
-    @app.get("/logout")
+    @app.post("/logout")
     async def logout(request: Request):
+        """POST: a link or picture on another site cannot log somebody out (the cookie is SameSite=Lax)."""
         if request.session.get("user"):
             await audit.record("logout", request.session.get("user"), client_ip(request))
         request.session.clear()
-        return RedirectResponse("/login")
+        return RedirectResponse("/login", status_code=303)
+
+    @app.get("/logout")
+    async def logout_link():
+        return RedirectResponse("/")  # an old bookmark: the menu logs out
 
     # ------------------------------------------------------------ reset ---
     @app.get("/reset", response_class=HTMLResponse)
@@ -201,8 +221,13 @@ def register(app: FastAPI, settings: Settings, templates: Jinja2Templates) -> No
 
     @app.post("/reset/request")
     async def reset_request(request: Request):
+        ip = client_ip(request)
+        if auth.too_many_failures("resetreq:" + ip, limit=5):
+            return render(request, "reset.html", 429, error="Too many requests, try again later.", info=None)
+        auth.record_failure("resetreq:" + ip)
         form = await request.form()
-        username = str(form.get("username", "")).strip()
+        # typed by somebody who is not logged in: one short printable line in the log and the audit log
+        username = "".join(ch for ch in str(form.get("username", "")) if ch.isprintable()).strip()[:100]
         if not username:
             first = await db.pool().fetchval("SELECT username FROM users ORDER BY id LIMIT 1")
             username = first or settings.admin_user

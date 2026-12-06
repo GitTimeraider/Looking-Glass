@@ -55,7 +55,7 @@
       <a href="/setup" class="{{ 'active' if path == '/setup' }}">Setup &amp; status</a>
       <a href="/audit" class="{{ 'active' if path == '/audit' }}">Audit log</a>
       <a href="/account" class="{{ 'active' if path == '/account' }}">Account &amp; MFA</a>
-      <a href="/logout">Log out</a>
+      <a href="/login" onclick="fetch('/logout', { method: 'POST' }).finally(() => { location.href = '/login'; }); return false;">Log out</a>
     </div></div>
     {% if user %}<div class="foot">{{ user }}</div>{% endif %}
   </nav>
