@@ -1664,13 +1664,31 @@ class DetectionEngine:
                      "HAVING count(DISTINCT src_ip) > 2"),
         }
         for kind, (base, popular) in queries.items():
+            # Robust rhythm test: an interval is regular when it lies within 10 % of the typical (median) one; it is
+            # beaconing when at least 30 are regular and they are most of them (>= 80 %) or form an unbroken run of 30
+            # (an hour of check-ins at 2 minutes). Requiring ALL intervals of the 6-hour window to be regular let a few
+            # odd ones - a program starting up, a missed beat - block the alert until they aged out of the window:
+            # hours after the beaconing began, often after it had stopped. Contacts within 10 s of the previous one
+            # (A + AAAA lookups, retries) are one contact.
             rows = await db.pool().fetch(
                 f"WITH t AS (SELECT DISTINCT src_ip, dst, date_trunc('second', ts) AS ts FROM ({base} LIMIT 2000000) x), "
-                "d AS (SELECT src_ip, dst, ts, extract(epoch FROM ts - lag(ts) OVER (PARTITION BY src_ip, dst ORDER BY ts)) AS gap FROM t) "
-                "SELECT src_ip, dst, count(*) + 1 AS n, avg(gap) AS mean, stddev_pop(gap) AS sd, min(ts) AS first, max(ts) AS last "
-                "FROM d WHERE gap IS NOT NULL "
-                "GROUP BY src_ip, dst HAVING count(*) >= 30 AND avg(gap) BETWEEN 60 AND 3600 "
-                "AND stddev_pop(gap) < 0.1 * avg(gap) LIMIT 200")
+                "p AS (SELECT src_ip, dst, ts, ts - lag(ts) OVER (PARTITION BY src_ip, dst ORDER BY ts) AS prev FROM t), "
+                "c AS (SELECT src_ip, dst, ts FROM p WHERE prev IS NULL OR prev > interval '10 seconds'), "
+                "d AS (SELECT src_ip, dst, ts, extract(epoch FROM ts - lag(ts) OVER (PARTITION BY src_ip, dst ORDER BY ts)) AS gap FROM c), "
+                "m AS (SELECT src_ip, dst, count(gap) AS gaps, percentile_cont(0.5) WITHIN GROUP (ORDER BY gap) AS med, "
+                "min(ts) AS first, max(ts) AS last FROM d GROUP BY src_ip, dst "
+                "HAVING count(gap) >= 30 AND percentile_cont(0.5) WITHIN GROUP (ORDER BY gap) BETWEEN 60 AND 3600), "
+                "f AS (SELECT d.src_ip, d.dst, d.ts, d.gap, abs(d.gap - m.med) <= 0.1 * m.med AS reg "
+                "FROM d JOIN m ON d.src_ip = m.src_ip AND d.dst = m.dst WHERE d.gap IS NOT NULL), "
+                # runs of regular intervals: each odd one starts a new group
+                "g AS (SELECT src_ip, dst, reg, count(*) FILTER (WHERE NOT reg) OVER (PARTITION BY src_ip, dst ORDER BY ts) AS grp FROM f), "
+                "r AS (SELECT src_ip, dst, max(len) AS run FROM (SELECT src_ip, dst, count(*) AS len FROM g WHERE reg "
+                "GROUP BY src_ip, dst, grp) x GROUP BY src_ip, dst), "
+                "s AS (SELECT src_ip, dst, count(*) FILTER (WHERE reg) AS regular, avg(gap) FILTER (WHERE reg) AS mean, "
+                "stddev_pop(gap) FILTER (WHERE reg) AS sd FROM f GROUP BY src_ip, dst) "
+                "SELECT m.src_ip, m.dst, m.gaps + 1 AS n, s.regular, m.gaps, s.mean, s.sd, m.first, m.last "
+                "FROM m JOIN s ON s.src_ip = m.src_ip AND s.dst = m.dst JOIN r ON r.src_ip = m.src_ip AND r.dst = m.dst "
+                "WHERE s.regular >= 30 AND (s.regular >= 0.8 * m.gaps OR r.run >= 30) LIMIT 200")
             rows = [r for r in rows if self.internal(str(r["src_ip"]))
                     and (kind == "conn" and not self.internal(r["dst"]) or kind == "dns" and not ignored_domain(r["dst"], ignore))]
             if not rows:
@@ -1688,8 +1706,17 @@ class DetectionEngine:
                 if r["dst"] in common:
                     continue  # several devices talk to it: a normal service (updates, time, cloud)
                 src = str(r["src_ip"])
+                # the rhythm has stopped (no contact for 3 beats, at least 30 min): the 6-hour window still holds it,
+                # but an alert raised for it already says so - re-matching would only move its "last re-checked" time
+                # hours past the activity. Not raised yet (Looking Glass was down, logs arrived late): raise it now.
+                if (datetime.now(timezone.utc) - r["last"]).total_seconds() > max(3 * r["mean"], 1800) and \
+                        await db.pool().fetchval("SELECT 1 FROM alerts WHERE fingerprint = $1 "
+                                                 "AND last_seen > now() - interval '24 hours'", f"beacon:{src}:{r['dst']}"):
+                    continue
                 every = f"{round(r['mean'] / 60)} min" if r["mean"] >= 90 else f"{round(r['mean'])} s"
-                rating = corroborate(Rating("low", f"contacted at a near-constant rhythm (every {every}, ±{round(r['sd'])} s) "
+                odd = r["gaps"] - r["regular"]
+                rating = corroborate(Rating("low", f"contacted at a near-constant rhythm (every {every}, ±{round(r['sd'])} s"
+                                                   + (f"; {r['regular']} of {r['gaps']} intervals" if odd else "") + ") "
                                                    "and no other device uses it - typical for malware check-ins, also for "
                                                    "some IoT clouds and update checkers"), await evidence(src, "beaconing"))
                 if kind == "dns":
