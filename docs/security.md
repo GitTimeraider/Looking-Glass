@@ -6,8 +6,16 @@ How logins, secrets and the AI analyst are protected, and how to run Looking Gla
 
 ## Security notes
 
-* Login = password (scrypt-hashed) + mandatory TOTP or passkey; failed logins are rate limited per IP and logged.
-  Password changes and resets invalidate all other sessions.
+* Login = password (scrypt-hashed) + mandatory TOTP or passkey; failed logins are rate limited per IP and per
+  account (20 wrong tries lock an account's login for 15 minutes) and logged. Password changes and resets
+  invalidate all other sessions. Authenticator secrets and the session signing key are stored encrypted with the
+  key file: a copy of the database alone cannot forge a login or pass MFA.
+* **Behind a reverse proxy** (SWAG, Caddy, Nginx Proxy Manager): set `FORWARDED_ALLOW_IPS` to the proxy's address
+  or network. Only that proxy's `X-Forwarded-For` header is believed then; without it every visitor is seen with
+  the proxy's address (*Setup & status* tells, with the address to use). Nobody else can pick the address the
+  login limits and the audit log see.
+* Every page is sent with a Content-Security-Policy (the browser loads and contacts nothing but Looking Glass
+  itself, no framing by other sites), `nosniff` and a same-origin referrer policy.
 * Put Looking Glass on your LAN / management network; don't expose port 8080 to the internet (use a VPN or a reverse
   proxy with TLS if you need remote access).
 * The setup code and the reset code only appear in the container log, so setting up a fresh instance or resetting
@@ -26,8 +34,14 @@ How logins, secrets and the AI analyst are protected, and how to run Looking Gla
   after the download (or after an hour), and you should keep it as safe as your passwords.
 * **Blocking** never blocks the address you are using, OPNsense itself or the *Never block* list, blocks internal
   addresses only by hand after a warning, and only fills an alias - your firewall rules decide what it does.
-* Set *Settings › Ingestion & network › Syslog allowed senders* to your OPNsense IP so nobody else can inject log lines.
-* The AI's SQL tool runs inside read-only transactions with a statement timeout and only accepts `SELECT`.
+* Set *Settings › Ingestion & network › Syslog allowed senders* to your OPNsense IP (and the other devices that
+  send logs) so nobody else can inject log lines; *Setup & status* reminds you while the list is empty. Unlisted
+  senders are not read at all over TCP, and one TCP message is at most 64 KiB.
+* The AI's SQL tool only accepts `SELECT`, with a statement timeout, and runs over a database login of its own
+  (`lg_ai_…`, made automatically, password only in memory) that can read nothing but the tables without
+  credentials: what the model was talked into by a log line, PostgreSQL itself refuses. This needs a database
+  user that may create roles (the bundled PostgreSQL's may); otherwise *Setup & status* says the queries are
+  checked by a word list only.
 * *Settings › AI analyst › Privacy mode* keeps your local addresses, MAC addresses and names away from the AI provider
   (it sees consistent pseudonyms) - see [AI privacy mode](ai-analyst.md#ai-privacy-mode-pseudonyms). For no data leaving your network
   at all, use a local model (Ollama, LM Studio).

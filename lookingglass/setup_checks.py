@@ -111,6 +111,14 @@ async def run(settings: Settings) -> dict[str, Any]:
         check("syslog", "Remote syslog", "ok", ["syslog"],
               f"{syslog_db:,} syslog events stored in 24 hours"
               + (f"; sending: {', '.join(STATS.senders)}." if STATS.senders else "."), count=syslog_db)
+    if settings.syslog_enabled and not settings.syslog_allowed_senders.strip():
+        check("syslog_senders", "Syslog allowed senders", "info", [],
+              "Every device on the network can send log lines to Looking Glass - made-up lines can raise false alerts "
+              "(and, with automatic blocking on, get an address blocked).",
+              ["Looking Glass › Settings › Ingestion & network › Syslog allowed senders: the addresses of OPNsense and "
+               "the other devices that send logs"
+               + (f" (sending now: {', '.join(list(STATS.senders)[:10])})." if STATS.senders else ".")],
+              link="/settings#ingest")
 
     # ----------------------------------------------------------- firewall ---
     fw_sys, fw_api = n("firewall:syslog"), _job(poller, "firewall_log")
@@ -171,16 +179,23 @@ async def run(settings: Settings) -> dict[str, Any]:
               ["OPNsense › Reporting › Settings: tick 'Unbound DNS statistics', Save. (No Unbound query logging needed.)"])
 
     # ---------------------------------------------------------------- IDS ---
-    ids_api, ids_sys = n("suricata:api"), n("suricata:syslog")
+    # alerts of the eve syslog output carry the same key as the API's (one is kept), its other records (TLS ...) are
+    # no alerts: only the plain alert lines of 'Enable syslog alerts' are stored next to the API's
+    ids_api = n("suricata:api")
+    ids_plain = await pool.fetchval(
+        "SELECT count(*) FROM events WHERE source = 'suricata' AND uid IS NULL AND ts > now() - interval '24 hours' "
+        "AND action IN ('alert', 'drop', 'blocked', 'reject') AND data->>'app_proto' IS NULL AND data ? 'classification'")
+    ids_sys = n("suricata:syslog")
     ij = _job(poller, "ids")
-    if ids_api and ids_sys:
-        check("ids", "Suricata", "duplicate", ["API", "syslog"], "Alerts arrive via the API and via syslog.",
-              ["OPNsense › Services › Intrusion Detection › Administration: untick 'Enable syslog alerts' / 'Enable eve syslog "
-               "output' (the API already pulls every alert), or switch off Looking Glass › Settings › OPNsense › Pull Suricata alerts."],
+    if ids_api and ids_plain and settings.ids_pull:
+        check("ids", "Suricata", "duplicate", ["API", "syslog"], "Alerts arrive via the API and as syslog alert lines.",
+              ["OPNsense › Services › Intrusion Detection › Administration: untick 'Enable syslog alerts' (the API already "
+               "pulls every alert; 'Enable eve syslog output' can stay on - its alerts are recognised as the same ones), or "
+               "switch off Looking Glass › Settings › OPNsense › Pull Suricata alerts."],
               count=ids_api, last_seen=last("suricata"), link="/dash/threats#suricata")
     elif ij.get("ok") and settings.ids_pull:
         check("ids", "Suricata", "ok", ["API"], "Alerts pulled via the API." + ("" if ids_api else " No alerts in 24 hours."),
-              avoid=["'Enable syslog alerts' in Intrusion Detection (would duplicate)."], count=ids_api, last_seen=last("suricata"), link="/dash/threats#suricata")
+              avoid=["'Enable syslog alerts' in Intrusion Detection (would duplicate; eve syslog output is fine)."], count=ids_api, last_seen=last("suricata"), link="/dash/threats#suricata")
     elif ids_sys:
         check("ids", "Suricata", "ok", ["syslog"], "Alerts via syslog.", count=ids_sys, last_seen=last("suricata"), link="/dash/threats#suricata")
     elif ij.get("forbidden"):
@@ -327,12 +342,14 @@ async def run(settings: Settings) -> dict[str, Any]:
     tls = await db.pool().fetchval("SELECT count(*) FROM events WHERE ts > now() - interval '1 day' AND source = 'suricata' "
                                    "AND coalesce(data->>'ja3', data->>'ja4', data->>'ja3_hash') IS NOT NULL")
     if settings.intel_ja3 or settings.behavior_new_tls:
-        check("tls", "TLS fingerprints (JA3/JA4)", "ok" if tls else "optional", ["syslog"],
-              f"{tls:,} TLS records with fingerprints in 24 h." if tls else
-              "None received - malware TLS fingerprints and 'new TLS program' need them.",
-              [] if tls else ["Optional: OPNsense › Services › Intrusion Detection › Administration › Settings: enable "
-                              "'Enable eve syslog output' with TLS logging, so Suricata sends its tls records (JA3/JA4) "
-                              "to the remote syslog destination."])
+        # OPNsense's 'eve syslog output' holds alerts only (its TLS records go to eve.json on the firewall, which the
+        # API does not hand out): fingerprints arrive with alerts on TLS connections, or as TLS records from a
+        # Suricata that is set up to send them
+        check("tls", "TLS fingerprints (JA3/JA4)", "ok" if tls else "optional", ["API", "syslog"],
+              f"{tls:,} Suricata records with TLS fingerprints in 24 h." if tls else
+              "None in 24 hours. OPNsense sends TLS fingerprints only with Suricata alerts on TLS connections (its eve "
+              "syslog output has no separate TLS records), so 'malware TLS fingerprints' and 'new TLS program' only see "
+              "connections that raised an alert. Nothing to set up - this is as much as OPNsense gives.")
     if settings.exposure_watch:
         ex = await db.kv_get("exposure:status")
         if ex:
@@ -424,6 +441,35 @@ async def run(settings: Settings) -> dict[str, Any]:
     check("geoip", "GeoIP countries", "ok" if geo else "optional", [], "GeoLite2 database loaded." if geo else
           "No GeoLite2 database - countries stay empty. Optional: download GeoLite2-City.mmdb (free MaxMind account) "
           "into the data folder and restart.")
+    from . import ai_sql
+    from .web.headers import UNTRUSTED_PROXIES
+    used = {k: v for k, v in UNTRUSTED_PROXIES.items() if v.get("user")}
+    other = {k: v for k, v in UNTRUSTED_PROXIES.items() if not v.get("user")}
+    if used:
+        peers = ", ".join(used)
+        names = ", ".join(sorted({v["host"] for v in used.values() if v.get("host")}))
+        check("proxy", "Reverse proxy", "action", [],
+              f"You reach Looking Glass{f' ({names})' if names else ''} through a reverse proxy whose requests arrive from "
+              f"{peers}, and that address is not trusted: every visitor is seen with it (login limits, audit log), and "
+              "pages may think they are served over http. (The address is the one the proxy's connections come from - "
+              "the Docker host's when the proxy runs in a container there.)",
+              [f"Add  FORWARDED_ALLOW_IPS={','.join(used)}  to the environment of the Looking Glass container "
+               "(docker-compose.yml / the Unraid template) and restart it. A network works too (172.18.0.0/16) when the "
+               "address changes."])
+    elif other:
+        what = "; ".join(f"{k} (asked for {v.get('host') or '?'}, program: {v.get('agent') or '?'})" for k, v in other.items())
+        check("proxy", "Forwarded requests", "info", [],
+              f"Requests with an X-Forwarded-For header arrived from {what}, without anybody logged in. The header is "
+              "not believed, so nothing is wrong: a monitoring program or a proxy on that machine calls Looking Glass.",
+              ["Nothing to do - unless this is the reverse proxy you use for Looking Glass: then add its address to "
+               "FORWARDED_ALLOW_IPS in the environment of the Looking Glass container."])
+    if settings.ai_enabled and ai_sql.STATE["mode"] == "fallback":
+        check("ai_sql", "AI analyst database login", "info", [],
+              "The analyst's SQL queries run with the normal database login (checked by a word list only): the separate "
+              f"read-only login could not be made ({ai_sql.STATE['detail']}).",
+              ["In PostgreSQL: ALTER ROLE <the Looking Glass database user> CREATEROLE;  and allow password logins "
+               "of other users in pg_hba.conf (the bundled PostgreSQL container needs neither). Then restart "
+               "Looking Glass."])
     check("ai", "AI analyst", "ok" if settings.ai_enabled else "optional", [],
           f"{settings.ai_model} configured." if settings.ai_enabled else "Not configured. Optional: Settings › AI analyst.",
           link="/settings#ai")

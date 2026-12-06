@@ -220,7 +220,11 @@ def parse_suricata(ts: datetime, host: str | None, program: str | None, message:
     msg = message.strip()
     if msg.startswith("{"):
         try:
-            return suricata_from_eve(json.loads(msg), ts, host)
+            d = json.loads(msg)
+            # the same alert is also pulled via the API (ids_from_api): the same key, so it is stored once
+            uid = f'ids:{d.get("timestamp")}:{d.get("flow_id")}:{d["alert"].get("signature_id")}' \
+                if isinstance(d.get("alert"), dict) else None
+            return suricata_from_eve(d, ts, host, uid=uid)
         except ValueError:
             pass
     m = _SURI_LOOSE.search(msg)
@@ -253,13 +257,20 @@ def suricata_from_eve(d: dict[str, Any], ts: datetime, host: str | None = None, 
                      data={k: v for k, v in {"ja3": ja3.get("hash"), "ja3s": ja3s.get("hash"), "ja4": tls.get("ja4"),
                                              "subject": tls.get("subject"), "issuer": tls.get("issuerdn"),
                                              "version": tls.get("version")}.items() if v})
+    # an alert on a TLS connection carries that connection's fingerprints (OPNsense sends no separate TLS records
+    # over syslog): kept when the alert's source is the client, whose program JA3 / JA4 identify
+    fp: dict[str, Any] = {}
+    tls = d.get("tls")
+    if isinstance(tls, dict) and d.get("direction") != "to_client":
+        ja3 = tls.get("ja3") if isinstance(tls.get("ja3"), dict) else {}
+        fp = {k: v for k, v in {"ja3": ja3.get("hash"), "ja4": tls.get("ja4"), "sni": tls.get("sni")}.items() if v}
     return event(t, "suricata", host=host, program="suricata", severity={1: 2, 2: 3, 3: 4}.get(prio, 5),
                  action=alert.get("action", d.get("event_type", "alert")) if alert.get("action") != "allowed" else "alert",
                  src_ip=d.get("src_ip"), src_port=d.get("src_port"), dst_ip=d.get("dest_ip"), dst_port=d.get("dest_port"),
                  proto=(d.get("proto") or "").lower() or None, interface=d.get("in_iface"),
                  message=alert.get("signature") or d.get("event_type"),
                  data={"sid": alert.get("signature_id"), "signature": alert.get("signature"), "category": alert.get("category"),
-                       "priority": prio, "app_proto": d.get("app_proto")}, uid=uid)
+                       "priority": prio, "app_proto": d.get("app_proto"), **fp}, uid=uid)
 
 
 def ids_from_api(row: dict[str, Any]) -> dict[str, Any]:

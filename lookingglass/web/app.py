@@ -197,6 +197,8 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
     # added after the guard so it wraps it (the session must be decoded first)
     app.add_middleware(SessionMiddleware, secret_key=settings.secret_key, session_cookie="lookingglass_session",
                        max_age=7 * 24 * 3600, same_site="lax", https_only=settings.cookie_secure)
+    from .headers import SecurityHeaders
+    app.add_middleware(SecurityHeaders)  # outermost: also on redirects and refusals of the guard
     app.mount("/static", StaticFiles(directory=str(HERE / "static")), name="static")
     register_auth(app, settings, templates)
     from .extra_routes import register as register_extra

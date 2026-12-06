@@ -14,6 +14,7 @@ import asyncpg
 log = logging.getLogger(__name__)
 
 _pool: asyncpg.Pool | None = None
+_connect_args: tuple[str | None, dict[str, Any]] = (None, {})
 
 # dashboard / report queries that count many events run at most this many at a time (all panels of a page at once
 # took every CPU core of the database server for a moment); the rest wait their turn - on a 4-8 core server a page
@@ -95,7 +96,7 @@ EVENT_COLUMNS = (
 )
 
 
-async def _init_conn(conn: asyncpg.Connection) -> None:
+async def init_conn(conn: asyncpg.Connection) -> None:
     # binary codecs so that COPY (binary protocol) works too; jsonb binary = version byte 1 + JSON text
     await conn.set_type_codec("jsonb", schema="pg_catalog", format="binary",
                               encoder=lambda v: b"\x01" + json.dumps(v, default=str).encode(),
@@ -127,11 +128,12 @@ async def connect(dsn: str | None = None, *, retry: bool = True, **kwargs: Any) 
     """Open the pool (``dsn`` or asyncpg keyword arguments) and create the schema. ``retry=False`` raises instead.
 
     Also retries when the database goes away halfway (e.g. its container restarts together with Looking Glass)."""
-    global _pool
+    global _pool, _connect_args
+    _connect_args = (dsn, dict(kwargs))
     delay = 1.0
     while True:
         try:
-            _pool = await asyncpg.create_pool(dsn, min_size=2, max_size=15, init=_init_conn, command_timeout=120,
+            _pool = await asyncpg.create_pool(dsn, min_size=2, max_size=15, init=init_conn, command_timeout=120,
                                               timeout=15, server_settings=SERVER_SETTINGS, **kwargs)
         except (OSError, asyncpg.PostgresError, asyncio.TimeoutError) as exc:
             if not retry:
@@ -157,6 +159,11 @@ async def connect(dsn: str | None = None, *, retry: bool = True, **kwargs: Any) 
     return _pool
 
 
+def connect_args() -> tuple[str | None, dict[str, Any]]:
+    """What the pool was opened with (ai_sql.py logs in to the same database as another role)."""
+    return _connect_args[0], dict(_connect_args[1])
+
+
 def pool() -> asyncpg.Pool:
     if _pool is None:
         raise RuntimeError("database not initialised")
@@ -167,6 +174,8 @@ async def close(timeout: float = 10) -> None:
     """Close the pool. Queries still running after ``timeout`` seconds (a 30-day dashboard query can take minutes) are
     cut off instead of holding up the shutdown."""
     global _pool
+    from . import ai_sql
+    await ai_sql.close()
     if _pool is not None:
         p, _pool = _pool, None
         try:
