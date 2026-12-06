@@ -77,7 +77,7 @@ device behaviour* (spike, machine learning, new things) or the *Risk score* is o
 | **Canary addresses** | IPs / ports nothing should ever use - any contact is someone exploring the network | see below; sources to ignore; inside only / also internet |
 | **Exposure watch** | alerts when a port forward or firewall rule is added / changed (medium when it opens something to the internet) | on / off; OPNsense 25.7+ shows details (API privileges *Firewall: Rules* and *Firewall: NAT*), older versions compare rule names |
 | **ARP spoofing** | a device claiming the firewall's address, an IP flipping between devices, one device holding many IPs | IPs / MACs to ignore (CARP, repeaters, VM hosts), flips per hour |
-| **Malware TLS** | JA3 fingerprints of known malware (SSLBL) | needs TLS records: OPNsense › Services › Intrusion Detection › Administration › *Enable eve syslog output* with TLS logging |
+| **Malware TLS** | JA3 fingerprints of known malware (SSLBL) | needs TLS fingerprints from Suricata. OPNsense sends them only with alerts on TLS connections (its *eve syslog output* has no separate TLS records), so only connections that raised a Suricata alert are compared |
 | **Canary usernames** | decoy account names: a login attempt with one from inside is high, a successful one critical | the names; see [Detections](detections.md) |
 | **Risky services** | residential proxy software, reverse tunnels, out-of-band exploit test domains, paste / file-drop / bot-API sites, remote access tools, encrypted DNS (DoH / DoQ) - by DNS name, TLS server name and resolver address | kinds, devices that may, names to skip, your own names; per device on the Devices page; see [Detections](detections.md) |
 

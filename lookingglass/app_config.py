@@ -359,8 +359,8 @@ FIELDS: list[Field] = [
     Field("behavior_new_country", "behavior", "Alert: first contact with a new country", "bool"),
     Field("behavior_new_port", "behavior", "Alert: first use of a new port / protocol", "bool"),
     Field("behavior_new_domain", "behavior", "Alert: first lookup of a new domain", "bool"),
-    Field("behavior_new_tls", "behavior", "Alert: new TLS program (JA3/JA4)", "bool", "Needs TLS records with JA3/JA4 "
-          "from Suricata (eve)."),
+    Field("behavior_new_tls", "behavior", "Alert: new TLS program (JA3/JA4)", "bool", "Needs TLS fingerprints from "
+          "Suricata. OPNsense only sends them with alerts on TLS connections, so this sees those connections only."),
     Field("behavior_odd_hours", "behavior", "Alert: activity at hours the device is never active", "bool"),
     Field("behavior_peers", "behavior", "Compare with similar devices", "bool", "Devices of the same vendor form a "
           "group: something the others do too is not alerted; something none of them do weighs heavier."),

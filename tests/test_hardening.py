@@ -140,3 +140,15 @@ def test_eve_syslog_alert_has_the_key_of_the_api_alert():
     tls = parse_suricata(now, "opnsense", "suricata", json.dumps({"timestamp": eve["timestamp"], "event_type": "tls",
                                                                    "flow_id": 1, "tls": {"sni": "example.org"}}))
     assert not tls.get("uid") and tls["action"] == "tls"
+
+
+def test_alert_on_tls_connection_keeps_the_client_fingerprints():
+    from datetime import datetime, timezone
+
+    from lookingglass.parsers.security import suricata_from_eve
+    eve = {"timestamp": "2026-12-06T10:00:00.1+0100", "event_type": "alert", "src_ip": "10.0.0.5", "dest_ip": "1.2.3.4",
+           "direction": "to_server", "alert": {"signature_id": 1, "signature": "x", "severity": 2},
+           "tls": {"sni": "example.org", "ja3": {"hash": "abc"}, "ja4": "t13d"}}
+    now = datetime.now(timezone.utc)
+    assert {"ja3": "abc", "ja4": "t13d", "sni": "example.org"}.items() <= suricata_from_eve(eve, now)["data"].items()
+    assert "ja3" not in suricata_from_eve({**eve, "direction": "to_client"}, now)["data"]  # the source is the server

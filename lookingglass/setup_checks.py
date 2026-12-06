@@ -342,12 +342,14 @@ async def run(settings: Settings) -> dict[str, Any]:
     tls = await db.pool().fetchval("SELECT count(*) FROM events WHERE ts > now() - interval '1 day' AND source = 'suricata' "
                                    "AND coalesce(data->>'ja3', data->>'ja4', data->>'ja3_hash') IS NOT NULL")
     if settings.intel_ja3 or settings.behavior_new_tls:
-        check("tls", "TLS fingerprints (JA3/JA4)", "ok" if tls else "optional", ["syslog"],
-              f"{tls:,} TLS records with fingerprints in 24 h." if tls else
-              "None received - malware TLS fingerprints and 'new TLS program' need them.",
-              [] if tls else ["Optional: OPNsense › Services › Intrusion Detection › Administration › Settings: enable "
-                              "'Enable eve syslog output' with TLS logging, so Suricata sends its tls records (JA3/JA4) "
-                              "to the remote syslog destination."])
+        # OPNsense's 'eve syslog output' holds alerts only (its TLS records go to eve.json on the firewall, which the
+        # API does not hand out): fingerprints arrive with alerts on TLS connections, or as TLS records from a
+        # Suricata that is set up to send them
+        check("tls", "TLS fingerprints (JA3/JA4)", "ok" if tls else "optional", ["API", "syslog"],
+              f"{tls:,} Suricata records with TLS fingerprints in 24 h." if tls else
+              "None in 24 hours. OPNsense sends TLS fingerprints only with Suricata alerts on TLS connections (its eve "
+              "syslog output has no separate TLS records), so 'malware TLS fingerprints' and 'new TLS program' only see "
+              "connections that raised an alert. Nothing to set up - this is as much as OPNsense gives.")
     if settings.exposure_watch:
         ex = await db.kv_get("exposure:status")
         if ex:
