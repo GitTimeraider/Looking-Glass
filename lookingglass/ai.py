@@ -45,7 +45,9 @@ events(id bigint, ts timestamptz, received_at timestamptz, source text, host tex
                    config_change; dhcp: lease; unifi: client_connect, client_disconnect, client_roam, client_blocked,
                    device_offline, device_online, device_restart, rogue_ap, rogue_dhcp, poe_disconnect, login_success / login_failed (controller admin logins), ips_alert
   data keys: firewall {label (rule description), rid, reason, tcpflags}; nginx {method, path, status, user_agent, tags[]};
-             unbound {qtype, rcode, blocklist, category}; suricata {sid, signature, classification, priority};
+             unbound {qtype, rcode, blocklist, category}; suricata {sid, signature, classification, priority, app_proto,
+                       ja3, ja4, sni /*TLS fingerprints / server name: only on alerts about a TLS connection - OPNsense sends no
+                       TLS records of their own, so a connection without an alert has none*/};
              crowdsec {scenario, decisions, as, country, events_count, appsec, meta {target_uri[], target_fqdn[], rule_name[] ...};
                        decision events (ban/captcha): id, value, scenario, origin, duration, until, alert_id};
              nginx bouncer_block / waf_block {remediation, by (appsec = WAF), blocked_by};
@@ -53,13 +55,18 @@ events(id bigint, ts timestamptz, received_at timestamptz, source text, host tex
              unifi {key (EVT_...), mac (client), ap, ap_from, ap_to, ssid, sw, port, subsystem}
 alerts(id, created_at, last_seen, rule, severity /*info|low|medium|high|critical*/, title, description, src_ip inet,
        dst_ip inet, count int, status /*open|acknowledged|closed*/, close_reason /*false_positive|resolved|muted|known_false_positive = a repeat of an alert closed as false positive, see data.repeat_of*/, fingerprint, data jsonb)
+       -- created_at / last_seen = the first / latest detection run that matched, NOT when the traffic happened.
+       -- data.events_from / data.events_to (UTC text, e.g. '2026-12-06T13:10:34.123Z'; many rules set them) = the real
+       -- first / last time of the activity; (data->>'events_to')::timestamptz in SQL. Also in data: device, events
+       -- (the filter that finds its log lines), ports, and for the coordinated rules devices[] / alerts[] (alert ids)
 alert_comments(id, alert_id /*alerts.id*/, created_at, updated_at, author, body)  -- the user's own notes on alerts
 metrics(ts, name, labels, value)  names: memory_used_pct, load1, pf_states, pf_states_pct, disk_used_pct, temperature,
        gateway_delay_ms, gateway_loss_pct, if_rx_bps, if_tx_bps (labels = interface), if_received_errors, ...
 devices(mac, ip, hostname, name_source, vendor, interface, sources text[], lease_type, lease_expires, online, trusted, notes,
         conn_type /*wifi|wired, from UniFi*/, conn_where /*'AP Living room · Home (5 GHz)' / 'Switch Office port 5'*/,
         conn_signal /*dBm*/, conn_seen, first_seen, last_seen,
-        limits jsonb /*per-device overrides (volume_factor, ml_sensitivity, risk_threshold, new_country..., alert modes alert|silent|off); missing = device type default, else global*/, device_type text /*computer|phone|server|iot|network|other*/)   -- network inventory: ARP, DHCP leases, UniFi clients
+        limits jsonb /*per-device overrides (volume_factor, ml_sensitivity, risk_threshold, new_country..., alert modes alert|silent|off;
+        risky_services alert|silent|off, coordination alert|off = never counted in the coordinated attack checks); missing = device type default, else global*/, device_type text /*computer|phone|server|iot|network|other*/)   -- network inventory: ARP, DHCP leases, UniFi clients
 device_profile(key /*MAC or IP*/, kind /*country|port|domain|tls|hour*/, value, first_seen, last_seen, hits)
        -- what is NORMAL for each device (learned); device_hourly(key, hour, ip, features jsonb: connections, destinations,
        ports, countries, dns, failed_lookups, blocked) -- per device and hour
@@ -126,6 +133,20 @@ How to work:
   they list (data.alerts / data.devices) and say which device was first. proxyware, tunnel_service, oast_callback,
   exfil_service, remote_access_tool and doh_bypass are services intruders use because no blocklist stops them; ask
   whether the user installed them before calling them malicious.
+- More rules worth knowing: cross_system_login = one device inside failing logins on several different systems
+  (something trying its way around, not a forgotten password). slow_scan = a device inside probing many internal
+  host:port combinations over hours, staying under the port_scan / host_sweep limits: an intruder looking around
+  quietly, or the user's own monitoring / inventory tool - ask. exposed_service = the firewall ALLOWED an internet
+  address in to a risky port on an internal host (database, RDP, SMB, Docker, ADB, an AI model API ...): find the
+  port forward / WAN rule / UPnP / IPv6 rule that lets it in (data.sources = who connected) and check what that
+  host did afterwards. canary_user = a login attempt with a decoy account name that nobody uses (Settings › Threat
+  intel & traps › Canary usernames): from inside it means something is trying account names; a SUCCESSFUL one is
+  a break-in (critical) - treat the source device and the system logged in to as compromised.
+- When something happened: an alert's created_at / last_seen are when the detection ran (rules that look back
+  over hours, such as beaconing, slow_scan or the coordinated rules, can match hours after the traffic ended). The
+  tools give activity_from / activity_to (alerts.data events_from / events_to) when the real time span is known:
+  use those for "when" and "is it still going on", and say "detected at" for created_at. Without them, look the
+  events up before stating a time.
 - Distinguish background internet noise (mass scanners hitting WAN that were blocked) from things that matter
   (anything ALLOWED, anything originating INSIDE the network, successful logins, repeated targeting).
 - Rate findings by severity (critical/high/medium/low/info), and give concrete remediation steps that reference the
@@ -159,7 +180,11 @@ How to work:
   exact path and current value. Never invent a Looking Glass setting or menu path. If what is needed is not a
   setting (e.g. which paths count as a web attack, which is built into the detection code), say so plainly and offer
   what does exist: an alert filter (Settings › Alert filters, or Mute similar… on the Alerts page), a snooze, or
-  closing the alert as a false positive.
+  closing the alert as a false positive. Infrastructure (the trusted reverse proxy FORWARDED_ALLOW_IPS, listen
+  ports, PUBLIC_URL ...) is set in the container's environment, not on the Settings page.
+- Whether Looking Glass itself is set up right (a source not arriving or arriving twice, missing OPNsense API
+  privileges, an untrusted reverse proxy, your own read-only database login): call setup_status - it returns what
+  the Setup & status page shows, with the steps to take. Quote those steps instead of guessing.
 - Be concise; use markdown headings, bullet lists and tables.
 
 Current time: {now} UTC = {local}. Timestamps in the data are UTC; when you write times for the user, convert them
@@ -238,6 +263,14 @@ TOOLS: list[dict[str, Any]] = [
         "parameters": {"type": "object", "properties": {"search": {
             "type": "string", "description": "optional words to find in a setting's tab, name, key or description, "
                                              "e.g. 'web', 'scanner', 'block'"}}}}},
+    {"type": "function", "function": {
+        "name": "setup_status",
+        "description": "Looking Glass's own Setup & status page: per data source and feature whether it works (ok), needs "
+                       "something done (action, with the steps), arrives twice (duplicate), is not set up (optional) or "
+                       "has a tip (info) - including the reverse proxy / FORWARDED_ALLOW_IPS check and the analyst's "
+                       "read-only database login - plus the infrastructure settings that come from the container's "
+                       "environment instead of the Settings page.",
+        "parameters": {"type": "object", "properties": {}}}},
     {"type": "function", "function": {
         "name": "traffic_overview",
         "description": "Aggregated statistics (top blocked sources, ports, countries, DNS, web, auth failures, IDS signatures ...) for a period.",
@@ -327,15 +360,28 @@ async def tool_ip_profile(ip: str, hours: float = 168) -> Any:
                              f"WHERE {base} GROUP BY 1 ORDER BY n DESC LIMIT 20", ip, secs)
     domains = await pool.fetch("SELECT domain, action, count(*) n FROM events WHERE ts > now() - make_interval(secs => $2) "
                                "AND src_ip = $1::inet AND domain IS NOT NULL GROUP BY 1, 2 ORDER BY n DESC LIMIT 30", ip, secs)
-    alerts = await pool.fetch("SELECT id, rule, severity, title, status, last_seen FROM alerts WHERE src_ip = $1::inet OR dst_ip = $1::inet "
-                              "ORDER BY last_seen DESC LIMIT 20", ip)
+    alerts = await pool.fetch(f"SELECT id, rule, severity, title, status, created_at, last_seen, {_SPAN} FROM alerts "
+                              "WHERE src_ip = $1::inet OR dst_ip = $1::inet ORDER BY last_seen DESC LIMIT 20", ip)
     country = await pool.fetchval("SELECT coalesce(src_country, dst_country) FROM events WHERE (src_ip = $1::inet AND src_country IS NOT NULL) "
                                   "OR (dst_ip = $1::inet AND dst_country IS NOT NULL) LIMIT 1", ip)
     device = await pool.fetchrow("SELECT * FROM devices WHERE ip = $1::inet OR $1::inet = ANY(ips) "
                                  "ORDER BY last_seen DESC LIMIT 1", ip)
     return {"ip": ip, "country": country, "device": dict(device) if device else None, "activity": db.records(by_source),
             "top_ports_as_source": db.records(ports), "top_peers": db.records(peers), "dns_queries": db.records(domains),
-            "alerts": db.records(alerts)}
+            "alerts": _spans(db.records(alerts))}
+
+
+# when the activity itself happened (raise_alert's span), next to created_at / last_seen = when the check ran
+_SPAN = "data->>'events_from' activity_from, data->>'events_to' activity_to"
+
+
+def _spans(alerts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Drop the activity span of alerts that have none (the keys would only be noise)."""
+    for a in alerts:
+        for k in ("activity_from", "activity_to"):
+            if a.get(k) is None:
+                a.pop(k, None)
+    return alerts
 
 
 async def tool_list_alerts(status: str = "open", hours: float = 168, limit: int = 50) -> Any:
@@ -345,10 +391,10 @@ async def tool_list_alerts(status: str = "open", hours: float = 168, limit: int 
         args.append(status)
         cond = "AND status = $3"
     rows = await db.pool().fetch(
-        f"SELECT id, created_at, last_seen, rule, severity, title, description, host(src_ip) src, host(dst_ip) dst, count, status, "
-        f"close_reason FROM alerts WHERE last_seen > now() - make_interval(secs => $1) {cond} "
+        f"SELECT id, created_at, last_seen, {_SPAN}, rule, severity, title, description, host(src_ip) src, host(dst_ip) dst, "
+        f"count, status, close_reason FROM alerts WHERE last_seen > now() - make_interval(secs => $1) {cond} "
         f"ORDER BY array_position(ARRAY['critical','high','medium','low','info'], severity), last_seen DESC LIMIT $2", *args)
-    out = db.records(rows)
+    out = _spans(db.records(rows))
     comments = await _comments([a["id"] for a in out])
     for a in out:
         if a["id"] in comments:
@@ -359,14 +405,14 @@ async def tool_list_alerts(status: str = "open", hours: float = 168, limit: int 
 async def tool_alert_detail(alert_id: int) -> Any:
     row = await db.pool().fetchrow(
         "SELECT id, created_at, last_seen, rule, severity, title, description, host(src_ip) src, host(dst_ip) dst, count, "
-        "status, close_reason, data FROM alerts WHERE id = $1", int(alert_id))
+        f"status, close_reason, {_SPAN}, data FROM alerts WHERE id = $1", int(alert_id))
     if not row:
         return {"error": f"alert #{alert_id} does not exist (deleted, or closed alerts older than the retention)"}
-    alert = db.jsonable(dict(row))
-    similar = db.records(await db.pool().fetch(
-        "SELECT id, created_at, last_seen, severity, title, count, status, close_reason FROM alerts WHERE rule = $1 "
+    alert = _spans([db.jsonable(dict(row))])[0]
+    similar = _spans(db.records(await db.pool().fetch(
+        f"SELECT id, created_at, last_seen, {_SPAN}, severity, title, count, status, close_reason FROM alerts WHERE rule = $1 "
         "AND id <> $2 AND (src_ip IS NOT DISTINCT FROM $3::inet) ORDER BY last_seen DESC LIMIT 20",
-        row["rule"], row["id"], alert["src"]))
+        row["rule"], row["id"], alert["src"])))
     comments = await _comments([alert["id"]] + [a["id"] for a in similar])
     alert["comments"] = comments.get(alert["id"], [])
     for a in similar:
@@ -404,10 +450,10 @@ async def tool_event_detail(event_id: int) -> Any:
         row["source"], row["action"], row["dst_port"], ev["src_ip"], row["domain"]))
     alerts = []
     if ips:
-        alerts = db.records(await pool.fetch(
-            "SELECT id, created_at, last_seen, rule, severity, title, status, close_reason FROM alerts "
+        alerts = _spans(db.records(await pool.fetch(
+            f"SELECT id, created_at, last_seen, {_SPAN}, rule, severity, title, status, close_reason FROM alerts "
             "WHERE (src_ip = ANY($1::inet[]) OR dst_ip = ANY($1::inet[])) AND last_seen > now() - interval '7 days' "
-            "ORDER BY last_seen DESC LIMIT 20", ips))
+            "ORDER BY last_seen DESC LIMIT 20", ips)))
         comments = await _comments([a["id"] for a in alerts])
         for a in alerts:
             if a["id"] in comments:
@@ -433,6 +479,37 @@ async def tool_system_status() -> Any:
             snap[key] = await db.get_snapshot(f"unraid:{srv['id']}:{key}")
         out["unraid"][srv["name"]] = snap
     return out
+
+
+# infrastructure settings (environment of the container, not the Settings page) the analyst may see: no secrets
+ENVIRONMENT = {"forwarded_allow_ips": "FORWARDED_ALLOW_IPS - the reverse proxy whose X-Forwarded-For / -Proto headers "
+                                      "are believed (address or network; empty = nobody, * = everybody: unsafe)",
+               "public_url": "PUBLIC_URL - the address Looking Glass is reached at (passkeys)",
+               "cookie_secure": "COOKIE_SECURE - true when served over HTTPS",
+               "web_port": "WEB_PORT", "syslog_enabled": "SYSLOG_ENABLED", "syslog_udp_port": "SYSLOG_UDP_PORT",
+               "syslog_tcp_port": "SYSLOG_TCP_PORT", "log_level": "LOG_LEVEL", "log_ai_requests": "LOG_AI_REQUESTS"}
+
+
+async def tool_setup_status(settings: Settings) -> Any:
+    from . import setup_checks
+
+    result = await setup_checks.run(settings)
+    checks = []
+    for c in result["checks"]:
+        item = {"check": c["name"], "status": c["status"], "summary": c["summary"]}
+        for k in ("via", "todo", "avoid", "count", "last", "link"):
+            if c.get(k):
+                item[k] = c[k]
+        checks.append(item)
+    return {"page": "Setup & status (/setup)", "summary": result["summary"],
+            "status_meaning": {"action": "something has to be done (todo)", "duplicate": "the same data arrives twice: "
+                               "switch one channel off (todo)", "info": "works, with a tip", "ok": "nothing to do",
+                               "optional": "not set up; only needed if the user wants it"},
+            "checks": checks,
+            "environment": {"where": "set in the environment of the Looking Glass container (docker-compose.yml / "
+                                     ".env / the Unraid template) and applied at a restart - not on the Settings page",
+                            "values": {v.split(" ")[0]: {"value": getattr(settings, k, None), "what": v}
+                                       for k, v in ENVIRONMENT.items()}}}
 
 
 async def tool_unifi_status(client: str | None = None) -> Any:
@@ -560,12 +637,22 @@ SETTINGS_PAGES = [
     {"path": "Settings › Data & detection › Backup / Delete collected data", "what": "Backup of Looking Glass, "
      "deleting collected data."},
     {"path": "Blocked addresses page (/blocks)", "what": "Addresses blocked in OPNsense through the alias."},
+    {"path": "Devices page › a device › settings", "what": "Per device (devices.limits; a missing one = the device "
+     "type's default, else the global setting): device type, alert limits (traffic volume factor, ML sensitivity, risk "
+     "threshold), the 'new country / port / domain / TLS program / odd hours' alerts (alert, silent = stored muted but "
+     "still counted, off), Risky services (alert / silent / off) and Coordinated attack checks (counted / off - never "
+     "counted, for a scanner or backup server). Also: Trusted (tick box), name and notes."},
+    {"path": "Setup & status page (/setup)", "what": "What arrives from each source and what to do about it; the "
+     "setup_status tool returns it."},
 ]
 NOT_CONFIGURABLE = [
     "Which request paths / patterns count as a web attack or scanner probe (path_traversal, sqli, xss, rce, "
     "sensitive_file, scanner_probe, scanner_ua) is built into the code; there is no per-path exclusion setting. Use "
     "the 'Web attacks / scanners from the internet' settings for how much alerts, and an alert filter for specific alerts.",
     "Detection rules' logic and fixed thresholds are code unless a setting below names them.",
+    "Infrastructure is not on the Settings page: the trusted reverse proxy (FORWARDED_ALLOW_IPS), PUBLIC_URL, "
+    "COOKIE_SECURE, the web and syslog listen ports and LOG_LEVEL are environment variables of the Looking Glass "
+    "container (docker-compose.yml / .env / the Unraid template), applied at a restart. setup_status shows their values.",
 ]
 # values the model gets only as set / not set: credentials, mail addresses, the words privacy mode hides
 _HIDDEN_VALUES = re.compile(r"username|password|smtp_from|mail_to|privacy_terms|privacy_keep|privacy_avoid|ca_pem|"
@@ -610,13 +697,13 @@ async def tool_looking_glass_settings(settings: Settings, search: str | None = N
 
 
 async def run_tool(name: str, args: dict[str, Any], settings: Settings | None = None) -> str:
-    if name == "looking_glass_settings":
+    if name in ("looking_glass_settings", "setup_status"):
         from .config import get_settings
         args = {**args, "settings": settings or get_settings()}
     fn = {"sql_query": tool_sql_query, "search_events": tool_search_events, "ip_profile": tool_ip_profile,
           "list_alerts": tool_list_alerts, "alert_detail": tool_alert_detail, "event_detail": tool_event_detail, "system_status": tool_system_status, "unifi_status": tool_unifi_status,
           "backup_status": tool_backup_status, "looking_glass_settings": tool_looking_glass_settings,
-          "crowdsec_status": tool_crowdsec_status,
+          "crowdsec_status": tool_crowdsec_status, "setup_status": tool_setup_status,
           "traffic_overview": lambda hours=24: build_report(float(hours))}.get(name)
     if fn is None:
         return json.dumps({"error": f"unknown tool {name}"})
