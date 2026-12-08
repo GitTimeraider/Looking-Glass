@@ -57,7 +57,11 @@ the default look: dark theme, purple accent, menu bar at the top and square corn
 
 Port scans, host sweeps, brute force and password spraying, logins after failures or from new countries, web attacks,
 Suricata / CrowdSec / Q-Feeds hits, fail2ban bans and honeypot hits (SWAG) - and tied to the firewall and Unraid: devices calling back to a web attacker, SWAG bans the firewall still lets in, attacks followed by container trouble - DNS tunneling and random (DGA) domains, beaconing, lateral movement, DNS bypass,
-attack chains, new and rogue devices, evil-twin access points, rogue DHCP, ARP spoofing, canary traps, resource and
+attack chains, **devices acting together** (the same suspicious destination, the same behaviour at once, check-ins
+at the same rhythm), spread from one device to the next, an attacker pivoting through a device, logins from compromised
+devices and defences switched off after a suspicious login, slow scans, risky services reached from the internet,
+residential proxy software, reverse tunnels, exploit call-back domains, remote access tools, encrypted DNS (DoH), decoy
+accounts, new and rogue devices, evil-twin access points, rogue DHCP, ARP spoofing, canary traps, resource and
 service problems on OPNsense and Unraid, WAN lines that get slower or lose packets over days, failed backups and more. On top of that it learns what is normal for every
 device (behaviour & machine learning) and checks traffic against threat-intel feeds. Every alert explains its severity
 and can be muted, mailed, closed or **snoozed** for a maintenance window. From an alert you can **block** the attacker
@@ -184,7 +188,8 @@ user / password / SSL mode · first account.
 | `LG_ENCRYPTION_KEY_FILE` | `/data/lookingglass.key` | alternative location of the encryption key (e.g. a Docker secret) |
 | `PUBLIC_URL` / `WEBAUTHN_RP_ID` | auto | public https URL / passkey relying-party id when behind a reverse proxy |
 | `COOKIE_SECURE` | `false` | mark the session cookie HTTPS-only |
-| `SECRET_KEY` (or `SECRET_KEY_FILE`) | generated, stored in DB | cookie signing key |
+| `FORWARDED_ALLOW_IPS` | none | address(es) or network(s) of your reverse proxy (SWAG, Caddy …), comma separated: only its `X-Forwarded-For` / `-Proto` headers are believed. *Setup & status* shows the address to use when a proxy is not trusted yet |
+| `SECRET_KEY` (or `SECRET_KEY_FILE`) | generated, stored encrypted in DB | cookie signing key |
 | `WEB_PORT` / `SYSLOG_UDP_PORT` / `SYSLOG_TCP_PORT` | `8080` / `5514` / `5514` | container listen ports |
 | `LOG_LEVEL` | `INFO` | logging verbosity |
 | `LOG_AI_REQUESTS` | `false` | `true` logs every request to the AI endpoint and what started it (chat / Ask AI, report, daily report, connection test) |

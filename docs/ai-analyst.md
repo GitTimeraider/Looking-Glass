@@ -8,8 +8,9 @@ The AI analyst, Ask AI, AI-written reports, timeouts and privacy mode.
 
 Chat with the model (any OpenAI-compatible endpoint; with Claude it uses Anthropic's
 [OpenAI SDK compatibility layer](https://platform.claude.com/docs/en/api/openai-sdk)). It can run read-only SQL against the log database, search events, profile an
-IP, read alerts, OPNsense + Unraid status and traffic statistics, CrowdSec's current bans (per address with their scenarios, type, origin and time left, for the OPNsense plugin and CrowdSec in Docker, and whether they share one Local API), its recent alerts, SWAG's bouncer / WAF blocks and CrowdSec's metrics, and answers with evidence and remediation steps.
-Credentials (users, MFA secrets, API keys) are never accessible to it. Data sent to the AI provider consists of the
+IP, read alerts, OPNsense + Unraid status, Looking Glass's own Setup & status checks and traffic statistics, CrowdSec's current bans (per address with their scenarios, type, origin and time left, for the OPNsense plugin and CrowdSec in Docker, and whether they share one Local API), its recent alerts, SWAG's bouncer / WAF blocks and CrowdSec's metrics, and answers with evidence and remediation steps.
+Credentials (users, MFA secrets, API keys) are never accessible to it. Its SQL runs over a separate, read-only
+database login that cannot read those tables at all (see [Security](security.md)). Data sent to the AI provider consists of the
 query results the model asks for (IPs, domains, log lines) - with **privacy mode** on, local addresses and names
 in them are pseudonyms (see [AI privacy mode](#ai-privacy-mode-pseudonyms)). It also reads your comments on alerts.
 
@@ -28,6 +29,23 @@ With the OPNsense API set up, it is also told which NAT port forwards redirect D
 LAN interface sees packets *before* that redirect, so a Suricata hit to `1.1.1.1:53` is where the device wanted to
 go, not where the packet ended up. The analyst only calls something a DNS bypass when the firewall logged port 53 /
 853 traffic leaving on the WAN, the same check the `dns_bypass` detection makes.
+
+It also knows how Looking Glass itself works:
+
+* **Settings**: every setting on the Settings page with its exact path and current value (new ones are picked up
+  automatically), the per-device choices on the Devices page (Risky services, Coordinated attack checks …), and
+  what is *not* a setting - such as `FORWARDED_ALLOW_IPS` and the other values that come from the container's
+  environment.
+* **Setup & status**: it can read the same checks that page shows (a source that does not arrive or arrives twice,
+  missing OPNsense API privileges, an untrusted reverse proxy) and quotes the steps listed there.
+* **Detections**: what the rules mean, including the ones about devices acting together (`shared_destination`,
+  `infection_spread`, `internal_pivot`, `cross_system_login` …), risky services (`proxyware`, `tunnel_service`,
+  `doh_bypass` …), `slow_scan`, `exposed_service` and decoy accounts (`canary_user`).
+* **When something happened**: an alert's *raised* and *last re-checked* times are when the check ran. Rules that
+  look back over hours (beaconing, slow scans) also store when the traffic itself started and ended; the analyst gets
+  that span with every alert and uses it for "when" and "is it still going on".
+* **TLS fingerprints**: JA3 / JA4 and the server name exist only on Suricata alerts about a TLS connection, since
+  OPNsense sends no TLS records of their own.
 
 **Settings › AI analyst › Notes for the analyst**: a few short lines of your own facts it should always take into
 account, e.g. *Looking Glass is only reachable over the VPN* or *the NAS uploads to the cloud every night at 2:00*.

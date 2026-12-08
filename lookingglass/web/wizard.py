@@ -119,6 +119,8 @@ class Wizard:
 
     def app(self) -> FastAPI:
         app = FastAPI(title="Looking Glass setup", docs_url=None, redoc_url=None, openapi_url=None)
+        from .headers import SecurityHeaders
+        app.add_middleware(SecurityHeaders)
         app.mount("/static", StaticFiles(directory=str(HERE / "static")), name="static")
 
         @app.middleware("http")

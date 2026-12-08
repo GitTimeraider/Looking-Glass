@@ -46,6 +46,57 @@ login after failures, logins from the internet and logins from a new country. Al
 | Web attack, then container trouble | a successful answer to an attack request on a site, then its Unraid container crashes / turns unhealthy / logs errors within 60 min; high |
 | Attack chain | ties **open** alerts about one address together: outside *recon → attack → access / impact*, or inside *threat sign → command & control → spreading* (plus "new device"); needs one strong link (threat intel, IDS, lateral movement, scan, canary … or a behaviour alert rated high), so e.g. beaconing to a time server plus a big download is no chain; acknowledged alerts and a rule you closed as false positive for that address (30 days) are left out; high or critical |
 
+**Devices acting together, and attacks that move on** (*Settings › Coordinated attacks*; added for the techniques
+seen in 2025-2026: residential-proxy botnets such as Kimwolf that attack a home network from the inside, intruders
+"living off" one device to reach the next, and logins used to switch off what would have noticed). Every other rule
+looks at one address at a time - these tie several devices or systems into one alert:
+
+| Rule | What it finds | Severity |
+|---|---|---|
+| Several devices, one suspicious destination | 2+ devices each have a threat alert (threat feed, Q-Feeds, beaconing, suspicious port, Suricata, malware TLS …) about the **same** remote address or listed domain - the same malware on several devices, not one stray click | high; medium when everything was blocked; up from 3 devices |
+| Several devices doing the same thing at once | 2+ devices with the same open alert within the time window (default 60 min): scanning, sweeping, lateral movement, password guessing, canary / honeypot / decoy-account hits, DGA or tunnel DNS, mining, proxyware … - a worm or botnet spreading | medium for two scanners / password guessers (can be two tools of yours), high from 3 devices or for things nothing legitimate does |
+| Several devices checking in at the same rhythm | a small group of devices contacting one destination that (almost) nothing else uses, each at the same near-constant interval. The plain *Beaconing* rule skips destinations more than two devices use - which is what three infected cameras look like. Raised only when the devices are of different makes, the destination is new to your network (< 7 days) or the devices show other threat signs; devices of one make talking to a destination you have known for longer are their maker's cloud | low, one step up per sign |
+| Spread from one device to the next | a device with signs of compromise opened an **allowed** connection to another internal device, and that one started showing signs afterwards: patient zero and the next victim | high, critical when both now show the same sign |
+| Attacker pivoting through a device | an internet address that attacked you (web attack, CrowdSec, fail2ban, Suricata, brute force …) got a connection in to a device, and within 60 minutes that device opened SSH / SMB / RDP / WinRM / VNC / Docker / ADB to internal hosts it had not contacted on that port in 7 days | high, critical when those connections were allowed |
+| Login from a device with signs of compromise | a device that has open threat alerts logs in to OPNsense, Unraid, UniFi or the VPN - whoever controls it may now control that system | high, up with 3+ different signs |
+| Suspicious login, then defences weakened | within an hour of a login that should not have happened (after failures, from a new country, an admin login from the internet, a decoy account, from a compromised device) the same address changes the configuration, or a security service stops, the logs go quiet or something is opened to the internet (MITRE ATT&CK v18 *Defense Impairment*) | critical from the internet, high from inside (critical when both config changes and a stopped service / silence) |
+| Failed logins on several systems | one device inside failing logins (2+ each) on 2+ different systems in an hour - a found password being tried around | medium, up from 3 systems or when other sources confirm |
+| Slow scan | a device inside trying 40+ different blocked host:port combinations on internal hosts over 24 hours, spread over 3+ different hours, without ever reaching the port scan limits - a scan that hides (broadcast / discovery chatter is not counted) | medium, up when confirmed |
+| Risky service reached from the internet | the firewall let an internet address **open a connection** to a service that should never be reachable from outside: telnet, SMB, RDP, VNC, databases, Redis, Docker API, ADB, MQTT, an Ollama AI model API … (list editable). One alert per service; needs the allowing rule to log | medium, up when the address is a known attacker |
+
+*Never count these devices* (IPs / CIDRs / MACs) leaves devices that work together on purpose out of all of them - a
+network scanner, monitoring, a backup server that opens SSH / SMB everywhere; one device can also be left out on the
+Devices page (*settings › Coordinated attack checks*). Each check has its own tick box, *Devices that make a group*
+(default 2) and the time window are adjustable, and every rule can be muted or re-rated under *Alert filters* like
+any other. They only see traffic that **passes the firewall** (between VLANs / interfaces): two devices in one subnet
+talk to each other without OPNsense seeing it. The new alerts also take part in attack chains.
+
+**Risky services** (*Settings › Threat intel & traps › Risky services*) - legitimate internet services that intruders
+and unwanted software use because no blocklist stops them. Seen in DNS lookups (Unbound) and TLS server names
+(Suricata); encrypted DNS also in connections to the public resolvers' own addresses:
+
+| Kind (alert) | What | Severity |
+|---|---|---|
+| **proxyware** (Residential proxy / bandwidth sharing) | IPIDEA, 922 Proxy, Honeygain, EarnApp / Bright Data, Pawns, PacketStream, Grass, … - strangers surf through your connection, and botnets come in through them to attack your other devices. Typical on cheap Android TV boxes and in free apps | medium |
+| **tunnels** (Reverse tunnel) | TryCloudflare / cloudflared, ngrok, Microsoft dev tunnels, localhost.run, Pinggy, playit.gg, … - a device publishes something inside on the internet, past the firewall | medium |
+| **oast** (Out-of-band exploit test domain) | interact.sh / oast.*, Burp Collaborator, dnslog.cn, … - only exploits and scanners use these: a device looking one up means an exploit against it worked far enough to call out | high |
+| **exfil** (Paste site / file drop / bot API) | the Telegram bot API, webhook catchers, paste sites, anonymous file drops, MEGA. A public-IP check (ipify, ifconfig.me …) only counts next to other alerts about the device | low |
+| **remote_access** (Remote access tool) | AnyDesk, TeamViewer, ScreenConnect, RustDesk, Splashtop, Atera and many more - fine when you installed it, the usual payload of support scams and ransomware crews when not | low |
+| **doh** (Encrypted DNS) | DNS over HTTPS / HTTP3 / QUIC to Cloudflare, Google, Quad9, NextDNS, AdGuard, Mullvad … (by name, or a connection to their addresses on 443 / UDP 853): lookups past your resolver, its blocklists and the DNS log | low |
+
+All go one step up when other sources confirm, stay at high at most when every lookup was blocked, and count as
+*threat sign* / *command & control* in attack chains. A visit to the vendor's website (`www.teamviewer.com`,
+`ngrok.com`) is not use of the tool. Exceptions: *devices that may* (IPs / CIDRs / MACs), *names to skip*, *your own
+names* (`kind: domain` per line), one device on the Devices page (*settings › Risky services*: alert / silent / off),
+or **Mute similar…** for one service on one device. The lists are built in and need no download.
+
+**Decoy accounts** (*Settings › Threat intel & traps › Canary usernames*): account names nobody uses. A login attempt
+with one from inside the network is high (something is trying account names), a login that succeeds - from anywhere -
+critical; failed tries from the internet are ignored. Works on OPNsense, Unraid, UniFi and VPN logins.
+
+Also new: *Lateral movement* now counts ADB (5555), and *Suspicious outbound port* the ports IoT botnets use to
+infect other devices on the internet (telnet 2323, TR-069 7547, 37215, 52869, Winbox 8291, Docker API 2375).
+
 *NAT redirects*: a port forward that sends DNS / NTP (or any port) to your own server, e.g. *VLAN_IoT TCP/UDP to !RFC1918 port domain ⇒ VLAN_IoT address*, answers those packets locally, but the firewall's pass log still shows the original destination. DNS bypass, Tor and threat-feed alerts therefore skip traffic on redirected ports that the firewall never logged leaving towards the internet - e.g. an NTP query to a pool server that is also a Tor relay. Looking Glass knows the redirects from the API (privilege *Firewall: NAT: Port Forward*) or from the NAT rule's own log lines (tick *Log* on it).
 
 *DGA domains* are random-looking names such as `kq3v9x7w2m8p4z1r.com`, which malware generates by the thousands

@@ -43,6 +43,9 @@ services:
         required: false
     environment:
       COOKIE_SECURE: "true"
+      # believe Caddy's X-Forwarded-For / -Proto headers. "*" is fine here: port 8080 is not published, only Caddy
+      # reaches it. With a published port, name the proxy's address or network instead (172.18.0.0/16).
+      FORWARDED_ALLOW_IPS: "*"
     expose:
       - "8080"             # only reachable through Caddy
     ports:

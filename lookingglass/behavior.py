@@ -74,6 +74,10 @@ LIMITS: dict[str, tuple[str, Any, str | None]] = {
     "odd_hours": ("mode", MODES, "behavior_odd_hours"),
     "stable_max": ("int", (0, 1000), "behavior_stable_max"),
     "min_days": ("int", (1, 60), "behavior_min_days"),
+    # services.py: proxyware, reverse tunnels, remote access tools, encrypted DNS ... (all kinds, for this device)
+    "risky_services": ("mode", MODES, None),
+    # coordination.py: "off" = this device is never counted in the coordinated-attack checks (a scanner, a backup server)
+    "coordination": ("choice", ("alert", "off"), None),
 }
 # device types (Devices page): defaults between a device's own settings and the global ones. Laptops / desktops and
 # phones / tablets reach new countries, domains and programs all the time (travel, apps, updates, a VPN): their "new ..."

@@ -146,6 +146,12 @@ const LIM = [
     hint: "\"New …\" alerts only while the device picked up at most this many new things a day. 0 = always judge this device." },
   { k: "min_days", l: "Quiet period before judging (days)", t: "int", min: 1, max: 60, fmt: v => v + " d",
     hint: "No \"new …\" alerts until the device has been learned this long." },
+  { group: "Newer techniques", hint: "Settings › Threat intel & traps › Risky services and Settings › Coordinated attacks" },
+  { k: "risky_services", l: "Risky services (proxyware, reverse tunnels, remote access tools, encrypted DNS …)", t: "choice", opts: MODE, fmt: modeFmt,
+    hint: "off for a device that may use them (the PC you run AnyDesk on, the server with cloudflared); silent = stored, still counts for attack chains." },
+  { k: "coordination", l: "Coordinated attack checks", t: "choice", opts: [["alert", "counted"], ["off", "off - never counted"]],
+    fmt: v => v === "off" ? "never counted" : "counted",
+    hint: "off for devices that act together with others on purpose: a network scanner, monitoring, a backup server." },
 ];
 const LIM_LABEL = Object.fromEntries(LIM.filter(x => x.k).map(x => [x.k, x]));
 function limitsText(l) {

@@ -149,6 +149,9 @@ class ClockSkew:
             STATS.clock_offsets.pop(sender, None)
 
 
+MAX_MESSAGE = 64 * 1024  # bytes of one syslog message over TCP (RFC 5424 asks receivers for 2048 at least)
+
+
 class SyslogServer:
     def __init__(self, settings: Settings, writer: EventWriter) -> None:
         self.settings = settings
@@ -180,7 +183,8 @@ class SyslogServer:
 
     def handle(self, line: str, sender: str) -> None:
         STATS.received += 1
-        STATS.senders[sender] = time.time()
+        if sender in STATS.senders or len(STATS.senders) < 500:  # UDP senders can be made up: no endless list
+            STATS.senders[sender] = time.time()
         if not self._allowed(sender):
             STATS.dropped += 1
             return
@@ -219,6 +223,11 @@ class SyslogServer:
     async def _tcp_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         peer = writer.get_extra_info("peername")
         sender = peer[0] if peer else "?"
+        if not self._allowed(sender):  # not on the allowed senders list: nothing is read from it
+            STATS.received += 1
+            STATS.dropped += 1
+            writer.close()
+            return
         try:
             while True:
                 first = await reader.read(1)
@@ -229,6 +238,10 @@ class SyslogServer:
                     head = first + await reader.readuntil(b" ")
                     try:
                         length = int(head.strip())
+                        if length > MAX_MESSAGE:  # a sender names the size itself: never read megabytes on its word
+                            log.warning("syslog TCP from %s: message of %d bytes refused, connection closed", sender, length)
+                            STATS.dropped += 1
+                            break
                         data = await reader.readexactly(length)
                     except ValueError:
                         data = head + await reader.readuntil(b"\n")
@@ -236,7 +249,7 @@ class SyslogServer:
                     # non-transparent framing, newline terminated
                     data = first + await reader.readuntil(b"\n")
                 self.handle(data.decode("utf-8", errors="replace"), sender)
-        except (asyncio.IncompleteReadError, ConnectionError, asyncio.LimitOverrunError):
+        except (asyncio.IncompleteReadError, ConnectionError, asyncio.LimitOverrunError, ValueError):
             pass
         finally:
             writer.close()
