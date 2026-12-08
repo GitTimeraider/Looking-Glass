@@ -386,7 +386,7 @@ async function charts() {
     LG.lineChart("c-temp", m.unraid_temp || {}, { ...o, rename: strip, legendMenu: true });
     const pol = (sec.temps || {}).ok === false ? sec.temps.error : "";
     document.getElementById("n-temp").textContent = empty(m.unraid_temp) ? (pol ? "Sensors: " + pol
-      : "No temperature data yet. On Unraid API 4.37.5 or older the sensor list is only read while every disk spins (reading it would wake them); the CPU package temperature is shown instead when the API provides it.") : "";
+      : "No temperature data yet. On Unraid API 4.37.5 or older the sensor list is only read while every disk spins (reading it would wake them); the CPU package temperature is still shown when the API provides it.") : "";
     // older data still has one line per veth / loopback: leave those out, and interfaces without any traffic
     const net = {}, keep = (l, v) => !/^(veth|lo$)/.test(strip(l)) && v.some(p => p[1] > 0);
     for (const [l, v] of Object.entries(m.unraid_net_rx_bps || {})) if (keep(l, v)) net[strip(l) + " rx"] = v;
