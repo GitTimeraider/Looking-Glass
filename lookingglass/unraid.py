@@ -71,7 +71,7 @@ QUERIES: dict[str, str] = {
     } }""",
     # separate: on API <= 4.37.5 this runs smartctl on every disk (wakes them) - only sent when that is harmless
     "temps": """{ metrics { temperature { sensors { name type current { value status } warning critical } } } }""",
-    # CPU package temperature + power (hwmon / RAPL - never touches a disk); used when the sensor list is not read
+    # CPU package temperature + power (hwmon / RAPL - never touches a disk); read on every metrics poll
     "cpu_pkg": """{ info { cpu { packages { temp totalPower } } } }""",
     "metrics_basic": """{ metrics { cpu { percentTotal cpus { percentTotal } } memory { total used available percentTotal swapTotal swapUsed percentSwapTotal } } }""",
     "array": """{ array {
@@ -235,7 +235,6 @@ class UnraidServerPoller:
         self.awake_history: list[bool] = []  # "every sleep-capable disk spins" for the last array readings
         self.api_version: str | None = None
         self.smart_done: dict[str, float] = {}
-        self.sensor_temps_at = 0.0  # last time the temperature sensor list was read
         self._nets: dict[str, str] = {}  # Docker network names by bridge interface (br-<id>, docker0, …)
         self.boot_at: float | None = None  # when the server booted (Unraid API: os.uptime)
         self.reachable_since: float | None = None  # first good poll since Looking Glass started / the server came back
@@ -464,8 +463,10 @@ class UnraidServerPoller:
             {"ok": False, "error": "this Unraid API version reports no network metrics"
                                    if self.status["sections"].get("metrics", {}).get("variant") == "metrics_basic"
                                    else "no network interfaces reported"})
-        # the sensor list may be skipped (spun-down disks on older APIs): then keep at least the CPU package temperature
-        if time.time() - self.sensor_temps_at > 600 and not self.last_run.get("cpu_pkg_unsupported"):
+        # CPU package temperature + power, every poll: the sensor list (poll_temps) does not contain the package
+        # temperature, and it may be skipped anyway (spun-down disks on older APIs). Reading it never touches a disk.
+        # An API without it is asked again every 6 hours (it may have been updated meanwhile).
+        if time.time() - self.last_run.get("cpu_pkg_unsupported", 0) > 6 * 3600:
             d = await self.section("cpu_pkg", "cpu_pkg")
             if d is None:  # older API without it: not an error, just not available
                 self.status["sections"].pop("cpu_pkg", None)
@@ -493,8 +494,6 @@ class UnraidServerPoller:
             return
         sensors = ((d.get("metrics") or {}).get("temperature") or {}).get("sensors") or []
         await self.snap("temps", {"sensors": sensors})
-        if sensors:
-            self.sensor_temps_at = time.time()
         sid, rows = str(self.sid), []
         for s in sensors:
             v = _num((s.get("current") or {}).get("value"))
