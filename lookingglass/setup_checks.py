@@ -651,19 +651,19 @@ async def _feature_checks(settings: Settings, check: Any) -> None:
             sub = await ai_subscription.state(settings)
             if sub.get("error"):
                 check("ai_sub", "AI subscription usage", "action", ["internet"], f"Not read: {sub['error']}.",
-                      ["Looking Glass › Settings › AI analyst › Subscription: enter a fresh token, or clear the token to "
-                       "use only the numbers in the answers to AI requests."], link="/settings#ai")
+                      ["OmniRoute › API keys › the key the AI analyst uses: switch on 'Own Cost and Token Usage' and "
+                       "'Shared Account Quota'. Not a subscription: Looking Glass › Settings › AI analyst › Subscription: "
+                       "show the 5-hour and weekly window = off."], link="/settings#ai")
             elif sub["windows"]:
                 check("ai_sub", "AI subscription usage", "info" if sub["paused"] else "ok", [],
                       ", ".join(f"{w['name']} {w['pct']:g}% used" for w in sub["windows"])
                       + (" - automatic AI work is paused." if sub["paused"] else "."), last_seen=sub.get("at"), link="/usage")
             else:
                 check("ai_sub", "AI subscription usage", "info", [], "No prices are set, so the 5-hour and weekly window of "
-                      "a subscription are shown instead of a cost - but no numbers have arrived yet. They come with the "
-                      "answers to AI requests when the endpoint passes Anthropic's headers on.",
-                      ["Paying per token: Settings › AI analyst › Price per million tokens. A subscription whose numbers "
-                       "do not arrive: enter a token under Settings › AI analyst › Subscription, or set 'show the 5-hour "
-                       "and weekly window' to off."], link="/usage")
+                      "a subscription are shown instead of a cost - but the AI address gives no usage numbers (it is not "
+                      "an OmniRoute gateway, or the provider behind it has no such limits).",
+                      ["Paying per token: Settings › AI analyst › Price per million tokens. Otherwise set Settings › AI "
+                       "analyst › Subscription: show the 5-hour and weekly window to off."], link="/usage")
 
     # ---- reports: scheduled extra reports, PDF
     try:

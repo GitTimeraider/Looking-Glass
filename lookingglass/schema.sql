@@ -687,3 +687,4 @@ DELETE FROM kv WHERE key LIKE 'extscan:%' OR key LIKE 'fwrules:%' OR key LIKE 'c
 DELETE FROM alerts WHERE rule IN ('cert_expiry', 'cert_changed', 'cert_mismatch', 'cert_unreachable', 'exposure_port',
                                   'exposure_vuln', 'fw_rule_hygiene');
 DELETE FROM app_settings WHERE key LIKE 'netmap\_%';
+DELETE FROM app_settings WHERE key IN ('ai_sub_token', 'ai_sub_url', 'ai_sub_headers');

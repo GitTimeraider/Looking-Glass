@@ -9,7 +9,7 @@
 <div class="card warn-box" id="subpaused" hidden></div>
 <div class="card" id="sub" hidden>
   <h3>Subscription <span class="muted small" id="sub-info"></span>
-    <button class="btn secondary" id="sub-refresh" style="float:right" title="Ask the usage address now">Refresh</button></h3>
+    <button class="btn secondary" id="sub-refresh" style="float:right" title="Ask the gateway now">Refresh</button></h3>
   <div id="sub-windows"></div>
   <div class="small muted" id="sub-note"></div>
 </div>
@@ -80,19 +80,20 @@ function showSub(sub, ai) {
   const ws = sub.windows || [];
   const left = iso => { const m = Math.round((new Date(iso) - Date.now()) / 60000);
     return m < 60 ? `${Math.max(1, m)} min` : m < 2880 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.round(m / 1440)} days`; };
-  document.getElementById("sub-info").textContent = sub.at ? `from ${sub.source === "answers" ? "the answers to AI requests" : "the usage address"}, ${LG.time(sub.at)}` : "";
+  document.getElementById("sub-info").textContent = sub.at ? `from ${sub.source === "answers" ? "the answers to AI requests" : "the AI gateway"}, ${LG.time(sub.at)}` : "";
   document.getElementById("sub-windows").innerHTML = ws.length ? ws.map(w => {
     const cls = sub.pause_pct && w.pct >= sub.pause_pct || w.pct >= 95 ? "bad" : w.pct >= 75 ? "warn" : "ok";
     return `<div class="sub-win"><div><b>${LG.esc(w.name)}</b> <span class="${cls}">${w.pct}% used</span>
       <span class="small muted">${w.reset ? "started again since the last measurement" : w.resets_at ? `starts again in ${left(w.resets_at)} (${LG.esc(LG.time(w.resets_at))})` : ""}</span></div>
       <div class="sub-bar"><span class="${cls}" style="width:${Math.min(100, w.pct)}%"></span></div></div>`; }).join("")
-    : `<div class="empty">No numbers yet. They arrive with the first AI request - when the endpoint passes Anthropic's response headers on -
-       or from the usage address when a token is entered under <a href="/settings#ai">Settings › AI analyst › Subscription</a>.
-       Not using a subscription? Enter prices there, or set <i>Subscription: show the 5-hour and weekly window</i> to off.</div>`;
+    : `<div class="empty">No numbers. They are asked from the AI gateway (OmniRoute) with the address and API key of
+       <a href="/settings#ai">Settings › AI analyst</a> - nothing else to fill in. In OmniRoute, switch on <i>Own Cost and Token Usage</i>
+       and <i>Shared Account Quota</i> for that key. Not using a subscription? Enter prices in the settings, or set
+       <i>Subscription: show the 5-hour and weekly window</i> to off.</div>`;
   document.getElementById("sub-note").innerHTML = (sub.error ? `<span class="bad">${LG.esc(sub.error)}</span><br>` : "") +
     (sub.pause_pct ? `Automatic AI work pauses at ${sub.pause_pct}% of a window.` : `Automatic AI work is not paused by these numbers
       (<a href="/settings#ai">Settings › AI analyst › Subscription: pause automatic AI work at this percentage</a>).`);
-  document.getElementById("sub-refresh").hidden = !sub.token;
+  
   if (sub.paused) paused.innerHTML = `A window of the subscription is used up to ${sub.pause_pct}%: automatic AI work (alert triage, the
     analysis of scheduled reports) waits until it starts again. Your own questions still work. Change it under
     <a href="/settings#ai">Settings › AI analyst › Subscription: pause automatic AI work at this percentage</a>.`;

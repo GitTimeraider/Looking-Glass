@@ -33,20 +33,30 @@ def test_subscription_windows():
     assert [(w["name"], w["pct"]) for w in got] == [("5-hour window", 42.5), ("Week", 90.0)]
     assert got[0]["resets_at"].startswith(soon.strftime("%Y-%m-%dT%H:%M")) and got[1]["resets_at"] is None
     assert ai_subscription.from_headers(httpx.Headers({"content-type": "text/event-stream"})) == []
-    got = ai_subscription.from_json({"five_hour": {"utilization": 12.0, "resets_at": "2030-01-22T09:00:00Z"},
-                                     "seven_day": {"utilization": 61, "resets_at": None}, "seven_day_opus": None,
-                                     "seven_day_sonnet": {"utilization": 3.26}, "extra_usage": {"is_enabled": False}})
-    assert [(w["name"], w["pct"]) for w in got] == [("5-hour window", 12.0), ("Week", 61.0), ("Week (Sonnet)", 3.3)]
-    assert got[0]["resets_at"] == "2030-01-22T09:00:00+00:00"
-    assert ai_subscription.from_json({"usage": {"five_hour": {"utilization": 1}}})[0]["pct"] == 1.0
-    assert ai_subscription.from_json([]) == [] and ai_subscription.from_json({"error": {"message": "no"}}) == []
+    # OmniRoute: /v1/me/status accountQuotas, and the dashboard API
+    got = ai_subscription.from_self([
+        {"provider": "claude", "plan": "max", "quotas": {"session (5h)": {"usedPercentage": 12.04, "resetAt": "2030-01-22T09:00:00Z"},
+                                                          "weekly (7d)": {"usedPercentage": 161, "resetAt": 1900000000000},
+                                                          "broken": {"usedPercentage": None}}},
+        {"provider": "codex", "reason": "not_supported"}, "nonsense"])
+    assert [(w["name"], w["pct"]) for w in got] == [("session (5h)", 12.0), ("weekly (7d)", 100.0)]
+    assert got[0]["resets_at"] == "2030-01-22T09:00:00+00:00" and got[1]["resets_at"].startswith("2030-03-17")
+    two = ai_subscription.from_self([{"provider": "claude", "quotas": {"weekly": {"usedPercentage": 5}}},
+                                     {"provider": "claude", "quotas": {"weekly": {"usedPercentage": 6}}}])
+    assert [w["name"] for w in two] == ["claude: weekly", "claude #2: weekly"]
+    got = ai_subscription.from_dashboard(
+        [{"id": "a", "provider": "claude", "name": "My Max"}, {"id": "b", "provider": "x", "isActive": False}, {"id": "c"}],
+        {"a": {"quotas": {"session": {"used": 25, "total": 100, "resetAt": None}, "free": {"unlimited": True, "used": 1, "total": 1}},
+               "modelQuotas": {"opus weekly": {"used": 1, "total": 4}}}, "b": {"quotas": {"s": {"used": 1, "total": 2}}}})
+    assert [(w["name"], w["pct"]) for w in got] == [("session", 25.0), ("opus weekly", 25.0)]
+    assert ai_subscription.from_self(None) == [] and ai_subscription.from_dashboard(None, None) == []
+    assert ai_subscription.gateway_base(settings()) == "http://ai.test"
     # a window whose reset time has passed is empty again
     old = {"windows": [{"name": "5-hour window", "pct": 99.0, "resets_at": "2020-01-01T00:00:00+00:00"},
                        {"name": "Week", "pct": 50.0, "resets_at": "2999-01-01T00:00:00+00:00"}]}
     cur = ai_subscription.current(old)
     assert cur[0]["pct"] == 0 and cur[0]["reset"] and cur[1]["pct"] == 50.0
-    with pytest.raises(ValueError):
-        feature_config.validate("ai_sub_headers", "no colon")
+
 
 
 def test_usage_numbers():
@@ -355,22 +365,42 @@ def test_ai_features_use_privacy_mode(monkeypatch):
             assert not await ai_usage.over_budget(settings(ai_sub_pause_pct="90"))
             assert not await ai_usage.over_budget(settings(ai_sub_pause_pct="80", ai_price_in="3"))   # prices set: cost counts
             assert (await ai_subscription.state(settings(ai_sub_usage="off"))) == {"applies": False, "windows": []}
-            seen = {}
+            seen = []
 
-            def usage_api(request):
-                seen.update(auth=request.headers.get("authorization"), beta=request.headers.get("anthropic-beta"))
-                return httpx.Response(200, json={"five_hour": {"utilization": 7, "resets_at": "2100-01-01T00:00:00Z"},
-                                                 "seven_day": {"utilization": 33.3, "resets_at": None}})
+            def gateway(request):
+                seen.append((request.url.path, request.headers.get("authorization")))
+                if request.url.path == "/v1/me/status":
+                    return httpx.Response(200, json={"accountQuotas": [{"provider": "claude", "quotas": {
+                        "session (5h)": {"usedPercentage": 7, "resetAt": "2100-01-01T00:00:00Z"},
+                        "weekly (7d)": {"usedPercentage": 33.3, "resetAt": None}}}]})
+                return httpx.Response(404)
             real = REAL_CLIENT
             monkeypatch.setattr(ai_subscription.httpx, "AsyncClient",
-                                lambda **kw: real(transport=httpx.MockTransport(usage_api), **kw))
-            st = await ai_subscription.state(settings(ai_sub_token="tok"), force=True)
-            assert seen == {"auth": "Bearer tok", "beta": "oauth-2025-04-20"} and st["error"] == "" and st["source"] == "usage address"
-            assert [(w["name"], w["pct"]) for w in st["windows"]] == [("5-hour window", 7.0), ("Week", 33.3)]
+                                lambda **kw: real(transport=httpx.MockTransport(gateway), **kw))
+            st = await ai_subscription.state(settings(), force=True)       # the analyst's own address and key, nothing else
+            assert seen == [("/v1/me/status", "Bearer k")] and st["error"] == "" and st["source"] == "gateway"
+            assert [(w["name"], w["pct"]) for w in st["windows"]] == [("session (5h)", 7.0), ("weekly (7d)", 33.3)]
+            # the key may not read its own usage, but has the manage scope: the dashboard API
+            def manage(request):
+                if request.url.path == "/v1/me/status":
+                    return httpx.Response(403, json={"error": "forbidden"})
+                if request.url.path == "/api/providers":
+                    return httpx.Response(200, json={"connections": [{"id": "c1", "provider": "claude", "name": "Max"}]})
+                return httpx.Response(200, json={"caches": {"c1": {"quotas": {"weekly": {"used": 50, "total": 200}}}}})
+            monkeypatch.setattr(ai_subscription.httpx, "AsyncClient",
+                                lambda **kw: real(transport=httpx.MockTransport(manage), **kw))
+            st = await ai_subscription.state(settings(), force=True)
+            assert st["error"] == "" and [(w["name"], w["pct"]) for w in st["windows"]] == [("weekly", 25.0)]
+            # refused everywhere: say what to switch on; the last numbers stay
             monkeypatch.setattr(ai_subscription.httpx, "AsyncClient",
                                 lambda **kw: real(transport=httpx.MockTransport(lambda r: httpx.Response(403, json={})), **kw))
-            st = await ai_subscription.state(settings(ai_sub_token="tok"), force=True)
-            assert "refused the token" in st["error"] and st["windows"][0]["pct"] == 7.0    # the last numbers stay
+            st = await ai_subscription.state(settings(), force=True)
+            assert "Shared Account Quota" in st["error"] and st["windows"][0]["pct"] == 25.0
+            # an address that is no gateway (Anthropic itself, Ollama): nothing to report, no error
+            monkeypatch.setattr(ai_subscription.httpx, "AsyncClient",
+                                lambda **kw: real(transport=httpx.MockTransport(lambda r: httpx.Response(404, text="not found")), **kw))
+            assert (await ai_subscription.state(settings(), force=True))["error"] == ""
+            ai_subscription._gateway = False
             assert (await ai_triage.tick(ai.Analyst(settings(ai_triage=True, ai_budget_month="0.000001")),
                                          settings(ai_triage=True, ai_budget_month="0.000001"))).startswith("waiting: this month")
             await pool.execute("TRUNCATE alerts, ai_usage, ai_chats, blocks, ai_pseudonyms")

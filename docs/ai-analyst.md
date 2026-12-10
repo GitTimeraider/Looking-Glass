@@ -223,35 +223,28 @@ alert triage, plain-language search) and per model, and the latest runs. Set und
 
 ### With a Claude subscription instead of a price per token
 
-A Claude subscription (Pro / Max - the login Claude Code uses, usually reached through a gateway that offers it as an
-OpenAI-compatible endpoint) has no price per token. What counts there is how much of the **5-hour window** and of the
-**week** is used. When no prices are set, *Tools › AI Analyst › Usage & cost* shows a **Subscription** card with both: the
-percentage used and when the window starts again. Tokens and runs are still counted below it.
+A Claude subscription (Pro / Max - the login Claude Code uses, reached through a gateway such as OmniRoute that offers
+it as an OpenAI-compatible endpoint) has no price per token. What counts there is how much of the **5-hour window**
+and of the **week** is used. When no prices are set, *Tools › AI Analyst › Usage & cost* shows a **Subscription** card
+with every limit of the connection: the percentage used and when it starts again. Tokens and runs are still counted
+below it.
 
-Where the numbers come from:
+**Nothing extra to fill in in Looking Glass**: the numbers are asked from the gateway with the *Base URL* and *API
+key* the AI analyst already uses (`<address>/v1/me/status`).
 
-1. **The answers to Looking Glass's own AI requests.** With a subscription Anthropic adds the two percentages to
-   every answer (headers `anthropic-ratelimit-unified-5h-utilization`, `…-7d-utilization`, `…-reset`). Nothing to
-   set up and no extra requests - but the gateway between Looking Glass and Anthropic has to pass response headers
-   on, and the numbers are only as fresh as the last AI request.
-2. **The usage address**, when you enter a token: the address Claude Code's own `/usage` reads. Asked at most every
-   *n* minutes, and with the **Refresh** button on the card.
+One thing to switch on, once, **in OmniRoute** (web UI › *API keys* › the key Looking Glass uses): **Own Cost and
+Token Usage** and **Shared Account Quota**. Without them the gateway refuses the question and the card says so. A key
+with the *manage* scope works too (the dashboard API is asked then, which also knows the connection names).
 
 *Settings › AI analyst*:
 
 * **Subscription: show the 5-hour and weekly window** - *auto* (when no prices are set), *on*, *off*.
-* **Subscription: pause automatic AI work at this percentage** - e.g. `80`: when the 5-hour window or the week is
-  that full, alert triage and the analysis of scheduled reports wait until the window starts again, so the rest is
-  left for you (also for Claude Code itself - it is the same allowance). Your own questions always work. 0 = never.
-* **Subscription: OAuth token for the usage address** - optional. The `accessToken` in `~/.claude/.credentials.json`
-  on the computer where Claude Code is logged in. It expires after some hours, and Looking Glass does not renew it
-  (renewing would log out Claude Code on that computer). A token made with `claude setup-token` lives a year, but may
-  be refused by the usage address because it is meant for requests only - the card then says so.
-* **Subscription: usage address**, **extra headers**, **ask at most every (minutes)** - the defaults are Anthropic's
-  `https://api.anthropic.com/api/oauth/usage` with `anthropic-beta: oauth-2025-04-20`. They are settings because
-  neither the address nor the headers are a documented, stable interface of Anthropic: when they change, adjust them
-  here. The address may also be one of your gateway that answers
-  `{"five_hour": {"utilization": 12, "resets_at": "…"}, "seven_day": {…}}`.
+* **Subscription: pause automatic AI work at this percentage** - e.g. `80`: when a limit is that full, alert triage
+  and the analysis of scheduled reports wait until it starts again, so the rest is left for you (also for Claude Code
+  itself - it is the same allowance). Your own questions always work. 0 = never.
+* **Subscription: ask the gateway at most every (minutes)** - 5 by default; **Refresh** on the card asks at once.
 
-When the card stays empty ("No numbers yet") after an AI request, your gateway does not pass the headers on: enter a
-token, or look for a setting in the gateway to forward upstream response headers.
+With several connections behind the key, each limit is named with its connection. An AI address that is no such
+gateway (Anthropic's API itself, Ollama …) has nothing to report: the card stays empty and nothing is flagged - set
+the first setting to *off* to hide it. As a fallback, the percentages Anthropic sends along with every answer
+(`anthropic-ratelimit-unified-…` headers) are used when the endpoint passes them on.

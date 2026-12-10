@@ -1,18 +1,19 @@
-"""The 5-hour and weekly window of a Claude subscription (Tools › AI Analyst › Usage & cost, Settings › AI analyst).
+"""The 5-hour and weekly window of a Claude subscription (Tools › AI Analyst › Usage & cost).
 
 With a subscription (Claude Pro / Max, the login Claude Code uses) there is no price per token: what counts is how
 much of the 5-hour window and of the week is used. When no prices are set, the usage page and the pause of automatic
-AI work follow those two numbers instead of a cost. They come from two places:
+AI work follow those numbers instead of a cost. Nothing extra has to be filled in - the address and the key of the AI
+analyst are used:
 
-* **the answers to Looking Glass's own AI requests**: with a subscription Anthropic adds
-  ``anthropic-ratelimit-unified-5h-utilization`` / ``-7d-utilization`` (0-1) and ``-reset`` (epoch seconds) headers
-  to every answer. They cost nothing extra, but the gateway between Looking Glass and Anthropic has to pass response
-  headers on;
-* **the usage address** (``ai_sub_url``, default Anthropic's ``/api/oauth/usage``), asked with the subscription's
-  OAuth token when one is entered: JSON with ``five_hour`` / ``seven_day`` {utilization 0-100, resets_at}.
+* **the gateway's own usage report** (OmniRoute): ``GET <AI address>/v1/me/status`` with the analyst's API key answers
+  ``accountQuotas`` - per connection the used percentage and reset time of every limit. The key needs "Own Cost and
+  Token Usage" and "Shared Account Quota" switched on in OmniRoute. A key with the "manage" scope is asked the
+  dashboard API instead (``/api/providers`` + ``/api/usage/provider-limits``), which also knows the connection names;
+* **the answers to Looking Glass's own AI requests**, when the endpoint passes Anthropic's
+  ``anthropic-ratelimit-unified-5h-utilization`` / ``-7d-utilization`` (0-1) and ``-reset`` headers on - used while
+  the gateway report is not available.
 
-Neither is a documented, stable API of Anthropic - that is why the address and the headers are settings, and why a
-failure only shows a message on the usage page and never stops an answer.
+A failure only shows a message on the usage page and never stops an answer.
 """
 from __future__ import annotations
 
@@ -26,7 +27,7 @@ import httpx
 
 from . import db
 from .config import Settings
-from .feature_config import as_float, parse_headers
+from .feature_config import as_float
 
 log = logging.getLogger(__name__)
 
@@ -41,6 +42,7 @@ _pending: dict[str, Any] | None = None  # from the latest answer, not yet stored
 _stored_at = 0.0
 _polled_at = 0.0
 _poll_error = ""
+_gateway = False  # the gateway's report works: the headers of the answers are not needed
 
 
 def applies(s: Settings) -> bool:
@@ -56,7 +58,8 @@ def _when(value: Any) -> str | None:
     if value in (None, ""):
         return None
     try:
-        return datetime.fromtimestamp(float(value), UTC).isoformat()
+        secs = float(value)
+        return datetime.fromtimestamp(secs / 1000 if secs > 1e11 else secs, UTC).isoformat()
     except (TypeError, ValueError, OverflowError, OSError):
         pass
     try:
@@ -88,24 +91,50 @@ def from_headers(headers: Any) -> list[dict[str, Any]]:
     return _sorted(out)
 
 
-def from_json(data: Any) -> list[dict[str, Any]]:
-    """The windows in the answer of the usage address: {"five_hour": {"utilization": 12.0, "resets_at": "..."}, ...}
-    (also one level down, under "usage" or "data"). Utilization there is a percentage."""
-    if not isinstance(data, dict):
-        return []
-    for inner in ("usage", "data"):
-        if isinstance(data.get(inner), dict) and not any(k in data for k in ("five_hour", "seven_day")):
-            data = data[inner]
-    out: dict[str, dict[str, Any]] = {}
-    for key, win in data.items():
-        if not isinstance(win, dict) or win.get("utilization") is None:
+def _named(found: list[tuple[str, str, float, Any]]) -> list[dict[str, Any]]:
+    """[(connection, label, percent, reset)] -> windows; the connection is named only when there are several."""
+    several = len({c for c, *_ in found}) > 1
+    return [{"name": f"{c}: {label}" if several else label, "pct": round(max(0.0, min(100.0, pct)), 1), "resets_at": _when(reset)}
+            for c, label, pct, reset in found]
+
+
+def from_self(account_quotas: Any) -> list[dict[str, Any]]:
+    """``accountQuotas`` of OmniRoute's /v1/me/status: [{provider, plan, quotas: {label: {usedPercentage, resetAt}}}]."""
+    found, seen = [], {}
+    for acc in account_quotas if isinstance(account_quotas, list) else []:
+        if not isinstance(acc, dict) or not isinstance(acc.get("quotas"), dict):
             continue
-        try:
-            used = float(win["utilization"])
-        except (TypeError, ValueError):
+        provider = str(acc.get("provider") or "connection")
+        seen[provider] = seen.get(provider, 0) + 1
+        name = provider if seen[provider] == 1 else f"{provider} #{seen[provider]}"
+        for label, q in acc["quotas"].items():
+            try:
+                found.append((name, str(label), float(q["usedPercentage"]), q.get("resetAt")))
+            except (TypeError, ValueError, KeyError, AttributeError):
+                continue
+    return _named(found)
+
+
+def from_dashboard(connections: Any, caches: Any) -> list[dict[str, Any]]:
+    """OmniRoute's dashboard API: /api/providers 'connections' + /api/usage/provider-limits 'caches'
+    {connection id: {quotas / modelQuotas: {label: {used, total, resetAt, unlimited}}}}."""
+    found = []
+    for con in connections if isinstance(connections, list) else []:
+        if not isinstance(con, dict) or con.get("isActive") is False:
             continue
-        out[WINDOWS.get(key, key.replace("_", " "))] = {"pct": round(max(0.0, used), 1), "resets_at": _when(win.get("resets_at"))}
-    return _sorted(out)
+        entry = (caches or {}).get(str(con.get("id") or "")) if isinstance(caches, dict) else None
+        if not isinstance(entry, dict):
+            continue
+        name = next((str(con[f]).strip() for f in ("displayName", "name", "email") if str(con.get(f) or "").strip()),
+                    str(con.get("provider") or "connection"))
+        for label, q in {**(entry.get("quotas") or {}), **(entry.get("modelQuotas") or {})}.items():
+            try:
+                if q.get("unlimited") or float(q["total"]) <= 0:
+                    continue
+                found.append((name, str(label), float(q["used"]) / float(q["total"]) * 100, q.get("resetAt")))
+            except (TypeError, ValueError, KeyError, AttributeError):
+                continue
+    return _named(found)
 
 
 def note(headers: Any) -> None:
@@ -122,6 +151,8 @@ def note(headers: Any) -> None:
 async def flush() -> None:
     """Store what the latest answer said (at most twice a minute). Never raises."""
     global _pending, _stored_at
+    if _gateway:
+        _pending = None
     if not _pending or time.monotonic() - _stored_at < 30:
         return
     data, _pending = _pending, None
@@ -132,37 +163,60 @@ async def flush() -> None:
         log.debug("subscription usage not stored", exc_info=True)
 
 
+def gateway_base(s: Settings) -> str:
+    """The address of the gateway: the AI address without its /v1 (OmniRoute serves its own API next to it)."""
+    return re.sub(r"/v1/?$", "", str(s.ai_base_url or "").strip().rstrip("/"), flags=re.I)
+
+
+async def _get(client: httpx.AsyncClient, url: str) -> tuple[int, Any]:
+    r = await client.get(url)
+    try:
+        return r.status_code, r.json()
+    except ValueError:
+        return r.status_code, None
+
+
 async def poll(s: Settings, force: bool = False) -> str:
-    """Ask the usage address when a token is set and the last answer is older than the interval. Returns the problem
-    ('' = fine or nothing to do); the stored numbers stay as they were when it fails."""
-    global _polled_at, _poll_error
-    token, url = str(s.ai_sub_token or "").strip(), str(s.ai_sub_url or "").strip()
-    if not token or not url:
+    """Ask the gateway (the AI analyst's own address and key) for the usage of its connections, at most every
+    ``ai_sub_minutes``. Returns the problem ('' = fine, or the address is no gateway that reports usage); the stored
+    numbers stay as they were when it fails."""
+    global _polled_at, _poll_error, _gateway
+    base, key = gateway_base(s), str(s.ai_api_key or "").strip()
+    if not base or not key:
         return ""
     if not force and _polled_at and time.monotonic() - _polled_at < max(1, int(s.ai_sub_minutes)) * 60:
         return _poll_error
     _polled_at = time.monotonic()
     try:
-        headers = {"Authorization": f"Bearer {token}", "Accept": "application/json", **parse_headers(s.ai_sub_headers)}
-        async with httpx.AsyncClient(timeout=20) as client:
-            r = await client.get(url, headers=headers)
-        if r.status_code in (401, 403):
-            _poll_error = (f"the usage address refused the token (HTTP {r.status_code}): it is expired, or it may only be "
-                           "used for requests (a token of 'claude setup-token' is such a one)")
-        elif r.status_code >= 400:
-            _poll_error = f"the usage address answered HTTP {r.status_code}: {r.text[:200]}"
-        else:
-            windows = from_json(r.json())
-            if windows:
-                await db.kv_set(KEY, {"windows": windows, "source": "usage address", "at": datetime.now(UTC).isoformat()})
-                _poll_error = ""
+        async with httpx.AsyncClient(timeout=8, headers={"Authorization": f"Bearer {key}", "Accept": "application/json"}) as client:
+            code, data = await _get(client, base + "/v1/me/status")
+            windows, problem = [], ""
+            if code < 400 and isinstance(data, dict) and isinstance(data.get("accountQuotas"), list):
+                windows = from_self(data["accountQuotas"])
+                problem = "" if windows else "the gateway knows no usage limits for the connections of this API key"
             else:
-                _poll_error = "the usage address answered, but without a 5-hour or weekly window"
-    except (httpx.HTTPError, ValueError) as exc:
-        _poll_error = f"the usage address could not be read: {exc or type(exc).__name__}"
+                if code in (401, 403):
+                    problem = ("the gateway does not let this API key read its usage: in OmniRoute, switch on 'Own Cost and "
+                               "Token Usage' and 'Shared Account Quota' for the key of the AI analyst")
+                elif code < 400 and isinstance(data, dict):
+                    problem = "in OmniRoute, switch on 'Shared Account Quota' for the key of the AI analyst"
+                # a key with the 'manage' scope: the dashboard API
+                pcode, providers = await _get(client, base + "/api/providers")
+                if pcode < 400 and isinstance(providers, dict):
+                    lcode, limits = await _get(client, base + "/api/usage/provider-limits")
+                    if lcode < 400 and isinstance(limits, dict):
+                        windows = from_dashboard(providers.get("connections"), limits.get("caches"))
+                        problem = "" if windows else problem
+        if windows:
+            await db.kv_set(KEY, {"windows": windows, "source": "gateway", "at": datetime.now(UTC).isoformat()})
+        _gateway = bool(windows)
+        # an address that knows neither API (Anthropic itself, Ollama ...) is no problem: there is nothing to ask
+        _poll_error = problem
+    except httpx.HTTPError as exc:
+        _poll_error = f"the gateway's usage report could not be read: {exc or type(exc).__name__}"
     except Exception as exc:  # noqa: BLE001
         log.debug("subscription usage poll failed", exc_info=True)
-        _poll_error = f"the usage address could not be read: {type(exc).__name__}"
+        _poll_error = f"the gateway's usage report could not be read: {type(exc).__name__}"
     return _poll_error
 
 
@@ -192,7 +246,7 @@ async def state(s: Settings, force: bool = False) -> dict[str, Any]:
     windows = current(data)
     limit = as_float(s.ai_sub_pause_pct)
     return {"applies": True, "windows": windows, "source": data.get("source"), "at": data.get("at"), "error": error,
-            "token": bool(str(s.ai_sub_token or "").strip()), "pause_pct": limit,
+            "pause_pct": limit,
             "paused": limit > 0 and any(w["pct"] >= limit for w in windows)}
 
 

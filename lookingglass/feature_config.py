@@ -200,10 +200,7 @@ class FeatureSettings(BaseSettings):
     ai_usage_keep_days: int = 400
     ai_sub_usage: str = "auto"
     ai_sub_pause_pct: str = "0"
-    ai_sub_token: str = ""
-    ai_sub_url: str = "https://api.anthropic.com/api/oauth/usage"
-    ai_sub_headers: str = "anthropic-beta: oauth-2025-04-20"
-    ai_sub_minutes: int = 15
+    ai_sub_minutes: int = 5
 
     # ------------------------------------------------------------ reports ---
     report_scopes: str = ""
@@ -529,24 +526,15 @@ FIELDS: list[dict[str, Any]] = [
     _f("ai_usage_keep_days", "ai", "Keep the usage log (days)", "int", "", min=30, max=3650),
     _f("ai_sub_usage", "ai", "Subscription: show the 5-hour and weekly window", "choice",
        "For a Claude subscription (Pro / Max, the login of Claude Code) instead of an API key with a price per token. "
-       "auto = when no prices are set above. Tools › AI Analyst › Usage & cost then shows how much of the 5-hour window and of "
-       "the week is used. The numbers come from the answers to Looking Glass's own AI requests (when your gateway "
-       "passes Anthropic's response headers on) and from the usage address below when a token is entered.",
+       "auto = when no prices are set above. Tools › AI Analyst › Usage & cost then shows how much of the 5-hour "
+       "window and of the week is used. Nothing else to fill in: the address and API key above are used to ask the "
+       "gateway (OmniRoute: switch on 'Own Cost and Token Usage' and 'Shared Account Quota' for that key).",
        choices=("auto", "on", "off")),
     _f("ai_sub_pause_pct", "ai", "Subscription: pause automatic AI work at this percentage", "str",
        "When the 5-hour window or the week is used up to this percentage, automatic work (triage, the analysis of "
        "scheduled reports) waits until the window starts again, so something is left for you. Your own questions "
        "still work. 0 = never pause.", placeholder="80"),
-    _f("ai_sub_token", "ai", "Subscription: OAuth token for the usage address", "secret",
-       "Optional. The access token of the subscription login (on the computer where Claude Code is logged in: "
-       "'accessToken' in ~/.claude/.credentials.json; it expires after some hours). Without it only the numbers in "
-       "the answers to AI requests are used."),
-    _f("ai_sub_url", "ai", "Subscription: usage address", "str",
-       "Asked with the token; must answer JSON with five_hour / seven_day {utilization, resets_at}. Can also be an "
-       "address of your gateway that answers in that form.", placeholder="https://api.anthropic.com/api/oauth/usage"),
-    _f("ai_sub_headers", "ai", "Subscription: extra headers for the usage address", "text", "One per line, Name: value.",
-       placeholder="anthropic-beta: oauth-2025-04-20"),
-    _f("ai_sub_minutes", "ai", "Subscription: ask the usage address at most every (minutes)", "int", "", min=1, max=1440),
+    _f("ai_sub_minutes", "ai", "Subscription: ask the gateway at most every (minutes)", "int", "", min=1, max=1440),
     # ------------------------------------------------------------ reports ---
     _f("report_scopes", "reports", "Extra scheduled reports for a device, network or tag", "text",
        "One per line: name | every N days | what | mail addresses (optional). What is device:<MAC or IP>, "
@@ -715,7 +703,7 @@ def validate(key: str, v: str) -> None:
         parse_hours(v)
     elif key in ("exfil_ignore", "quarantine_never"):
         check_device_list(v)
-    elif key in ("speedtest_headers", "ai_sub_headers"):
+    elif key == "speedtest_headers":
         parse_headers(v)
     elif key == "mitre_overrides":
         parse_mitre_overrides(v)
