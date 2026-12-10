@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 import httpx
 import pytest
 
-from lookingglass import ai, ai_actions, ai_search, ai_subscription, ai_triage, ai_usage, db, feature_config, privacy
+from lookingglass import ai, ai_actions, ai_search, ai_subscription, ai_triage, ai_usage, db, privacy
 from lookingglass.config import Settings
 
 DSN = os.environ.get("TEST_DATABASE_URL")
