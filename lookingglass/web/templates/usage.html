@@ -5,6 +5,13 @@
 <div class="card warn-box" id="noprice" hidden>No prices are set, so only tokens are counted. Enter what your provider charges
   per million tokens under <a href="/settings#ai">Settings › AI analyst › Price per million input / output tokens</a> to see costs
   and to use a monthly budget.</div>
+<div class="card warn-box" id="subpaused" hidden></div>
+<div class="card" id="sub" hidden>
+  <h3>Subscription <span class="muted small" id="sub-info"></span>
+    <button class="btn secondary" id="sub-refresh" style="float:right" title="Ask the usage address now">Refresh</button></h3>
+  <div id="sub-windows"></div>
+  <div class="small muted" id="sub-note"></div>
+</div>
 <div class="card warn-box" id="over" hidden>This month's budget is used up: automatic AI work (alert triage, the analysis of
   scheduled reports) waits until next month. Your own questions still work. Change it under
   <a href="/settings#ai">Settings › AI analyst › Monthly budget</a>.</div>
@@ -34,7 +41,9 @@ async function load() {
   document.getElementById("info").textContent = "updated " + LG.clock();
   const cur = x.prices.currency, priced = x.prices.set;
   const money = v => priced ? cur + (Math.round((v || 0) * 100) / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "–";
-  document.getElementById("noai").hidden = x.ai; document.getElementById("noprice").hidden = priced || !x.ai;
+  const sub = x.subscription || {};
+  document.getElementById("noai").hidden = x.ai; document.getElementById("noprice").hidden = priced || !x.ai || sub.applies;
+  showSub(sub, x.ai);
   document.getElementById("over").hidden = !x.over_budget;
   const m = x.month, tr = x.triage;
   document.getElementById("state").textContent = `model ${x.model || "–"} · automatic triage ${tr.enabled ? `on (${tr.hour}/${tr.max_hour} this hour, ${tr.day}/${tr.max_day} today)` : "off"}` +
@@ -63,6 +72,33 @@ async function load() {
   const p = x.privacy, word = v => v === "follow" ? (p.general ? "on" : "off") + " (follows the general switch)" : v;
   document.getElementById("priv").textContent = `conversations and reports ${p.general ? "on" : "off"}, triage ${word(p.triage)}, plain-language search ${word(p.search)}`;
 }
+function showSub(sub, ai) {
+  const box = document.getElementById("sub"), paused = document.getElementById("subpaused");
+  box.hidden = !sub.applies || !ai; paused.hidden = !sub.paused || !ai;
+  if (box.hidden) return;
+  const ws = sub.windows || [];
+  const left = iso => { const m = Math.round((new Date(iso) - Date.now()) / 60000);
+    return m < 60 ? `${Math.max(1, m)} min` : m < 2880 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.round(m / 1440)} days`; };
+  document.getElementById("sub-info").textContent = sub.at ? `from ${sub.source === "answers" ? "the answers to AI requests" : "the usage address"}, ${LG.time(sub.at)}` : "";
+  document.getElementById("sub-windows").innerHTML = ws.length ? ws.map(w => {
+    const cls = sub.pause_pct && w.pct >= sub.pause_pct || w.pct >= 95 ? "bad" : w.pct >= 75 ? "warn" : "ok";
+    return `<div class="sub-win"><div><b>${LG.esc(w.name)}</b> <span class="${cls}">${w.pct}% used</span>
+      <span class="small muted">${w.reset ? "started again since the last measurement" : w.resets_at ? `starts again in ${left(w.resets_at)} (${LG.esc(LG.time(w.resets_at))})` : ""}</span></div>
+      <div class="sub-bar"><span class="${cls}" style="width:${Math.min(100, w.pct)}%"></span></div></div>`; }).join("")
+    : `<div class="empty">No numbers yet. They arrive with the first AI request - when the endpoint passes Anthropic's response headers on -
+       or from the usage address when a token is entered under <a href="/settings#ai">Settings › AI analyst › Subscription</a>.
+       Not using a subscription? Enter prices there, or set <i>Subscription: show the 5-hour and weekly window</i> to off.</div>`;
+  document.getElementById("sub-note").innerHTML = (sub.error ? `<span class="bad">${LG.esc(sub.error)}</span><br>` : "") +
+    (sub.pause_pct ? `Automatic AI work pauses at ${sub.pause_pct}% of a window.` : `Automatic AI work is not paused by these numbers
+      (<a href="/settings#ai">Settings › AI analyst › Subscription: pause automatic AI work at this percentage</a>).`);
+  document.getElementById("sub-refresh").hidden = !sub.token;
+  if (sub.paused) paused.innerHTML = `A window of the subscription is used up to ${sub.pause_pct}%: automatic AI work (alert triage, the
+    analysis of scheduled reports) waits until it starts again. Your own questions still work. Change it under
+    <a href="/settings#ai">Settings › AI analyst › Subscription: pause automatic AI work at this percentage</a>.`;
+}
+document.getElementById("sub-refresh").onclick = async () => {
+  try { showSub((await LG.api("/api/ai/usage?days=1&refresh=true")).subscription || {}, true); } catch (e) { LG.toast ? LG.toast(e.message) : alert(e.message); }
+};
 document.getElementById("days").onchange = load;
 load(); LG.autoRefresh(load, 60000);
 </script>

@@ -618,41 +618,6 @@ CREATE TABLE IF NOT EXISTS container_baseline (
     PRIMARY KEY (server_id, name)
 );
 
--- TLS certificates (certs.py)
-CREATE TABLE IF NOT EXISTS cert_checks (
-    target      TEXT PRIMARY KEY,                 -- name@host:port
-    name        TEXT NOT NULL,
-    host        TEXT NOT NULL,
-    port        INTEGER NOT NULL,
-    source      TEXT,                             -- swag | integration | manual
-    label       TEXT,
-    checked_at  TIMESTAMPTZ,
-    error       TEXT,
-    subject     TEXT,
-    issuer      TEXT,
-    sans        TEXT[],
-    not_before  TIMESTAMPTZ,
-    not_after   TIMESTAMPTZ,
-    fingerprint TEXT,
-    self_signed BOOLEAN,
-    name_ok     BOOLEAN,
-    prev_fingerprint TEXT,
-    changed_at  TIMESTAMPTZ,
-    seen_at     TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
--- what the internet sees (exposure.py): the latest answer per public address
-CREATE TABLE IF NOT EXISTS exposure_scans (
-    ip         TEXT PRIMARY KEY,
-    checked_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    error      TEXT,
-    ports      INTEGER[] NOT NULL DEFAULT '{}',
-    probed     JSONB,                             -- {port: true|false} of the own connection test
-    vulns      TEXT[] NOT NULL DEFAULT '{}',
-    raw        JSONB,
-    first_ports JSONB NOT NULL DEFAULT '{}'       -- {port: first seen}
-);
-
 -- upload / download per device and hour (exfil.py), from traffic counters
 CREATE TABLE IF NOT EXISTS device_traffic (
     key   TEXT NOT NULL,                          -- MAC
@@ -662,30 +627,6 @@ CREATE TABLE IF NOT EXISTS device_traffic (
     PRIMARY KEY (key, hour)
 );
 CREATE INDEX IF NOT EXISTS device_traffic_hour_idx ON device_traffic (hour);
-
--- firewall rule use (fwrules.py)
-CREATE TABLE IF NOT EXISTS fw_rule_stats (
-    rule_key    TEXT PRIMARY KEY,                 -- rule id (label) or a hash of its text
-    rid         TEXT,
-    descr       TEXT,
-    rule_text   TEXT,
-    action      TEXT,
-    interface   TEXT,
-    direction   TEXT,
-    enabled     BOOLEAN NOT NULL DEFAULT true,
-    automatic   BOOLEAN NOT NULL DEFAULT false,
-    any_any     BOOLEAN NOT NULL DEFAULT false,
-    detail      JSONB,
-    first_seen  TIMESTAMPTZ NOT NULL DEFAULT now(),
-    seen_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
-    last_hit    TIMESTAMPTZ,
-    evaluations BIGINT,
-    packets     BIGINT,
-    bytes       BIGINT,
-    states      BIGINT,
-    hits_total  BIGINT NOT NULL DEFAULT 0,        -- packets counted by Looking Glass (survives counter resets)
-    flagged_at  TIMESTAMPTZ                       -- when it was last reported as unused / too wide
-);
 
 -- speed test results (speedtest.py)
 CREATE TABLE IF NOT EXISTS speedtest_results (
@@ -738,3 +679,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS blocks_active_ip_kind_idx ON blocks (ip, kind)
 -- reports of one device / network / tag, year in review
 ALTER TABLE reports ADD COLUMN IF NOT EXISTS kind TEXT;                           -- NULL = standard | scope | year
 ALTER TABLE reports ADD COLUMN IF NOT EXISTS scope JSONB;
+
+-- removed checks (certificates, external exposure, firewall rule hygiene): their tables, settings, state and alerts
+DROP TABLE IF EXISTS cert_checks, exposure_scans, fw_rule_stats;
+DELETE FROM app_settings WHERE key LIKE 'cert\_%' OR key LIKE 'extscan\_%' OR key LIKE 'fwrules\_%';
+DELETE FROM kv WHERE key LIKE 'extscan:%' OR key LIKE 'fwrules:%' OR key LIKE 'certs:%';
+DELETE FROM alerts WHERE rule IN ('cert_expiry', 'cert_changed', 'cert_mismatch', 'cert_unreachable', 'exposure_port',
+                                  'exposure_vuln', 'fw_rule_hygiene');
+DELETE FROM app_settings WHERE key LIKE 'netmap\_%';

@@ -5,7 +5,7 @@
 Where things are: every "**Settings › X**" below means **Looking Glass web UI** › menu *Admin › Settings* › tab *X*.
 
 * [Speed test](#speed-test)
-* [Network map](#network-map) · [World map](#world-map)
+* [World map](#world-map)
 * [Search everything (Ctrl+K)](#search-everything-ctrlk)
 * [Device page and tags](#device-page-and-tags)
 * [Export to CSV / JSON](#export-to-csv--json) · [Bulk actions on alerts](#bulk-actions-on-alerts)
@@ -15,7 +15,7 @@ Where things are: every "**Settings › X**" below means **Looking Glass web UI*
 
 ## Speed test
 
-*Infrastructure › Speed test* measures your internet line on a schedule and keeps the history: download, upload,
+*Tools › Speed test* measures your internet line on a schedule and keeps the history: download, upload,
 latency, jitter, per hour of the day, and how the line does against what you pay for. **Test now** runs one at once.
 
 Switch it on: **Settings › Speed test** › tick **Measure the internet speed on a schedule** › Save. The speed is
@@ -47,16 +47,6 @@ Examples for **Command** and the fields:
 Array elements are written as `end.streams[0].bps`. When a field is not found, the error on the page lists the
 top-level fields the program did print.
 
-## Network map
-
-*Infrastructure › Network map*: who hangs on what. With UniFi connected it is the real tree - gateway › switches /
-access points › clients on their switch port or access point. Without UniFi, devices hang under the OPNsense
-interface they were seen on. Every device shows its name, tags, risk score, open alerts and whether it is blocked or
-quarantined; click one for its [device page](#device-page-and-tags).
-
-**Settings › Maps & search**: **Network map: show offline devices**, **label devices with** (name / address),
-**draw at most this many clients** and **devices to hide** (addresses, networks, MACs or `tag:name`).
-
 ## World map
 
 *General › World map*: where traffic comes from or goes to, per country, for the chosen period. Views: *blocked
@@ -74,7 +64,7 @@ its timeline, its device page and *Block this address…*. Switch it off or chan
 
 ## Device page and tags
 
-Click a device's name anywhere (Devices, alerts, the network map, search) for **its own page**: who it is, where it
+Click a device's name anywhere (Devices, alerts, search) for **its own page**: who it is, where it
 is connected, risk score with its history, open and past alerts, what it talked to, DNS, traffic (with UniFi), and
 buttons for *Events*, *Timeline*, *Snooze its alerts*, *Device settings ⚙*, *Report…*, *Quarantine…* and *Ask the AI
 analyst*.
@@ -84,7 +74,7 @@ servers`). Click a tag above the table to filter. Tags work in:
 
 * **alert filters** and **notification rules** (*Tags* condition) - e.g. mail only alerts about `servers`;
 * **custom rules** (only events of devices with one of these tags);
-* every "devices to leave out" list in Settings, as `tag:name` (upload volume, quarantine, the network map …);
+* every "devices to leave out" list in Settings, as `tag:name` (upload volume, quarantine …);
 * **reports** for a tag (below) and the **device list the AI gets**.
 
 ## Export to CSV / JSON

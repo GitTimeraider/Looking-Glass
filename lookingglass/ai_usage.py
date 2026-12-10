@@ -1,8 +1,9 @@
 """What the AI analyst costs (AI Analyst › Usage & cost, Settings › AI analyst › prices and budget).
 
 Every request to the model is one row in ``ai_usage``: what it was for (chat / report / triage / search), the model and
-the tokens in and out - as the endpoint reported them, or estimated (characters / 4) when it reports nothing. The
-price per million tokens is a setting, so the cost follows whatever your provider charges; with a monthly budget the
+the tokens in and out - as the endpoint reported them, or estimated (characters / 4) when it reports nothing. With a subscription
+instead of a price per token, the 5-hour and weekly window take the place of the cost (ai_subscription.py). The price
+per million tokens is a setting, so the cost follows whatever your provider charges; with a monthly budget the
 automatic work (alert triage, the analysis of scheduled reports) stops when it is used up. Your own questions never
 stop.
 """
@@ -12,7 +13,7 @@ import json
 import logging
 from typing import Any
 
-from . import db
+from . import ai_subscription, db
 from .config import Settings
 from .feature_config import as_float
 
@@ -60,6 +61,7 @@ async def record(s: Settings, kind: str, ref: Any, usage: Any, messages: list[di
             "INSERT INTO ai_usage (kind, ref, model, tokens_in, tokens_out, estimated, cost) VALUES ($1, $2, $3, $4, $5, $6, $7)",
             kind if kind in KINDS else "other", str(ref) if ref is not None else None, s.ai_model, tin, tout, estimated,
             cost_of(s, tin, tout))
+        await ai_subscription.flush()
     except Exception:  # noqa: BLE001
         log.debug("AI usage not recorded", exc_info=True)
 
@@ -70,7 +72,10 @@ async def month_cost() -> float:
 
 
 async def over_budget(s: Settings) -> bool:
-    """True when a monthly budget is set and this month's cost has reached it (automatic AI work then waits)."""
+    """True when automatic AI work has to wait: a monthly budget is set and this month's cost has reached it, or -
+    with a subscription - the 5-hour window or the week is used up to the percentage of the setting."""
+    if await ai_subscription.over_limit(s):
+        return True
     budget = as_float(s.ai_budget_month)
     if budget <= 0:
         return False
@@ -78,6 +83,16 @@ async def over_budget(s: Settings) -> bool:
         return await month_cost() >= budget
     except Exception:  # noqa: BLE001
         return False
+
+
+async def wait_reason(s: Settings) -> str:
+    """Why automatic AI work waits, as a sentence ('' = it does not)."""
+    if await ai_subscription.over_limit(s):
+        return ("the 5-hour window or the week of the subscription is used up to the percentage of Settings › AI analyst › "
+                "Subscription: pause automatic AI work")
+    if await over_budget(s):
+        return "this month's AI budget (Settings › AI analyst › Monthly budget) is used up"
+    return ""
 
 
 async def summary(s: Settings, days: int = 30) -> dict[str, Any]:

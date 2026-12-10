@@ -1,4 +1,4 @@
-"""Speed test, network map and world map (speedtest.py, netmap.py, web/infra_routes.py)."""
+"""Speed test and world map (speedtest.py, web/infra_routes.py)."""
 import asyncio
 import json
 import pathlib
@@ -6,7 +6,7 @@ import pathlib
 import httpx
 import pytest
 
-from lookingglass import netmap, speedtest
+from lookingglass import speedtest
 from lookingglass.config import Settings
 from lookingglass.web import infra_routes
 
@@ -95,44 +95,6 @@ def test_http_method(monkeypatch):
     s.speedtest_download_urls = s.speedtest_upload_urls = ""
     with pytest.raises(speedtest.SpeedtestError, match="no download or upload address"):
         asyncio.run(speedtest.http_test(s))
-
-
-def test_network_tree():
-    infra = [{"mac": "aa:01", "name": "Gateway", "kind": "gateway", "state": "online"},
-             {"mac": "aa:02", "name": "Switch", "kind": "switch", "state": "online", "uplink_mac": "aa:01"},
-             {"mac": "aa:03", "name": "AP", "kind": "access point", "state": "offline", "uplink_mac": "aa:02"},
-             {"mac": "aa:04", "name": "Mesh A", "kind": "access point", "state": "online", "uplink_mac": "aa:05"},
-             {"mac": "aa:05", "name": "Mesh B", "kind": "access point", "state": "online", "uplink_mac": "aa:04"}]
-    clients = [{"mac": "c1", "ip": "192.168.1.10", "hostname": "nas", "wired": True, "sw_mac": "aa:02", "port": 4},
-               {"mac": "c2", "ip": "192.168.1.11", "hostname": "phone", "wired": False, "ap_mac": "aa:03"},
-               {"mac": "c3", "ip": "192.168.1.12", "hostname": "old", "wired": True, "switch": "Switch"},  # by name
-               {"mac": "c4", "ip": "192.168.1.13", "hostname": "lost", "wired": True}]
-    known = [{"mac": "c1", "ip": "192.168.1.10", "hostname": "NAS (renamed)", "tags": ["servers"], "alerts": 2, "worst": "high", "online": True},
-             {"mac": "d1", "ip": "192.168.5.5", "hostname": "cam", "interface": "IOT", "online": True, "tags": ["iot"]},
-             {"mac": "d2", "ip": "192.168.5.6", "hostname": "gone", "interface": "IOT", "online": False}]
-    out = netmap.tree(infra, clients, known)
-    root = out["root"]
-    by = {}
-
-    def walk(n, parent=None):
-        by[n["id"]] = (n, parent)
-        for c in n.get("children", []):
-            walk(c, n["id"])
-    walk(root)
-    assert by["aa:01"][1] == "internet" and by["aa:02"][1] == "aa:01" and by["aa:03"][1] == "aa:02"
-    assert by["aa:04"][1] == "internet" and by["aa:05"][1] == "internet"  # a loop of uplinks does not hang
-    assert root["children"][0]["id"] == "aa:01"  # the gateway first
-    assert by["c1"][1] == "aa:02" and by["c2"][1] == "aa:03" and by["c3"][1] == "aa:02" and by["c4"][1] == "unknown"
-    assert by["c1"][0]["name"] == "NAS (renamed)" and by["c1"][0]["tags"] == ["servers"] and by["c1"][0]["worst"] == "high"
-    assert by["d1"][1] == "if:IOT" and "d2" not in by and out["counts"]["offline"] == 1
-    assert by["aa:03"][0]["online"] is False
-    out = netmap.tree(infra, clients, known, show_offline=True, max_clients=3,
-                      hide=lambda ips, mac, tags: "iot" in (tags or []))
-    assert out["counts"]["hidden"] == 1 and out["counts"]["cut"] == 2 and out["counts"]["clients"] == 3
-    # without UniFi: everything hangs under its OPNsense interface
-    out = netmap.tree([], [], known)
-    assert [c["id"] for c in out["root"]["children"]] == ["if:unknown", "if:IOT"] or \
-        {c["id"] for c in out["root"]["children"]} == {"if:unknown", "if:IOT"}
 
 
 def test_world_map_file_and_views():

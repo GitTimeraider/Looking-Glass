@@ -46,8 +46,6 @@ RULES: dict[str, list[tuple[str, str, str]]] = {
     "fail2ban": [("T1110", "Brute Force", "credential-access")],
     "exposed_service": [("T1133", "External Remote Services", "initial-access")],
     "exposure_change": [("T1133", "External Remote Services", "initial-access")],
-    "exposure_port": [("T1133", "External Remote Services", "initial-access")],
-    "exposure_vuln": [("T1190", "Exploit Public-Facing Application", "initial-access")],
     "container_vuln": [("T1190", "Exploit Public-Facing Application", "initial-access")],
     "brute_force": [("T1110.001", "Brute Force: Password Guessing", "credential-access")],
     "distributed_brute_force": [("T1110", "Brute Force", "credential-access")],
@@ -104,8 +102,6 @@ RULES: dict[str, list[tuple[str, str, str]]] = {
     "crypto_mining": [("T1496", "Resource Hijacking", "impact")],
     "container_drift": [("T1610", "Deploy Container", "defense-evasion"), ("T1611", "Escape to Host", "privilege-escalation")],
     "container_new": [("T1610", "Deploy Container", "execution")],
-    "cert_changed": [("T1557", "Adversary-in-the-Middle", "credential-access")],
-    "fw_rule_hygiene": [("T1562.004", "Impair Defenses: Disable or Modify System Firewall", "defense-evasion")],
     "attack_chain": [("T1190", "Exploit Public-Facing Application", "initial-access")],
 }
 

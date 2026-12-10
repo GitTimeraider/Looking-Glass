@@ -205,8 +205,8 @@ async def tick(analyst: Any, s: Settings) -> str:
     """One round of the loop; returns what it did (shown under Setup & status / AI usage)."""
     if not (s.ai_triage and s.ai_enabled):
         return "off"
-    if await ai_usage.over_budget(s):
-        return "waiting: this month's AI budget is used up"
+    if reason := await ai_usage.wait_reason(s):
+        return "waiting: " + reason
     hour, day = await recent_counts()
     if hour >= int(s.ai_triage_max_hour):
         return f"waiting: {hour} triages in the last hour (limit {s.ai_triage_max_hour})"

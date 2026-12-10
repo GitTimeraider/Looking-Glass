@@ -1,4 +1,4 @@
-"""Internet speed test on a schedule (Infrastructure › Speed test, Settings › Speed test).
+"""Internet speed test on a schedule (Tools › Speed test, Settings › Speed test).
 
 Everything about the measurement is a setting, so it can follow whatever still works in a few years:
 
@@ -393,7 +393,7 @@ async def evaluate(s: Settings) -> None:
                 f"{label} speed is {last:g} Mbit/s - expected about {exp[key]:g}", key,
                 description=f"The last {s.speedtest_alert_after} speed test(s) were all below {limit:g} Mbit/s "
                             f"({s.speedtest_alert_pct}% of {exp[key]:g}, from the {exp[key + '_from']}). Measured from the "
-                            "machine Looking Glass runs on. History: Infrastructure › Speed test.",
+                            "machine Looking Glass runs on. History: Tools › Speed test.",
                 data={"direction": key, "mbps": last, "expected": exp[key], "limit": limit, "from": exp[key + "_from"]},
                 mode="set")
         elif good and good[0][f"{key}_mbps"] is not None and (limit is None or good[0][f"{key}_mbps"] >= limit):

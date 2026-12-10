@@ -45,18 +45,15 @@
     <div class="ngrp"><div class="grp" tabindex="-1">Infrastructure</div><div class="nlinks">
       <a href="/system" class="{{ 'active' if path == '/system' }}">OPNsense</a>
       <a href="/unifi" class="{{ 'active' if path == '/unifi' }}">UniFi</a>
-      <a href="/unraid" class="{{ 'active' if path == '/unraid' }}">Unraid</a>
+      <a href="/unraid" class="{{ 'active' if path in ('/unraid', '/consec') }}">Unraid</a>
       <a href="/backups" class="{{ 'active' if path == '/backups' }}">Backups</a>
-      <a href="/consec" class="{{ 'active' if path == '/consec' }}">Container security</a>
-      <a href="/hygiene" class="{{ 'active' if path == '/hygiene' }}">Exposure &amp; hygiene</a>
-      <a href="/speedtest" class="{{ 'active' if path == '/speedtest' }}">Speed test</a>
       <a href="/devices" class="{{ 'active' if path in ('/devices', '/device') }}">Devices</a>
-      <a href="/netmap" class="{{ 'active' if path == '/netmap' }}">Network map</a>
     </div></div>
     <div class="ngrp"><div class="grp" tabindex="-1">Tools</div><div class="nlinks">
       {{ dash_links("tools") }}
       <a href="/reports" class="{{ 'active' if path == '/reports' }}">Reports</a>
       <a href="/stats" class="{{ 'active' if path == '/stats' }}">Statistics</a>
+      <a href="/speedtest" class="{{ 'active' if path == '/speedtest' }}">Speed test</a>
       <a href="/ai" class="{{ 'active' if path == '/ai' }}">AI Analyst</a>
       <a href="/usage" class="{{ 'active' if path == '/usage' }}">AI usage &amp; cost</a>
     </div></div>

@@ -8,7 +8,7 @@ from typing import Any
 
 from fastapi import Body, FastAPI, HTTPException, Query, Request
 
-from .. import ai_actions, ai_search, ai_triage, ai_usage, db
+from .. import ai_actions, ai_search, ai_subscription, ai_triage, ai_usage, db
 from ..config import Settings
 from .auth_routes import client_ip
 
@@ -103,8 +103,9 @@ def register(app: FastAPI, settings: Settings, analyst: Any) -> None:
 
     # ----------------------------------------------------------------- usage ---
     @app.get("/api/ai/usage")
-    async def usage(days: int = Query(30, ge=1, le=3650)):
+    async def usage(days: int = Query(30, ge=1, le=3650), refresh: bool = False):
         out = await ai_usage.summary(settings, days)
+        out["subscription"] = db.jsonable(await ai_subscription.state(settings, force=refresh))
         out["triage"] = await ai_triage.state(settings)
         out["ai"] = settings.ai_enabled
         out["privacy"] = {"general": bool(settings.ai_privacy), "triage": str(settings.ai_triage_privacy),

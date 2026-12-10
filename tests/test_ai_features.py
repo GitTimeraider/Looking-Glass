@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 import httpx
 import pytest
 
-from lookingglass import ai, ai_actions, ai_search, ai_triage, ai_usage, db, privacy
+from lookingglass import ai, ai_actions, ai_search, ai_subscription, ai_triage, ai_usage, db, feature_config, privacy
 from lookingglass.config import Settings
 
 DSN = os.environ.get("TEST_DATABASE_URL")
@@ -19,6 +19,36 @@ def settings(**kw) -> Settings:
 
 
 # ------------------------------------------------------------------ usage ---
+def test_subscription_windows():
+    """A Claude subscription: the 5-hour and weekly window instead of a cost."""
+    from datetime import UTC, datetime, timedelta
+    assert ai_subscription.applies(settings()) and not ai_subscription.applies(settings(ai_price_in="3"))
+    assert ai_subscription.applies(settings(ai_price_in="3", ai_sub_usage="on"))
+    assert not ai_subscription.applies(settings(ai_sub_usage="off"))
+    soon = datetime.now(UTC) + timedelta(hours=2)
+    got = ai_subscription.from_headers(httpx.Headers({
+        "Anthropic-Ratelimit-Unified-5h-Utilization": "0.4251", "anthropic-ratelimit-unified-5h-reset": str(int(soon.timestamp())),
+        "anthropic-ratelimit-unified-7d-utilization": "0.9", "anthropic-ratelimit-unified-7d-reset": "nonsense",
+        "anthropic-ratelimit-unified-status": "allowed", "anthropic-ratelimit-unified-7d_sonnet-utilization": "x"}))
+    assert [(w["name"], w["pct"]) for w in got] == [("5-hour window", 42.5), ("Week", 90.0)]
+    assert got[0]["resets_at"].startswith(soon.strftime("%Y-%m-%dT%H:%M")) and got[1]["resets_at"] is None
+    assert ai_subscription.from_headers(httpx.Headers({"content-type": "text/event-stream"})) == []
+    got = ai_subscription.from_json({"five_hour": {"utilization": 12.0, "resets_at": "2030-01-22T09:00:00Z"},
+                                     "seven_day": {"utilization": 61, "resets_at": None}, "seven_day_opus": None,
+                                     "seven_day_sonnet": {"utilization": 3.26}, "extra_usage": {"is_enabled": False}})
+    assert [(w["name"], w["pct"]) for w in got] == [("5-hour window", 12.0), ("Week", 61.0), ("Week (Sonnet)", 3.3)]
+    assert got[0]["resets_at"] == "2030-01-22T09:00:00+00:00"
+    assert ai_subscription.from_json({"usage": {"five_hour": {"utilization": 1}}})[0]["pct"] == 1.0
+    assert ai_subscription.from_json([]) == [] and ai_subscription.from_json({"error": {"message": "no"}}) == []
+    # a window whose reset time has passed is empty again
+    old = {"windows": [{"name": "5-hour window", "pct": 99.0, "resets_at": "2020-01-01T00:00:00+00:00"},
+                       {"name": "Week", "pct": 50.0, "resets_at": "2999-01-01T00:00:00+00:00"}]}
+    cur = ai_subscription.current(old)
+    assert cur[0]["pct"] == 0 and cur[0]["reset"] and cur[1]["pct"] == 50.0
+    with pytest.raises(ValueError):
+        feature_config.validate("ai_sub_headers", "no colon")
+
+
 def test_usage_numbers():
     s = settings(ai_price_in="3", ai_price_out="15")
     assert ai_usage.cost_of(s, 1_000_000, 100_000) == 4.5
@@ -311,6 +341,36 @@ def test_ai_features_use_privacy_mode(monkeypatch):
             assert summ["over_budget"] and summ["month"]["requests"] == 10
             assert await ai_usage.over_budget(settings(ai_budget_month="0.000001"))
             assert not await ai_usage.over_budget(settings())
+            # ---- a subscription: the windows from the answers, the pause percentage, the usage address
+            ai_subscription.note(httpx.Headers({"anthropic-ratelimit-unified-5h-utilization": "0.85",
+                                                "anthropic-ratelimit-unified-5h-reset": "4102444800",
+                                                "anthropic-ratelimit-unified-7d-utilization": "0.2"}))
+            ai_subscription._stored_at = 0
+            st = await ai_subscription.state(settings())
+            assert st["applies"] and st["source"] == "answers" and not st["paused"]
+            assert [(w["name"], w["pct"]) for w in st["windows"]] == [("5-hour window", 85.0), ("Week", 20.0)]
+            assert not await ai_usage.over_budget(settings()) and await ai_usage.wait_reason(settings()) == ""
+            assert await ai_usage.over_budget(settings(ai_sub_pause_pct="80"))
+            assert "5-hour window" in await ai_usage.wait_reason(settings(ai_sub_pause_pct="80"))
+            assert not await ai_usage.over_budget(settings(ai_sub_pause_pct="90"))
+            assert not await ai_usage.over_budget(settings(ai_sub_pause_pct="80", ai_price_in="3"))   # prices set: cost counts
+            assert (await ai_subscription.state(settings(ai_sub_usage="off"))) == {"applies": False, "windows": []}
+            seen = {}
+
+            def usage_api(request):
+                seen.update(auth=request.headers.get("authorization"), beta=request.headers.get("anthropic-beta"))
+                return httpx.Response(200, json={"five_hour": {"utilization": 7, "resets_at": "2100-01-01T00:00:00Z"},
+                                                 "seven_day": {"utilization": 33.3, "resets_at": None}})
+            real = REAL_CLIENT
+            monkeypatch.setattr(ai_subscription.httpx, "AsyncClient",
+                                lambda **kw: real(transport=httpx.MockTransport(usage_api), **kw))
+            st = await ai_subscription.state(settings(ai_sub_token="tok"), force=True)
+            assert seen == {"auth": "Bearer tok", "beta": "oauth-2025-04-20"} and st["error"] == "" and st["source"] == "usage address"
+            assert [(w["name"], w["pct"]) for w in st["windows"]] == [("5-hour window", 7.0), ("Week", 33.3)]
+            monkeypatch.setattr(ai_subscription.httpx, "AsyncClient",
+                                lambda **kw: real(transport=httpx.MockTransport(lambda r: httpx.Response(403, json={})), **kw))
+            st = await ai_subscription.state(settings(ai_sub_token="tok"), force=True)
+            assert "refused the token" in st["error"] and st["windows"][0]["pct"] == 7.0    # the last numbers stay
             assert (await ai_triage.tick(ai.Analyst(settings(ai_triage=True, ai_budget_month="0.000001")),
                                          settings(ai_triage=True, ai_budget_month="0.000001"))).startswith("waiting: this month")
             await pool.execute("TRUNCATE alerts, ai_usage, ai_chats, blocks, ai_pseudonyms")

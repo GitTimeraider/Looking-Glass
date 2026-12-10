@@ -1,11 +1,11 @@
-"""Container vulnerabilities, certificates, exposure, upload volume, rule hygiene, drift and custom rules."""
+"""Container vulnerabilities, upload volume, drift and custom rules."""
 import asyncio
 import os
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from lookingglass import certs, custom_rules, drift, exfil, exposure, fwrules, vulns
+from lookingglass import custom_rules, drift, exfil, vulns
 from lookingglass.config import Settings
 
 DSN = os.environ.get("TEST_DATABASE_URL")
@@ -84,32 +84,6 @@ def test_alert_severity_follows_the_settings():
     assert r.alert_severity([finding(severity="medium")]) == "low"
 
 
-def test_certificate_helpers():
-    assert certs.parse_target("nas.lan:8443 nas.example.org") == {"host": "nas.lan", "port": 8443, "name": "nas.example.org"}
-    assert certs.parse_target("mail.example.org")["port"] == 443 and certs.parse_target("x:notaport") is None
-    assert certs.from_url("https://192.168.1.1:8443/api")["port"] == 8443 and certs.from_url("http://x") is None
-    assert certs.name_matches("a.example.org", ["*.example.org"]) and not certs.name_matches("a.b.example.org", ["*.example.org"])
-    s = Settings()
-    assert certs.expiry_level(-1, s) == "high" and certs.expiry_level(5, s) == "high"
-    assert certs.expiry_level(15, s) == "low" and certs.expiry_level(40, s) is None
-
-
-def test_open_ports_are_compared_with_the_forwards():
-    nat = [{"enabled": "1", "destination_port": "443", "target": "192.168.1.5", "interface": "wan"},
-           {"enabled": "0", "destination_port": "22", "target": "192.168.1.9"},
-           {"enabled": "1", "destination_port": "8000-8010", "target": "192.168.1.7"}]
-    fw = exposure.forward_ports(nat)
-    assert [(a, b) for a, b, _ in fw] == [(443, 443), (8000, 8010)]
-    v = {x["port"]: x["expected"] for x in exposure.judge([22, 443, 8005, 51820], fw, ({51820}, []), True)}
-    assert v == {22: False, 443: True, 8005: True, 51820: True}
-    assert exposure.judge([443], fw, (set(), []), False)[0]["expected"] is False
-    assert exposure.dig({"data": {"ports": [1]}}, "data.ports") == [1] and exposure.dig({}, "a.b") is None
-    assert exposure.interface_addresses({"[WAN] (igb0) / 203.0.113.7": {"address": "203.0.113.7"},
-                                         "[LAN] (igb1) / 192.168.1.1": {"address": "192.168.1.1"}}) == ["203.0.113.7"] or \
-        exposure.public_ip("8.8.8.8") == "8.8.8.8"
-    assert exposure.public_ip("192.168.1.1") is None and exposure.public_ip("8.8.8.8") == "8.8.8.8"
-
-
 def test_upload_volume_verdict():
     assert exfil.delta(100, 250) == 150 and exfil.delta(500, 40) == 40 and exfil.delta(None, 5) == 0
     now = datetime(2026, 1, 20, 12, tzinfo=timezone.utc)
@@ -122,25 +96,6 @@ def test_upload_volume_verdict():
     assert not exfil.verdict(90 * exfil.MB, 0, 1 * exfil.MB, days, **kw)  # under the minimum
     assert exfil.verdict(10, 0, None, 0, **{**kw, "abs_mb": 0, "hour_mb": 0}) == []
     assert exfil.verdict(6000 * exfil.MB, 0, None, 0, **{**kw, "abs_mb": 5000})
-
-
-def test_firewall_rules_are_parsed_and_summarised():
-    r = fwrules.parse_rule('@12 pass in quick on igb0 inet proto tcp from any to any flags S/SA keep state label "abc"')
-    assert (r["action"], r["interface"], r["label"], r["any_any"]) == ("pass", "igb0", "abc", True)
-    assert not fwrules.parse_rule("pass in on igb0 proto tcp from any to any port = 443")["any_any"]
-    assert not fwrules.parse_rule('block drop in log on igb1 from any to any label "x"')["any_any"]
-    now = datetime.now(timezone.utc)
-    rows = [{"rule_key": "a", "descr": "Old", "action": "pass", "interface": "LAN", "enabled": True, "automatic": False,
-             "any_any": False, "first_seen": now - timedelta(days=200), "last_hit": None},
-            {"rule_key": "b", "descr": "Temporary x", "action": "pass", "interface": "LAN", "enabled": True, "automatic": False,
-             "any_any": True, "first_seen": now - timedelta(days=200), "last_hit": None},
-            {"rule_key": "c", "descr": "anti-lockout", "action": "pass", "interface": "LAN", "enabled": True, "automatic": True,
-             "any_any": True, "first_seen": now - timedelta(days=200), "last_hit": None},
-            {"rule_key": "d", "descr": "Busy", "action": "pass", "interface": "LAN", "enabled": True, "automatic": False,
-             "any_any": True, "first_seen": now - timedelta(days=200), "last_hit": now}]
-    out = fwrules.summarise(rows, Settings(fwrules_ignore="Temporary*"), now)
-    assert [r["rule_key"] for r in out["unused"]] == ["a"] and [r["rule_key"] for r in out["any"]] == ["d"]
-    assert fwrules.summarise(rows, Settings(fwrules_flag_any="wan"), now)["any"] == []
 
 
 def test_container_changes():

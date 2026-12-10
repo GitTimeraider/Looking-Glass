@@ -83,8 +83,8 @@ Details: [Detections and alerts](docs/detections.md) · [Behaviour, machine lear
 | [SWAG, CrowdSec, fail2ban and honeypot](docs/swag.md) | mounting SWAG's logs, a CrowdSec login, honeypot traps |
 | [Backups: Backrest and Bichon](docs/backups.md) | backup jobs and mail-archive syncs |
 | [Using Looking Glass](docs/user-guide.md) | a tour of every page: overview, alerts, timeline, dashboards, WAN quality, devices, event search, reports; blocking in OPNsense; snooze / maintenance windows; audit log |
-| [Security checks](docs/security-checks.md) | container vulnerabilities (CVEs that match the image's OS and are really in the image), container changes, TLS certificates, what the internet sees of you, upload volume per device, unused firewall rules, your own rules, ATT&CK matrix |
-| [Tools](docs/tools.md) | speed test, network map, world map, Ctrl+K search, device page and tags, CSV / JSON export, PDF reports, reports per device / network / tag, monthly statistics and year in review, configuration export / import |
+| [Security checks](docs/security-checks.md) | container vulnerabilities (CVEs that match the image's OS and are really in the image), container changes, upload volume per device, your own rules, ATT&CK matrix |
+| [Tools](docs/tools.md) | speed test, world map, Ctrl+K search, device page and tags, CSV / JSON export, PDF reports, reports per device / network / tag, monthly statistics and year in review, configuration export / import |
 | [Detections and alerts](docs/detections.md) | every detection, alert filters, email notifications, closing alerts, severity |
 | [Behaviour, machine learning and threat intel](docs/behaviour-and-threat-intel.md) | learned device behaviour, anomaly detection, threat feeds, traps |
 | [AI analyst](docs/ai-analyst.md) | what the AI can do, timeouts, privacy mode (pseudonyms), automatic alert triage, proposed actions with approval, plain-language search, usage and cost |

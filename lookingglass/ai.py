@@ -17,7 +17,7 @@ from typing import Any
 import asyncpg
 import httpx
 
-from . import ai_sql, db, privacy
+from . import ai_sql, ai_subscription, db, privacy
 from .app_config import FIELDS, GROUPS
 from .config import Settings, local_time, time_style
 from .reports import CATEGORIES, build_report, category_label, is_all, parse_categories
@@ -1031,6 +1031,7 @@ class Analyst:
                         else:
                             raise
                 r = await client.post("chat/completions", json=body)
+                ai_subscription.note(r.headers)
                 if r.status_code >= 400:
                     raise AIError(r.status_code, r.text, r.headers.get("retry-after"))
                 data = r.json()
@@ -1062,6 +1063,7 @@ class Analyst:
         usage: Any = None
         extra = {} if self._no_usage_opt else {"stream_options": {"include_usage": True}}
         async with client.stream("POST", "chat/completions", json={**body, "stream": True, **extra}) as r:
+            ai_subscription.note(r.headers)
             if r.status_code >= 400:
                 raise AIError(r.status_code, (await r.aread()).decode(errors="replace"), r.headers.get("retry-after"))
             if "text/event-stream" not in r.headers.get("content-type", "") and "stream" not in r.headers.get("content-type", ""):

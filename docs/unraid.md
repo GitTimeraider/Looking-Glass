@@ -184,3 +184,13 @@ wildcard), **Syft program** (included; change only to use another one), **Extra 
 image** (default 30 minutes).
 
 The package lists are kept in `/data/packages` (one small file per image).
+
+## Container security (Unraid › Vulnerabilities, Container changes)
+
+Two more tabs on the Unraid page (**Looking Glass web UI** › *Infrastructure › Unraid*):
+
+* **Vulnerabilities** - known vulnerabilities (CVEs) in the packages listed above, only those that match the image's
+  own operating system and are really in the running image;
+* **Container changes** - a container that became privileged, got a new port, mount or image.
+
+Both are described, with every setting, in [Security checks](security-checks.md).

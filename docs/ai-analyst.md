@@ -216,3 +216,38 @@ alert triage, plain-language search) and per model, and the latest runs. Set und
 * **Monthly budget** - when this month's cost passes it, the automatic work (alert triage, the analysis of scheduled
   reports) stops until next month. Your own questions always work. 0 = no limit.
 * **Keep the usage log (days)**.
+
+### With a Claude subscription instead of a price per token
+
+A Claude subscription (Pro / Max - the login Claude Code uses, usually reached through a gateway that offers it as an
+OpenAI-compatible endpoint) has no price per token. What counts there is how much of the **5-hour window** and of the
+**week** is used. When no prices are set, *Tools › AI usage & cost* shows a **Subscription** card with both: the
+percentage used and when the window starts again. Tokens and runs are still counted below it.
+
+Where the numbers come from:
+
+1. **The answers to Looking Glass's own AI requests.** With a subscription Anthropic adds the two percentages to
+   every answer (headers `anthropic-ratelimit-unified-5h-utilization`, `…-7d-utilization`, `…-reset`). Nothing to
+   set up and no extra requests - but the gateway between Looking Glass and Anthropic has to pass response headers
+   on, and the numbers are only as fresh as the last AI request.
+2. **The usage address**, when you enter a token: the address Claude Code's own `/usage` reads. Asked at most every
+   *n* minutes, and with the **Refresh** button on the card.
+
+*Settings › AI analyst*:
+
+* **Subscription: show the 5-hour and weekly window** - *auto* (when no prices are set), *on*, *off*.
+* **Subscription: pause automatic AI work at this percentage** - e.g. `80`: when the 5-hour window or the week is
+  that full, alert triage and the analysis of scheduled reports wait until the window starts again, so the rest is
+  left for you (also for Claude Code itself - it is the same allowance). Your own questions always work. 0 = never.
+* **Subscription: OAuth token for the usage address** - optional. The `accessToken` in `~/.claude/.credentials.json`
+  on the computer where Claude Code is logged in. It expires after some hours, and Looking Glass does not renew it
+  (renewing would log out Claude Code on that computer). A token made with `claude setup-token` lives a year, but may
+  be refused by the usage address because it is meant for requests only - the card then says so.
+* **Subscription: usage address**, **extra headers**, **ask at most every (minutes)** - the defaults are Anthropic's
+  `https://api.anthropic.com/api/oauth/usage` with `anthropic-beta: oauth-2025-04-20`. They are settings because
+  neither the address nor the headers are a documented, stable interface of Anthropic: when they change, adjust them
+  here. The address may also be one of your gateway that answers
+  `{"five_hour": {"utilization": 12, "resets_at": "…"}, "seven_day": {…}}`.
+
+When the card stays empty ("No numbers yet") after an AI request, your gateway does not pass the headers on: enter a
+token, or look for a setting in the gateway to forward upstream response headers.

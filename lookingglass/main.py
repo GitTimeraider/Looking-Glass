@@ -257,12 +257,11 @@ async def daily_ai_report(settings, analyst: Analyst) -> None:
             rid = await db.pool().fetchval("INSERT INTO reports (period_h, title, data) VALUES ($1, $2, $3) RETURNING id",
                                            24 * every, title, data)
             from . import ai_usage
-            if settings.ai_enabled and await ai_usage.over_budget(settings):
-                # the monthly AI budget is used up: the report is made, its analysis waits (Retry on its page)
+            if settings.ai_enabled and (reason := await ai_usage.wait_reason(settings)):
+                # budget or subscription window used up: the report is made, its analysis waits (Retry on its page)
                 await db.pool().execute(
                     "UPDATE reports SET ai_state = 'failed', ai_error = $2 WHERE id = $1", rid,
-                    "Not analysed: this month's AI budget (Settings › AI analyst › Monthly budget) is used up. "
-                    "Press Retry to analyse it anyway.")
+                    f"Not analysed: {reason}. Press Retry to analyse it anyway.")
             elif settings.ai_enabled:
                 request_log.info("scheduled report %s: starting the AI analysis", key)
                 await run_ai_summary(analyst, rid)  # a failure is stored with the report (Retry on its page)
@@ -392,7 +391,7 @@ async def amain() -> None:
     from .vulns import VulnScanner
     vulns = VulnScanner(settings)
     background("container_vulnerabilities", vulns.run)  # Grype on the package lists (vulns.py)
-    background("checks", lambda: checks.loop(settings))  # certificates, exposure, upload volume, rule hygiene, drift, custom rules
+    background("checks", lambda: checks.loop(settings))  # upload volume, container changes, custom rules
 
     app = create_app(settings, analyst)
     app.state.packages = packages

@@ -1,5 +1,5 @@
-"""Settings of the newer features: container vulnerabilities, certificates, external exposure, upload volume,
-firewall rule hygiene, container drift, custom rules, speed test, maps, export / PDF, AI triage and more.
+"""Settings of the newer features: container vulnerabilities, upload volume, container drift,
+custom rules, speed test, maps, export / PDF, AI triage and more.
 
 Kept apart from config.py / app_config.py so those stay readable: ``FeatureSettings`` holds the defaults (config.Settings
 inherits them), ``FIELDS`` how each is shown under Settings (app_config turns the rows into its Field objects) and
@@ -20,10 +20,7 @@ ALERT_LEVELS = ("off", "info", "low", "medium", "high")
 GROUPS = {
     "vulns": "Container vulnerabilities",
     "drift": "Container changes",
-    "certs": "Certificates",
-    "exposure": "External exposure",
     "exfil": "Upload volume",
-    "fwrules": "Firewall rule hygiene",
     "custom": "Custom rules & ATT&CK",
     "speedtest": "Speed test",
     "maps": "Maps & search",
@@ -92,41 +89,6 @@ class FeatureSettings(BaseSettings):
     drift_sensitive_mounts: str = "/var/run/docker.sock, /, /etc, /boot, /root, /proc, /sys, /dev"
     drift_auto_accept_hours: int = 0  # 0 = a change stays the alert until you accept it
 
-    # ------------------------------------------------------- certificates ---
-    cert_enabled: bool = True
-    cert_sources: str = "swag sites, integrations, manual"
-    cert_targets: str = ""
-    cert_swag_connect: str = ""
-    cert_swag_days: int = 7
-    cert_swag_min_requests: int = 5
-    cert_ignore: str = ""
-    cert_warn_days: int = 21
-    cert_urgent_days: int = 7
-    cert_interval_hours: int = 12
-    cert_timeout: int = 10
-    cert_alert_change: bool = False
-    cert_change_renew_days: int = 35
-    cert_alert_unreachable: bool = False
-    cert_alert_mismatch: bool = False
-
-    # -------------------------------------------------- external exposure ---
-    extscan_enabled: bool = False
-    extscan_ip_source: str = "opnsense"
-    extscan_ips: str = ""
-    extscan_ip_lookup_url: str = "https://api.ipify.org"
-    extscan_url: str = "https://internetdb.shodan.io/{ip}"
-    extscan_ports_key: str = "ports"
-    extscan_vulns_key: str = "vulns"
-    extscan_interval_hours: int = 24
-    extscan_timeout: int = 20
-    extscan_use_forwards: bool = True
-    extscan_expected_ports: str = ""
-    extscan_alert_unexpected: str = "medium"
-    extscan_alert_vulns: str = "low"
-    extscan_ignore_vulns: str = ""
-    extscan_probe: bool = False
-    extscan_probe_ports: str = ""
-
     # ------------------------------------------------------ upload volume ---
     exfil_enabled: bool = True
     exfil_sources: str = "unifi"
@@ -141,18 +103,6 @@ class FeatureSettings(BaseSettings):
     exfil_ignore: str = ""
     exfil_severity: str = "medium"
     exfil_keep_days: int = 90
-
-    # ----------------------------------------------- firewall rule hygiene ---
-    fwrules_enabled: bool = True
-    fwrules_interval_min: int = 30
-    fwrules_unused_days: int = 90
-    fwrules_ignore: str = ""
-    fwrules_include_disabled: bool = False
-    fwrules_include_auto: bool = False
-    fwrules_flag_any: str = "all"
-    fwrules_alert: str = "off"
-    fwrules_alert_severity: str = "info"
-    fwrules_keep_days: int = 400
 
     # ------------------------------------------- custom rules and ATT&CK ---
     custom_rules_enabled: bool = True
@@ -198,10 +148,6 @@ class FeatureSettings(BaseSettings):
     speedtest_keep_days: int = 730
 
     # ------------------------------------------------------ maps & search ---
-    netmap_show_offline: bool = False
-    netmap_max_clients: int = 400
-    netmap_labels: str = "name"
-    netmap_hide: str = ""
     geo_default_view: str = "blocked inbound"
     geo_default_hours: int = 24
     geo_home_country: str = ""
@@ -251,6 +197,12 @@ class FeatureSettings(BaseSettings):
     ai_currency: str = "$"
     ai_budget_month: str = "0"
     ai_usage_keep_days: int = 400
+    ai_sub_usage: str = "auto"
+    ai_sub_pause_pct: str = "0"
+    ai_sub_token: str = ""
+    ai_sub_url: str = "https://api.anthropic.com/api/oauth/usage"
+    ai_sub_headers: str = "anthropic-beta: oauth-2025-04-20"
+    ai_sub_minutes: int = 15
 
     # ------------------------------------------------------------ reports ---
     report_scopes: str = ""
@@ -395,71 +347,6 @@ FIELDS: list[dict[str, Any]] = [
        "0 = a change is accepted the moment it is reported (one alert per change). Higher: the alert keeps saying "
        "what differs from the accepted setup until you press Accept or this time has passed.", min=0, max=720),
     _f("drift_interval_min", "drift", "Check every (minutes)", "int", "", min=1, max=1440),
-    # ------------------------------------------------------- certificates ---
-    _f("cert_enabled", "certs", "Watch TLS certificates", "bool",
-       "Connects to each address, reads its certificate and alerts before it expires. Shown under Infrastructure › "
-       "Exposure & hygiene › Certificates."),
-    _f("cert_sources", "certs", "Which certificates", "multi",
-       "swag sites = every site SWAG served in the last days. integrations = OPNsense, UniFi, Unraid, Backrest, "
-       "Bichon and CrowdSec as entered under Settings (https only). manual = the list below.",
-       choices=("swag sites", "integrations", "manual")),
-    _f("cert_targets", "certs", "Extra addresses", "list",
-       "host or host:port (443 when left out), optionally followed by the name to ask for: 192.168.1.10:8443 "
-       "nas.example.org", placeholder="mail.example.org:993"),
-    _f("cert_swag_connect", "certs", "Reach SWAG sites through", "str",
-       "host:port of SWAG itself (e.g. swag:443 or 192.168.1.5:443). Each site is then asked for there by name, so "
-       "the check does not depend on public DNS or NAT reflection. Empty = connect to the site's own name.",
-       placeholder="swag:443"),
-    _f("cert_swag_days", "certs", "SWAG sites seen in the last (days)", "int", "", min=1, max=90),
-    _f("cert_swag_min_requests", "certs", "…with at least this many requests", "int",
-       "Keeps names that scanners made up out of the list.", min=1, max=100000),
-    _f("cert_ignore", "certs", "Names to ignore", "list", "Host name patterns.", placeholder="*.internal.example.org"),
-    _f("cert_warn_days", "certs", "Warn (low) this many days before expiry", "int", "", min=1, max=365),
-    _f("cert_urgent_days", "certs", "Urgent (high) this many days before expiry", "int",
-       "An expired certificate is always high.", min=0, max=365),
-    _f("cert_alert_change", "certs", "Alert when a certificate changes unexpectedly", "bool",
-       "A different certificate long before the old one would expire: a renewal you did by hand, or something "
-       "answering in its place."),
-    _f("cert_change_renew_days", "certs", "A change this close to expiry is a normal renewal (days)", "int", "",
-       min=0, max=365),
-    _f("cert_alert_mismatch", "certs", "Alert when the certificate is for another name", "bool", ""),
-    _f("cert_alert_unreachable", "certs", "Alert when an address cannot be reached", "bool", ""),
-    _f("cert_interval_hours", "certs", "Check every (hours)", "int", "", min=1, max=168),
-    _f("cert_timeout", "certs", "Time limit per address (seconds)", "int", "", min=2, max=120),
-    # -------------------------------------------------- external exposure ---
-    _f("extscan_enabled", "exposure", "Check what the internet sees of you", "bool",
-       "Asks an outside service which ports are open on your public address and compares them with your port "
-       "forwards. This sends your public IP address to that service (Shodan InternetDB by default - free, no "
-       "account). Shown under Infrastructure › Exposure & hygiene › From the internet."),
-    _f("extscan_ip_source", "exposure", "Your public address", "choice",
-       "opnsense = the address(es) of the OPNsense gateways' interfaces (when those are private - a modem in front "
-       "- the lookup service is used). lookup = ask the service below. manual = the list below.",
-       choices=("opnsense", "lookup", "manual")),
-    _f("extscan_ips", "exposure", "Public addresses (manual)", "list", "", placeholder="203.0.113.7"),
-    _f("extscan_ip_lookup_url", "exposure", "Service that tells your public address", "str",
-       "Must answer with just the address as text.", placeholder="https://api.ipify.org"),
-    _f("extscan_url", "exposure", "Scan service URL", "str",
-       "{ip} is replaced by the address. The answer must be JSON.", placeholder="https://internetdb.shodan.io/{ip}"),
-    _f("extscan_ports_key", "exposure", "JSON field with the open ports", "str",
-       "A list of numbers; dots go into nested objects (data.ports).", placeholder="ports"),
-    _f("extscan_vulns_key", "exposure", "JSON field with vulnerabilities", "str", "A list of CVE ids. Empty = none.",
-       placeholder="vulns"),
-    _f("extscan_use_forwards", "exposure", "Ports of your port forwards are expected", "bool",
-       "Destination ports of the enabled port forwards in OPNsense (Firewall › NAT › Port Forward) never alert."),
-    _f("extscan_expected_ports", "exposure", "Other ports that are meant to be open", "list",
-       "Ports and ranges: services on the firewall itself (WireGuard 51820, the web GUI …).", placeholder="51820"),
-    _f("extscan_alert_unexpected", "exposure", "Alert: a port is open that you did not forward", "choice", "",
-       choices=ALERT_LEVELS),
-    _f("extscan_alert_vulns", "exposure", "Alert: the service reports vulnerabilities", "choice",
-       "Shodan derives these from version banners: an indication, not proof.", choices=ALERT_LEVELS),
-    _f("extscan_ignore_vulns", "exposure", "Vulnerabilities to ignore", "list", "", placeholder="CVE-2023-1234"),
-    _f("extscan_probe", "exposure", "Also try the ports yourself", "bool",
-       "Looking Glass connects to your public address on the ports of your forwards and the list below. From inside "
-       "your network this only works when OPNsense reflects the forward (Firewall › Settings › Advanced › Reflection "
-       "for port forwards): a closed result then says little."),
-    _f("extscan_probe_ports", "exposure", "Extra ports to try", "list", "", placeholder="22, 3389"),
-    _f("extscan_interval_hours", "exposure", "Check every (hours)", "int", "", min=1, max=720),
-    _f("extscan_timeout", "exposure", "Time limit (seconds)", "int", "", min=2, max=120),
     # ------------------------------------------------------ upload volume ---
     _f("exfil_enabled", "exfil", "Watch how much every device uploads", "bool",
        "Learns each device's normal upload volume and alerts when it sends far more - a backup you did not start, or "
@@ -483,27 +370,6 @@ FIELDS: list[dict[str, Any]] = [
     _f("exfil_severity", "exfil", "Alert severity", "choice", "One step higher when other alerts about the device are open.",
        choices=SEVERITIES[:4]),
     _f("exfil_keep_days", "exfil", "Keep the hourly volumes (days)", "int", "", min=30, max=730),
-    # ----------------------------------------------- firewall rule hygiene ---
-    _f("fwrules_enabled", "fwrules", "Keep track of which firewall rules are used", "bool",
-       "Reads the counters of every pf rule and remembers when each last matched. Shown under Infrastructure › "
-       "Exposure & hygiene › Firewall rules and in the monthly report. API privilege: Diagnostics: Firewall "
-       "statistics (and Firewall: Rules for the rule details, OPNsense 25.7+)."),
-    _f("fwrules_unused_days", "fwrules", "Unused after (days without a match)", "int",
-       "Counted from when Looking Glass first saw the rule.", min=7, max=730),
-    _f("fwrules_flag_any", "fwrules", "Flag 'allow any to any' rules", "choice",
-       "Pass rules with any source, any destination and any port. wan = only on WAN interfaces.",
-       choices=("off", "wan", "all")),
-    _f("fwrules_include_disabled", "fwrules", "Also list disabled rules", "bool", ""),
-    _f("fwrules_include_auto", "fwrules", "Also list automatic rules", "bool",
-       "Rules OPNsense makes itself (anti-lockout, IPv6 requirements, plugin rules)."),
-    _f("fwrules_ignore", "fwrules", "Rules to leave out", "list",
-       "Patterns on the rule's description (* matches any characters).", placeholder="Temporary*"),
-    _f("fwrules_alert", "fwrules", "Alerts", "choice",
-       "off = page and report only. monthly = one alert on the first of the month with what is unused or too wide. "
-       "new = an alert when a rule becomes unused or a new 'any to any' rule appears.", choices=("off", "monthly", "new")),
-    _f("fwrules_alert_severity", "fwrules", "Alert severity", "choice", "", choices=("info", "low", "medium")),
-    _f("fwrules_interval_min", "fwrules", "Read the counters every (minutes)", "int", "", min=5, max=1440),
-    _f("fwrules_keep_days", "fwrules", "Forget rules that are gone after (days)", "int", "", min=30, max=1095),
     # ------------------------------------------- custom rules and ATT&CK ---
     _f("custom_rules_enabled", "custom", "Run your own rules", "bool",
        "The rules you build under General › Custom rules. Off pauses all of them at once."),
@@ -516,7 +382,7 @@ FIELDS: list[dict[str, Any]] = [
     # --------------------------------------------------------- speed test ---
     _f("speedtest_enabled", "speedtest", "Measure the internet speed on a schedule", "bool",
        "Measured from the machine Looking Glass runs on, so it includes that machine's network connection. Shown "
-       "under Infrastructure › Speed test."),
+       "under Tools › Speed test."),
     _f("speedtest_method", "speedtest", "How", "choice",
        "http = built in: downloads from and uploads to the addresses below. command = run a program of your own "
        "(Ookla speedtest, librespeed-cli, iperf3 … must be installed in the container) and read its JSON output.",
@@ -571,12 +437,6 @@ FIELDS: list[dict[str, Any]] = [
     _f("speedtest_severity", "speedtest", "Alert severity", "choice", "", choices=SEVERITIES[:4]),
     _f("speedtest_keep_days", "speedtest", "Keep results (days)", "int", "", min=7, max=3650),
     # ------------------------------------------------------ maps & search ---
-    _f("netmap_show_offline", "maps", "Network map: show offline devices", "bool", "The default; the page has a switch."),
-    _f("netmap_labels", "maps", "Network map: label devices with", "choice", "", choices=("name", "ip", "name + ip")),
-    _f("netmap_max_clients", "maps", "Network map: draw at most this many clients", "int",
-       "Above it clients are folded into a count per switch / access point.", min=10, max=5000),
-    _f("netmap_hide", "maps", "Network map: devices to hide", "list",
-       "IP addresses, networks, MAC addresses or tag:name.", placeholder="tag:guest"),
     _f("geo_default_view", "maps", "World map: what to show first", "choice", "",
        choices=GEO_VIEWS),
     _f("geo_default_hours", "maps", "World map: period (hours)", "int", "", min=1, max=2160),
@@ -662,6 +522,26 @@ FIELDS: list[dict[str, Any]] = [
        "When this month's cost passes it, automatic AI work (triage, the analysis of scheduled reports) stops until "
        "next month; your own questions still work. 0 = no limit.", placeholder="0"),
     _f("ai_usage_keep_days", "ai", "Keep the usage log (days)", "int", "", min=30, max=3650),
+    _f("ai_sub_usage", "ai", "Subscription: show the 5-hour and weekly window", "choice",
+       "For a Claude subscription (Pro / Max, the login of Claude Code) instead of an API key with a price per token. "
+       "auto = when no prices are set above. Tools › AI usage & cost then shows how much of the 5-hour window and of "
+       "the week is used. The numbers come from the answers to Looking Glass's own AI requests (when your gateway "
+       "passes Anthropic's response headers on) and from the usage address below when a token is entered.",
+       choices=("auto", "on", "off")),
+    _f("ai_sub_pause_pct", "ai", "Subscription: pause automatic AI work at this percentage", "str",
+       "When the 5-hour window or the week is used up to this percentage, automatic work (triage, the analysis of "
+       "scheduled reports) waits until the window starts again, so something is left for you. Your own questions "
+       "still work. 0 = never pause.", placeholder="80"),
+    _f("ai_sub_token", "ai", "Subscription: OAuth token for the usage address", "secret",
+       "Optional. The access token of the subscription login (on the computer where Claude Code is logged in: "
+       "'accessToken' in ~/.claude/.credentials.json; it expires after some hours). Without it only the numbers in "
+       "the answers to AI requests are used."),
+    _f("ai_sub_url", "ai", "Subscription: usage address", "str",
+       "Asked with the token; must answer JSON with five_hour / seven_day {utilization, resets_at}. Can also be an "
+       "address of your gateway that answers in that form.", placeholder="https://api.anthropic.com/api/oauth/usage"),
+    _f("ai_sub_headers", "ai", "Subscription: extra headers for the usage address", "text", "One per line, Name: value.",
+       placeholder="anthropic-beta: oauth-2025-04-20"),
+    _f("ai_sub_minutes", "ai", "Subscription: ask the usage address at most every (minutes)", "int", "", min=1, max=1440),
     # ------------------------------------------------------------ reports ---
     _f("report_scopes", "reports", "Extra scheduled reports for a device, network or tag", "text",
        "One per line: name | every N days | what | mail addresses (optional). What is device:<MAC or IP>, "
@@ -694,27 +574,6 @@ def as_float(value: Any, default: float = 0.0) -> float:
         return float(str(value).strip().replace(",", "."))
     except (TypeError, ValueError):
         return default
-
-
-def parse_ports(value: Any) -> tuple[set[int], list[tuple[int, int]]]:
-    """'22, 8000-8100' -> ({22}, [(8000, 8100)]); raises ValueError."""
-    single: set[int] = set()
-    ranges: list[tuple[int, int]] = []
-    for part in lines(str(value or "").replace("–", "-")):
-        if "-" in part:
-            a, _, b = part.partition("-")
-            if not (a.strip().isdigit() and b.strip().isdigit()) or not 0 < int(a) <= int(b) < 65536:
-                raise ValueError(f"'{part}' is not a port range")
-            ranges.append((int(a), int(b)))
-        elif part.isdigit() and 0 < int(part) < 65536:
-            single.add(int(part))
-        else:
-            raise ValueError(f"'{part}' is not a port (1-65535)")
-    return single, ranges
-
-
-def port_in(port: int, spec: tuple[set[int], list[tuple[int, int]]]) -> bool:
-    return port in spec[0] or any(a <= port <= b for a, b in spec[1])
 
 
 def parse_hours(value: Any) -> list[tuple[int, int]]:
@@ -847,19 +706,17 @@ def validate(key: str, v: str) -> None:
     """Checks beyond type and range; raises ValueError with what is wrong."""
     if not v:
         return
-    if key in ("extscan_expected_ports", "extscan_probe_ports"):
-        parse_ports(v)
-    elif key == "speedtest_hours":
+    if key == "speedtest_hours":
         parse_hours(v)
-    elif key in ("exfil_ignore", "netmap_hide", "quarantine_never"):
+    elif key in ("exfil_ignore", "quarantine_never"):
         check_device_list(v)
-    elif key == "speedtest_headers":
+    elif key in ("speedtest_headers", "ai_sub_headers"):
         parse_headers(v)
     elif key == "mitre_overrides":
         parse_mitre_overrides(v)
     elif key == "report_scopes":
         parse_report_scopes(v)
-    elif key in ("vuln_min_cvss", "vuln_min_epss", "ai_price_in", "ai_price_out", "ai_budget_month"):
+    elif key in ("vuln_min_cvss", "vuln_min_epss", "ai_price_in", "ai_price_out", "ai_budget_month", "ai_sub_pause_pct"):
         try:
             n = float(v.replace(",", "."))
         except ValueError as exc:
@@ -867,11 +724,6 @@ def validate(key: str, v: str) -> None:
         top = {"vuln_min_cvss": 10, "vuln_min_epss": 100}.get(key)
         if n < 0 or (top is not None and n > top):
             raise ValueError(f"must be between 0 and {top}" if top else "must not be negative")
-    elif key in ("extscan_url", "extscan_ip_lookup_url"):
-        if not v.startswith(("http://", "https://")):
-            raise ValueError("must start with http:// or https://")
-        if key == "extscan_url" and "{ip}" not in v:
-            raise ValueError("must contain {ip}")
     elif key in ("speedtest_download_urls", "speedtest_upload_urls", "speedtest_ping_urls"):
         for u in lines(v):
             if not u.startswith(("http://", "https://")):
@@ -890,7 +742,3 @@ def validate(key: str, v: str) -> None:
                 raise ValueError(f"line {n}: use NAME=value")
     elif key == "speedtest_bind_ip":
         ipaddress.ip_address(v)
-    elif key == "cert_swag_connect":
-        host, sep, port = v.rpartition(":")
-        if not sep or not host or not port.isdigit():
-            raise ValueError("use host:port, e.g. swag:443")

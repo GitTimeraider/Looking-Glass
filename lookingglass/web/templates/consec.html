@@ -1,7 +1,11 @@
 {% extends "base.html" %}
 {% block body %}
-<header class="top"><h1>Container security</h1><span class="muted small" id="info"></span></header>
-<div class="tabs" id="tabs"><button data-t="vulns">Vulnerabilities</button><button data-t="changes">Changes</button></div>
+<header class="top"><h1>Unraid <span class="muted">› Container security</span></h1><span class="muted small" id="info"></span></header>
+<div class="tabs" id="tabs">
+  <a class="btn tab" href="/unraid">Overview</a><a class="btn tab" href="/unraid#storage">Array, pools &amp; disks</a>
+  <a class="btn tab" href="/unraid#docker">Docker</a><a class="btn tab" href="/unraid#logs">Logs</a><a class="btn tab" href="/unraid#notifications">Notifications</a>
+  <a class="btn tab" href="/unraid#packages">Packages</a>
+  <button data-t="vulns">Vulnerabilities</button><button data-t="changes">Container changes</button></div>
 
 <section data-s="vulns">
   <div class="card warn-box" id="v-off" hidden></div>

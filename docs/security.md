@@ -50,6 +50,5 @@ How logins, secrets and the AI analyst are protected, and how to run Looking Gla
   API keys and other secrets are only in it when you tick *Secrets* - then they are readable; treat that file like a
   password list. Every export and import is in the audit log.
 * **Outbound connections of the optional checks** (all off by default): Grype's vulnerability database download,
-  the exposure check (your public IP address to the scan service), the speed test (the addresses you set), TLS
-  handshakes to your own sites. Each is described with its settings in [Security checks](security-checks.md) and
+  the speed test (the addresses you set). Each is described with its settings in [Security checks](security-checks.md) and
   [Tools](tools.md).

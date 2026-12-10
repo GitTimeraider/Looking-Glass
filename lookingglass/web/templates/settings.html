@@ -7,24 +7,18 @@
 <div class="tabs" id="tabs">
   <button data-t="opnsense" class="on">OPNsense</button><button data-t="unifi">UniFi</button><button data-t="backrest">Backrest</button><button data-t="bichon">Bichon</button><button data-t="swag">SWAG &amp; CrowdSec</button><button data-t="ai">AI analyst</button><button data-t="reports">Reports</button>
   <button data-t="unraid">Unraid servers</button><button data-t="ingest">Ingestion &amp; network</button><button data-t="data">Data &amp; detection</button><button data-t="behavior">Behaviour &amp; ML</button><button data-t="intel">Threat intel &amp; traps</button><button data-t="coord">Coordinated attacks</button><button data-t="filters">Alert filters</button><button data-t="blocking">Blocking</button><button data-t="email">Email &amp; notifications</button><button data-t="display">Display</button>
-  <button data-t="vulns">Container vulnerabilities</button><button data-t="drift">Container changes</button><button data-t="certs">Certificates</button><button data-t="exposure">External exposure</button><button data-t="exfil">Upload volume</button><button data-t="fwrules">Firewall rule hygiene</button><button data-t="custom">Custom rules &amp; ATT&amp;CK</button><button data-t="speedtest">Speed test</button><button data-t="maps">Maps &amp; search</button><button data-t="export">Export &amp; PDF</button>
+  <button data-t="vulns">Container vulnerabilities</button><button data-t="drift">Container changes</button><button data-t="exfil">Upload volume</button><button data-t="custom">Custom rules &amp; ATT&amp;CK</button><button data-t="speedtest">Speed test</button><button data-t="maps">Maps &amp; search</button><button data-t="export">Export &amp; PDF</button>
 </div>
-{% for g in ["opnsense", "unifi", "backrest", "bichon", "swag", "ai", "reports", "ingest", "data", "behavior", "intel", "coord", "blocking", "email", "display", "vulns", "drift", "certs", "exposure", "exfil", "fwrules", "custom", "speedtest", "maps", "export"] %}
+{% for g in ["opnsense", "unifi", "backrest", "bichon", "swag", "ai", "reports", "ingest", "data", "behavior", "intel", "coord", "blocking", "email", "display", "vulns", "drift", "exfil", "custom", "speedtest", "maps", "export"] %}
 <section data-s="{{ g }}" {% if g != "opnsense" %}hidden{% endif %}>
   <div class="card">
     {% if g == "vulns" %}<p class="small muted">Known vulnerabilities (CVEs) in the packages of your containers, found with
       Grype on the package list Syft makes (Unraid servers › Container packages must be on). Only what is in the final image
-      and matches the image's own distribution counts; everything below narrows it further. Results: Infrastructure › Container security.</p>{% endif %}
+      and matches the image's own distribution counts; everything below narrows it further. Results: Infrastructure › Unraid › Vulnerabilities.</p>{% endif %}
     {% if g == "drift" %}<p class="small muted">Compares every container with the configuration you accepted: privileged mode,
-      capabilities, host network, published ports, sensitive mounts, image. Results and Accept: Infrastructure › Container security › Changes.</p>{% endif %}
-    {% if g == "certs" %}<p class="small muted">Connects to the hosts below and warns before a certificate expires, when it
-      changes unexpectedly or does not match the name. Results: Infrastructure › Exposure &amp; hygiene › Certificates.</p>{% endif %}
-    {% if g == "exposure" %}<p class="small muted">Looks at your WAN address from outside (Shodan InternetDB - only your public
-      IP address is sent) and/or scans it from here, and compares the open ports with your port forwards. Results: Infrastructure › Exposure &amp; hygiene › From the internet.</p>{% endif %}
+      capabilities, host network, published ports, sensitive mounts, image. Results and Accept: Infrastructure › Unraid › Container changes.</p>{% endif %}
     {% if g == "exfil" %}<p class="small muted">Learns how much every device normally uploads (UniFi client counters) and
       alerts on far more than that. Per device: Devices › a device › settings (Upload volume: alert / silent / off, own factor and limits).</p>{% endif %}
-    {% if g == "fwrules" %}<p class="small muted">Firewall rules that never match, wide-open rules and disabled leftovers in OPNsense.
-      Nothing is changed in OPNsense. Results: Infrastructure › Exposure &amp; hygiene › Firewall rules.</p>{% endif %}
     {% if g == "custom" %}<p class="small muted">Your own detection rules are made on the Custom rules page (General › Custom rules).
       Here: the master switch, limits and the ATT&amp;CK mapping overrides.</p>{% endif %}
     {% if g == "speedtest" %}<p class="small muted">Measures the internet line on a schedule. Every part is editable: the URLs,

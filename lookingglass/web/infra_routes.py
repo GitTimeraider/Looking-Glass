@@ -1,11 +1,11 @@
-"""API of the speed test (Infrastructure › Speed test), the network map and the world map."""
+"""API of the speed test (Tools › Speed test) and the world map."""
 from __future__ import annotations
 
 import time
 
 from fastapi import FastAPI, HTTPException, Query
 
-from .. import db, netmap, speedtest
+from .. import db, speedtest
 from ..config import Settings
 from ..feature_config import lines
 
@@ -60,11 +60,6 @@ def register(app: FastAPI, settings: Settings) -> None:
     async def speedtest_delete(rid: int):
         await db.pool().execute("DELETE FROM speedtest_results WHERE id = $1", rid)
         return {"ok": True}
-
-    # ----------------------------------------------------------- network map ---
-    @app.get("/api/netmap")
-    async def netmap_data(offline: bool | None = None):
-        return await netmap.build(settings, settings.netmap_show_offline if offline is None else offline)
 
     # ------------------------------------------------------------- world map ---
     @app.get("/api/geomap")

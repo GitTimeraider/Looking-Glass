@@ -1,5 +1,5 @@
-"""The scheduler of the periodic checks that are not part of the event detections: certificates, external exposure,
-upload volume, firewall rule hygiene, container changes, custom rules - each with its own switch and interval
+"""The scheduler of the periodic checks that are not part of the event detections: upload volume, container
+changes, custom rules - each with its own switch and interval
 (Settings), a "Run now" button on its page and its last result (kv ``checks:status``, shown under Setup & status).
 """
 from __future__ import annotations
@@ -16,24 +16,9 @@ from .config import Settings
 log = logging.getLogger(__name__)
 
 
-def _certs(s: Settings):
-    from .certs import CertWatch
-    return CertWatch(s).run_once()
-
-
-def _exposure(s: Settings):
-    from .exposure import ExposureScan
-    return ExposureScan(s).run_once()
-
-
 def _upload(s: Settings):
     from .exfil import UploadWatch
     return UploadWatch(s).run_once()
-
-
-def _fwrules(s: Settings):
-    from .fwrules import RuleHygiene
-    return RuleHygiene(s).run_once()
 
 
 def _drift(s: Settings):
@@ -57,11 +42,7 @@ async def _risk_history(s: Settings) -> dict[str, Any]:
 
 # name -> (label, enabled(settings), interval seconds(settings), run(settings))
 CHECKS: dict[str, tuple[str, Callable[[Settings], bool], Callable[[Settings], float], Callable[[Settings], Any]]] = {
-    "certs": ("Certificates", lambda s: s.cert_enabled, lambda s: s.cert_interval_hours * 3600, _certs),
-    "exposure": ("External exposure", lambda s: s.extscan_enabled, lambda s: s.extscan_interval_hours * 3600, _exposure),
     "upload": ("Upload volume", lambda s: s.exfil_enabled and s.unifi_enabled, lambda s: 300, _upload),
-    "fwrules": ("Firewall rule hygiene", lambda s: s.fwrules_enabled and s.opnsense_enabled,
-                lambda s: s.fwrules_interval_min * 60, _fwrules),
     "drift": ("Container changes", lambda s: s.drift_enabled, lambda s: s.drift_interval_min * 60, _drift),
     "custom": ("Custom rules", lambda s: s.custom_rules_enabled, lambda s: 60, _custom),
     "risk_history": ("Risk history", lambda s: True, lambda s: 600, _risk_history),

@@ -1,5 +1,4 @@
-"""API of Container security (vulnerabilities, changes), Exposure & hygiene (certificates, what the internet sees,
-firewall rules), Custom rules and the "run now" of the periodic checks."""
+"""API of Container security (vulnerabilities, changes), Custom rules and the "run now" of the periodic checks."""
 from __future__ import annotations
 
 import logging
@@ -8,7 +7,7 @@ from typing import Any
 
 from fastapi import Body, FastAPI, HTTPException, Query, Request
 
-from .. import checks, custom_rules, db, drift, fwrules
+from .. import checks, custom_rules, db, drift
 from ..config import Settings
 from .feature_routes import export_response
 
@@ -147,34 +146,6 @@ def register(app: FastAPI, settings: Settings) -> None:
             raise HTTPException(400, "server_id (and optionally name)") from exc
         request.state.audit = {"accepted": payload.get("name") or "all", "server": payload.get("server_id")}
         return {"ok": True, "accepted": n}
-
-    # ------------------------------------------------------------ hygiene ---
-    @app.get("/api/certs")
-    async def certs_list():
-        rows = db.records(await db.pool().fetch(
-            "SELECT *, extract(epoch FROM not_after - now()) / 86400 days_left FROM cert_checks ORDER BY not_after NULLS FIRST"))
-        return {"enabled": settings.cert_enabled, "warn_days": settings.cert_warn_days, "urgent_days": settings.cert_urgent_days,
-                "certs": rows}
-
-    @app.get("/api/exposure")
-    async def exposure_list():
-        rows = db.records(await db.pool().fetch("SELECT ip, checked_at, error, ports, probed, vulns FROM exposure_scans ORDER BY ip"))
-        return {"enabled": settings.extscan_enabled, "status": await db.kv_get("extscan:status", {}) or {}, "scans": rows,
-                "service": settings.extscan_url}
-
-    @app.get("/api/fwrules")
-    async def fwrules_list(format: str | None = None):  # noqa: A002
-        rows = [dict(r) for r in await db.pool().fetch(
-            "SELECT * FROM fw_rule_stats WHERE seen_at > now() - interval '2 days' ORDER BY coalesce(last_hit, first_seen)")]
-        if format:
-            return export_response(settings, "firewall-rules", format, [
-                "descr", "action", "interface", "direction", "enabled", "automatic", "any_any", "packets", "hits_total", "last_hit",
-                "first_seen", "rule_text"], rows)
-        found = fwrules.summarise(rows, settings)
-        return db.jsonable({"enabled": settings.fwrules_enabled, "unused_days": settings.fwrules_unused_days,
-                            "total": len(rows), "user_rules": sum(1 for r in rows if not r["automatic"]),
-                            "unused": found["unused"], "any": found["any"], "disabled": found["disabled"],
-                            "rules": [r for r in rows if settings.fwrules_include_auto or not r["automatic"]]})
 
     # -------------------------------------------------------- custom rules ---
     def _rule_out(r: Any) -> dict[str, Any]:
