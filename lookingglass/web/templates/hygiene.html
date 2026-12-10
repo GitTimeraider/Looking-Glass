@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block body %}
+<header class="top"><h1>Exposure &amp; hygiene</h1><span class="muted small" id="info"></span></header>
+<div class="tabs" id="tabs"><button data-t="certs">Certificates</button><button data-t="internet">From the internet</button><button data-t="rules">Firewall rules</button></div>
+
+<section data-s="certs">
+  <div class="card warn-box" id="c-off" hidden>Watching certificates is off: <a href="/settings#certs">Settings › Certificates</a>.</div>
+  <div class="grid kpis" id="c-kpis"></div>
+  <div class="card" style="margin-top:14px">
+    <div class="filters" style="align-items:center"><h3 style="margin:0">Certificates</h3><span class="small muted" id="c-when"></span>
+      <button class="secondary small" id="c-run" style="margin-left:auto">Check now</button></div>
+    <div id="c-list"></div></div>
+  <p class="small muted">Looking Glass connects to each address and reads the certificate it presents (nothing is sent). Which
+    addresses, the warning days and the extra alerts (changed, wrong name, unreachable):
+    <a href="/settings#certs">Settings › Certificates</a>.</p>
+</section>
+
+<section data-s="internet" hidden>
+  <div class="card warn-box" id="e-off" hidden>Checking what the internet sees is off. It sends your public IP address to a scan
+    service (Shodan InternetDB by default) - switch it on under <a href="/settings#exposure">Settings › External exposure</a>.</div>
+  <div class="card small" id="e-status"></div>
+  <div id="e-scans"></div>
+  <p class="small muted">Open ports as an outside service saw them (its data can be days old), compared with your enabled port
+    forwards in OPNsense and your own list of expected ports. Service, expected ports, own connection test and alert levels:
+    <a href="/settings#exposure">Settings › External exposure</a>.</p>
+</section>
+
+<section data-s="rules" hidden>
+  <div class="card warn-box" id="r-off" hidden>Firewall rule hygiene is off: <a href="/settings#fwrules">Settings › Firewall rule hygiene</a>.</div>
+  <div class="grid kpis" id="r-kpis"></div>
+  <div class="card" style="margin-top:14px"><div class="filters" style="align-items:center"><h3 style="margin:0">Unused rules</h3>
+    <span class="small muted" id="r-days"></span><button class="secondary small" id="r-run" style="margin-left:auto">Check now</button>
+    <a class="btn secondary small" href="/api/fwrules?format=csv">Export CSV</a></div><div id="r-unused"></div></div>
+  <div class="card" style="margin-top:14px"><h3>Wide open: allow anything to anything</h3><div id="r-any"></div></div>
+  <div class="card" style="margin-top:14px" id="r-dis-card" hidden><h3>Disabled rules</h3><div id="r-dis"></div></div>
+  <details class="card" style="margin-top:14px"><summary><b>All rules and their counters</b></summary><div id="r-all"></div></details>
+  <p class="small muted">pf resets its counters whenever the rules are reloaded, so "unused" is counted from what Looking Glass saw
+    itself: no match since it first saw the rule (or since its last match). Nothing is changed in OPNsense - review a rule under
+    <i>OPNsense › Firewall › Rules</i>. What counts and what is left out: <a href="/settings#fwrules">Settings › Firewall rule hygiene</a>.</p>
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+async function certs() {
+  let d; try { d = await LG.api("/api/certs"); } catch (e) { return; }
+  document.getElementById("c-off").hidden = d.enabled;
+  const ok = d.certs.filter(c => !c.error), exp = ok.filter(c => c.days_left <= d.warn_days), bad = d.certs.filter(c => c.error);
+  document.getElementById("c-kpis").innerHTML = LG.kpi("Watched", d.certs.length) + LG.kpi(`Expiring within ${d.warn_days} days`, exp.length, exp.length ? "warn" : "ok") +
+    LG.kpi("Expired", ok.filter(c => c.days_left < 0).length, ok.some(c => c.days_left < 0) ? "bad" : "") + LG.kpi("Not reachable", bad.length, bad.length ? "warn" : "") +
+    LG.kpi("Wrong name", ok.filter(c => c.name_ok === false).length);
+  const last = d.certs.map(c => c.checked_at).filter(Boolean).sort().pop();
+  document.getElementById("c-when").textContent = last ? "checked " + LG.ago(last) : "";
+  LG.table("#c-list", [
+    { k: "name", l: "Name", s: true, f: (v, r) => `<b>${LG.esc(v)}</b>${r.host !== v || r.port !== 443 ? `<div class="small muted">via ${LG.esc(r.host)}:${r.port}</div>` : ""}` },
+    { k: "source", l: "From", s: true, f: (v, r) => `<span class="pill">${LG.esc(r.label || v)}</span>` },
+    { k: "days_left", l: "Expires", s: true, f: (v, r) => r.error ? `<span class="err small">${LG.esc(r.error)}</span>` :
+        `<span class="badge ${v < 0 || v <= d.urgent_days ? "high" : v <= d.warn_days ? "medium" : "ok"}">${v < 0 ? "expired" : Math.floor(v) + " d"}</span> <span class="small muted">${LG.esc(LG.time(r.not_after))}</span>` },
+    { k: "issuer", l: "Issued by", s: true, f: (v, r) => `${LG.esc(v || "")}${r.self_signed ? ` <span class="pill">self-signed</span>` : ""}` },
+    { k: "subject", l: "For", f: (v, r) => `<span class="cell-clip" title="${LG.esc((r.sans || []).join(", "))}">${LG.esc(v || "")}</span>${r.name_ok === false ? ` <span class="badge medium" title="The certificate does not cover the name that was asked for">other name</span>` : ""}` },
+    { k: "changed_at", l: "Changed", s: true, f: v => v ? LG.ago(v) : "" },
+  ], d.certs, d.enabled ? "No addresses yet - they come from the SWAG sites, your integrations and Settings › Certificates › Extra addresses." : "Off.");
+}
+async function internet() {
+  let d; try { d = await LG.api("/api/exposure"); } catch (e) { return; }
+  document.getElementById("e-off").hidden = d.enabled;
+  const st = d.status || {};
+  document.getElementById("e-status").innerHTML = `<div class="filters" style="margin:0;align-items:center"><span>Service: <span class="mono">${LG.esc(d.service)}</span>${st.error ? ` · <span class="err">${LG.esc(st.error)}</span>` : ""}</span>
+    <button class="secondary small" id="e-run" style="margin-left:auto" ${d.enabled ? "" : "disabled"}>Check now</button></div>`;
+  document.getElementById("e-run").onclick = e => LG.runCheck("exposure", e.target, internet);
+  document.getElementById("e-scans").innerHTML = d.scans.map((s, i) => `<div class="card" style="margin-top:14px"><h3>${LG.esc(s.ip)} <span class="muted small">checked ${LG.ago(s.checked_at)}</span></h3>
+    ${s.error ? `<div class="err">${LG.esc(s.error)}</div>` : ""}<div id="e-p${i}"></div>
+    ${(s.vulns || []).length ? `<p class="small"><b>Vulnerabilities the service derives from version banners:</b> ${s.vulns.map(v => `<span class="pill">${LG.esc(v)}</span>`).join(" ")}</p>` : ""}</div>`).join("") ||
+    (d.enabled ? `<div class="card" style="margin-top:14px"><div class="empty">Not checked yet.</div></div>` : "");
+  d.scans.forEach((s, i) => {
+    const pr = (s.probed || {}).probed, v = (s.probed || {}).verdict || [];
+    LG.table("#e-p" + i, [
+      { k: "port", l: "Open port", s: true, f: p => `<b>${p}</b>` },
+      { k: "expected", l: "Expected", s: true, f: x => x ? `<span class="badge ok">yes</span>` : `<span class="badge high">no</span>` },
+      { k: "why", l: "Why", f: x => LG.esc(x || "no enabled port forward has it and it is not on your list") },
+      { k: "port", l: "Own test", f: p => pr == null ? `<span class="muted small">off</span>` : pr.includes(p) ? "reachable" : `<span class="muted">no answer</span>` },
+    ], v, s.error ? "" : "No open ports seen from outside.");
+  });
+}
+const ruleCols = extra => [
+  { k: "descr", l: "Rule", s: true, f: (v, r) => `<b>${LG.esc(v || "(no description)")}</b><div class="small muted mono cell-clip" title="${LG.esc(r.rule_text || "")}">${LG.esc((r.rule_text || "").slice(0, 110))}</div>` },
+  { k: "interface", l: "Interface", s: true }, { k: "action", l: "Action", s: true, f: v => `<span class="badge ${v === "pass" ? "ok" : "low"}">${LG.esc(v || "")}</span>` },
+  ...extra,
+];
+async function rules() {
+  let d; try { d = await LG.api("/api/fwrules"); } catch (e) { return; }
+  document.getElementById("r-off").hidden = d.enabled;
+  document.getElementById("r-kpis").innerHTML = LG.kpi("Rules seen", d.total) + LG.kpi("Your own rules", d.user_rules) +
+    LG.kpi(`Unused ${d.unused_days}+ days`, d.unused.length, d.unused.length ? "warn" : "ok") + LG.kpi("Wide open", d.any.length, d.any.length ? "warn" : "ok") +
+    LG.kpi("Disabled", d.disabled.length);
+  document.getElementById("r-days").textContent = `no match for ${d.unused_days} days or more`;
+  const idle = [{ k: "idle_days", l: "No match for", num: true, s: true, f: v => v + " d" }, { k: "last_hit", l: "Last match", f: v => v ? LG.esc(LG.time(v)) : `<span class="muted">never seen</span>` },
+                { k: "first_seen", l: "Watched since", f: v => LG.esc(LG.time(v)) }];
+  LG.table("#r-unused", ruleCols(idle), d.unused, d.total ? "Every rule matched recently (or is not watched long enough yet)." : "No rules read yet - needs OPNsense and the privilege Diagnostics: Firewall statistics.");
+  LG.table("#r-any", ruleCols([{ k: "packets", l: "Packets", num: true, s: true }]), d.any, "None.");
+  document.getElementById("r-dis-card").hidden = !d.disabled.length;
+  LG.table("#r-dis", ruleCols([]), d.disabled, "None.");
+  LG.table("#r-all", ruleCols([{ k: "packets", l: "Packets now", num: true, s: true }, { k: "hits_total", l: "Counted in total", num: true, s: true },
+    { k: "last_hit", l: "Last match", s: true, f: v => v ? LG.ago(v) : "" }]), d.rules, "No rules.");
+}
+document.getElementById("c-run").onclick = e => LG.runCheck("certs", e.target, certs);
+document.getElementById("r-run").onclick = e => LG.runCheck("fwrules", e.target, rules);
+const loaders = { certs, internet, rules };
+LG.tabs("tabs", t => loaders[t]());
+</script>
+{% endblock %}

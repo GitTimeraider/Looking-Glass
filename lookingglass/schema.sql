@@ -597,6 +597,8 @@ CREATE TABLE IF NOT EXISTS vuln_findings (
     PRIMARY KEY (image_key, vuln_id, package, version)
 );
 CREATE INDEX IF NOT EXISTS vuln_findings_counts_idx ON vuln_findings (counts) WHERE fixed_at IS NULL;
+ALTER TABLE image_packages ADD COLUMN IF NOT EXISTS vuln_first_at TIMESTAMPTZ;  -- the first vulnerability check of this image
+ALTER TABLE vuln_findings ADD COLUMN IF NOT EXISTS detail JSONB;             -- aliases, upstream packages, lists
 ALTER TABLE image_packages ADD COLUMN IF NOT EXISTS vuln_at TIMESTAMPTZ;      -- last vulnerability check
 ALTER TABLE image_packages ADD COLUMN IF NOT EXISTS vuln_error TEXT;
 ALTER TABLE image_packages ADD COLUMN IF NOT EXISTS vuln_first BOOLEAN NOT NULL DEFAULT true;  -- not checked before

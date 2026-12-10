@@ -458,9 +458,6 @@ FIELDS: list[dict[str, Any]] = [
        "Learns each device's normal upload volume and alerts when it sends far more - a backup you did not start, or "
        "data leaving. Per device: Devices › a device › Upload volume (other limits, silent, off). Needs UniFi "
        "(traffic counters per client); the firewall log holds no byte counts."),
-    _f("exfil_sources", "exfil", "Where the byte counts come from", "multi",
-       "unifi = the traffic counters of every Wi-Fi / wired client. suricata = Suricata flow records, when OPNsense "
-       "sends them (bytes per connection, adds the destinations to the alert).", choices=("unifi", "suricata")),
     _f("exfil_unifi_counter", "exfil", "UniFi counter that is the upload", "choice",
        "UniFi counts from the access point's / switch's side: rx_bytes = received from the client = the client's "
        "upload. Change it if the numbers on a device page are clearly the download.", choices=("rx_bytes", "tx_bytes")),

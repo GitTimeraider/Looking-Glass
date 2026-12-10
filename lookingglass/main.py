@@ -370,8 +370,15 @@ async def amain() -> None:
     packages = PackageReader(settings)
     background("container_packages", packages.run)
 
+    from . import checks
+    from .vulns import VulnScanner
+    vulns = VulnScanner(settings)
+    background("container_vulnerabilities", vulns.run)  # Grype on the package lists (vulns.py)
+    background("checks", lambda: checks.loop(settings))  # certificates, exposure, upload volume, rule hygiene, drift, custom rules
+
     app = create_app(settings, analyst)
     app.state.packages = packages
+    app.state.vulns = vulns
     background("long_periods", app.state.periods.run)  # 7 / 30 day views, counted on a schedule (periods.py)
     server = uvicorn.Server(uvicorn.Config(app, host=settings.web_host, port=settings.web_port, log_level="warning",
                                            proxy_headers=True,

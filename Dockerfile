@@ -1,6 +1,9 @@
 # container packages (Unraid › Packages): Syft, copied from its official image (static binary, linux/amd64 + arm64);
 # Dependabot keeps this tag current
 FROM anchore/syft:v1.57.2 AS syft
+# container vulnerabilities (Infrastructure › Container vulnerabilities): Grype, the same way; it downloads its
+# vulnerability database to /data/grype when the check is switched on (Settings › Container vulnerabilities)
+FROM anchore/grype:v0.122.1 AS grype
 
 FROM python:3.15-slim AS base
 
@@ -14,6 +17,7 @@ COPY requirements.txt .
 RUN pip install -r requirements.txt
 
 COPY --from=syft /syft /usr/local/bin/syft
+COPY --from=grype /grype /usr/local/bin/grype
 COPY lookingglass ./lookingglass
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 # Runs as an unprivileged user and needs no Linux capabilities, so it works with

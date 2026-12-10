@@ -14,21 +14,21 @@
   <div class="card">
     {% if g == "vulns" %}<p class="small muted">Known vulnerabilities (CVEs) in the packages of your containers, found with
       Grype on the package list Syft makes (Unraid servers › Container packages must be on). Only what is in the final image
-      and matches the image's own distribution counts; everything below narrows it further. Results: Infrastructure › Vulnerabilities.</p>{% endif %}
+      and matches the image's own distribution counts; everything below narrows it further. Results: Infrastructure › Container security.</p>{% endif %}
     {% if g == "drift" %}<p class="small muted">Compares every container with the configuration you accepted: privileged mode,
-      capabilities, host network, published ports, sensitive mounts, image. Results and Accept: Infrastructure › Container changes.</p>{% endif %}
+      capabilities, host network, published ports, sensitive mounts, image. Results and Accept: Infrastructure › Container security › Changes.</p>{% endif %}
     {% if g == "certs" %}<p class="small muted">Connects to the hosts below and warns before a certificate expires, when it
-      changes unexpectedly or does not match the name. Results: Infrastructure › Certificates.</p>{% endif %}
+      changes unexpectedly or does not match the name. Results: Infrastructure › Exposure &amp; hygiene › Certificates.</p>{% endif %}
     {% if g == "exposure" %}<p class="small muted">Looks at your WAN address from outside (Shodan InternetDB - only your public
-      IP address is sent) and/or scans it from here, and compares the open ports with your port forwards. Results: Network › Exposure.</p>{% endif %}
+      IP address is sent) and/or scans it from here, and compares the open ports with your port forwards. Results: Infrastructure › Exposure &amp; hygiene › From the internet.</p>{% endif %}
     {% if g == "exfil" %}<p class="small muted">Learns how much every device normally uploads (UniFi client counters) and
       alerts on far more than that. Per device: Devices › a device › settings (Upload volume: alert / silent / off, own factor and limits).</p>{% endif %}
     {% if g == "fwrules" %}<p class="small muted">Firewall rules that never match, wide-open rules and disabled leftovers in OPNsense.
-      Nothing is changed in OPNsense. Results: Network › Rule hygiene.</p>{% endif %}
-    {% if g == "custom" %}<p class="small muted">Your own detection rules are made on the Custom rules page (Alerts › Custom rules).
+      Nothing is changed in OPNsense. Results: Infrastructure › Exposure &amp; hygiene › Firewall rules.</p>{% endif %}
+    {% if g == "custom" %}<p class="small muted">Your own detection rules are made on the Custom rules page (General › Custom rules).
       Here: the master switch, limits and the ATT&amp;CK mapping overrides.</p>{% endif %}
     {% if g == "speedtest" %}<p class="small muted">Measures the internet line on a schedule. Every part is editable: the URLs,
-      sizes, streams, the hours it may run, the data cap - or replace it all with your own command. Results: Network › Speed test.</p>{% endif %}
+      sizes, streams, the hours it may run, the data cap - or replace it all with your own command. Results: Tools › Speed test.</p>{% endif %}
     {% if g == "behavior" %}<p class="small muted">Looking Glass learns what is normal for every device and alerts on what is new
       or unusual. Every check has its own switch; devices you never want analysed go in the first field. What a device
       learned can be viewed and forgotten on the Devices page (Learned column). Single alerts: Mute similar… on the Alerts page.</p>{% endif %}

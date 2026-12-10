@@ -308,6 +308,27 @@ const LG = {
     return LG.charts[id];
   },
   qs() { return Object.fromEntries(new URLSearchParams(location.search)); },
+  /** Tabs: <div class="tabs" id=...><button data-t="x">, sections <section data-s="x">. The tab is kept in the URL hash. */
+  tabs(id, onShow) {
+    const bar = document.getElementById(id), btns = [...bar.querySelectorAll("button[data-t]")];
+    const show = t => {
+      if (!btns.some(b => b.dataset.t === t)) t = btns[0].dataset.t;
+      btns.forEach(b => b.classList.toggle("on", b.dataset.t === t));
+      document.querySelectorAll("section[data-s]").forEach(x => { x.hidden = x.dataset.s !== t; });
+      history.replaceState(null, "", location.pathname + location.search + "#" + t);
+      if (onShow) onShow(t);
+    };
+    btns.forEach(b => b.onclick = () => show(b.dataset.t));
+    show(location.hash.slice(1));
+    return show;
+  },
+  /** "Run now" of a periodic check (checks.py), then reload after a moment. */
+  async runCheck(name, btn, reload) {
+    if (btn) btn.disabled = true;
+    try { await LG.api(`/api/checks/${name}/run`, { method: "POST" }); } catch (e) { alert(e.message); }
+    setTimeout(() => { if (btn) btn.disabled = false; if (reload) reload(); }, 15000);
+  },
+  kpi(l, v, c = "") { return `<div class="card kpi ${c}"><div class="v">${v}</div><div class="l">${LG.esc(l)}</div></div>`; },
   /** Command palette (Ctrl+K, or "/" outside a text field): /api/search groups, arrow keys + Enter. */
   palette_init() {
     const dlg = document.getElementById("pal"), inp = document.getElementById("pal-q"), list = document.getElementById("pal-list");

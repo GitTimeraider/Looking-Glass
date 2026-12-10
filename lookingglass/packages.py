@@ -306,8 +306,10 @@ class PackageReader:
             try:
                 await run_tool([self.s.pkg_syft_path or "syft", "scan", src, "-o", f"syft-json={tmp}",
                                 *shlex.split(self.s.pkg_syft_args or "")], {**env, **extra}, max(2, self.s.pkg_timeout) * 60.0)
-                listed = compact(json.loads(tmp.read_text()))
+                raw = tmp.read_bytes()
+                listed = compact(json.loads(raw))
                 path.write_text(json.dumps(listed))
+                await self.keep_sbom(t, raw, src, {**env, **extra})
                 return label, listed
             except (ToolError, ValueError, OSError) as exc:
                 errors.append(f"{label}: {exc}")
@@ -317,6 +319,37 @@ class PackageReader:
             raise ToolError("no way to get this image: " + ("it has no registry digest (built locally?) and Image source "
                             "leaves out the Docker API" if t.local_only else "set Image source to auto"))
         raise ToolError(" · ".join(errors))
+
+    async def keep_sbom(self, t: Target, raw: bytes, src: str, env: dict[str, str]) -> None:
+        """The full Syft document, kept (gzip) for the vulnerability check (vulns.py) while that is switched on. It
+        must describe the image as it runs: when Extra Syft arguments ask for another scope (all-layers lists files
+        of earlier layers too) and 'Only what is in the final file system' is on, the image is read once more with
+        the squashed scope."""
+        import gzip
+
+        from .vulns import sbom_path
+        dest = sbom_path(self.s, t.key)
+        if not self.s.vuln_enabled:
+            dest.unlink(missing_ok=True)
+            return
+        args = shlex.split(self.s.pkg_syft_args or "")
+        if self.s.vuln_final_fs_only and any("all-layers" in a or "deep-squashed" in a for a in args):
+            keep, skip = [], False
+            for a in args:  # the same arguments without the scope
+                if skip:
+                    skip = False
+                elif a in ("--scope", "-s"):
+                    skip = True
+                elif not a.startswith("--scope="):
+                    keep.append(a)
+            tmp = dest.with_suffix(".tmp")
+            try:
+                await run_tool([self.s.pkg_syft_path or "syft", "scan", src, "-o", f"syft-json={tmp}", "--scope", "squashed",
+                                *keep], env, max(2, self.s.pkg_timeout) * 60.0)
+                raw = tmp.read_bytes()
+            finally:
+                tmp.unlink(missing_ok=True)
+        dest.write_bytes(gzip.compress(raw, 6))
 
     # ----------------------------------------------------------------- run ---
     async def update(self, request: dict[str, Any] | None = None) -> None:
@@ -334,6 +367,9 @@ class PackageReader:
             for t in targets:
                 row = rows.get(t.key) or {}
                 changed = not row or not self.list_path(t.key).exists() or (not t.digest and row.get("created") != t.created())
+                if self.s.vuln_enabled and not changed and row.get("status") == "ok":
+                    from .vulns import sbom_path
+                    changed = not sbom_path(self.s, t.key).exists()  # the vulnerability check was switched on later
                 if want_all or want_one == t.key or changed:
                     todo.append(t)
                 await pool.execute(
@@ -356,8 +392,10 @@ class PackageReader:
                 gone = [k for k in rows if k not in {t.key for t in targets}]
                 if gone:
                     await pool.execute("DELETE FROM image_packages WHERE key = ANY($1::text[])", gone)
+                    from .vulns import sbom_path
                     for k in gone:
                         self.list_path(k).unlink(missing_ok=True)
+                        sbom_path(self.s, k).unlink(missing_ok=True)
             await self.save_status(last_run=time.time(), read=len(todo), duration=round(time.time() - started), phase=None)
         except Exception as exc:
             log.exception("reading container packages failed")
@@ -367,7 +405,7 @@ class PackageReader:
 
     async def signature(self) -> str:
         """Which containers run which image, and since when (Unraid recreates a container when it updates it)."""
-        parts = [self.s.pkg_exclude or ""]
+        parts = [self.s.pkg_exclude or "", "vulns" if self.s.vuln_enabled else ""]
         for r in await db.pool().fetch("SELECT id FROM unraid_servers WHERE enabled ORDER BY id"):
             for c in await db.get_snapshot(f"unraid:{r['id']}:docker") or []:
                 parts.append(f"{r['id']}|{(c.get('names') or ['?'])[0]}|{c.get('image')}|{c.get('created')}")

@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+{% block body %}
+<header class="top"><h1>Container security</h1><span class="muted small" id="info"></span></header>
+<div class="tabs" id="tabs"><button data-t="vulns">Vulnerabilities</button><button data-t="changes">Changes</button></div>
+
+<section data-s="vulns">
+  <div class="card warn-box" id="v-off" hidden></div>
+  <div class="grid kpis" id="v-kpis"></div>
+  <div class="card small" id="v-status" style="margin-top:14px"></div>
+  <div class="card" style="margin-top:14px"><h3>Images <span class="muted small">click one to list its vulnerabilities</span></h3><div id="v-images"></div></div>
+  <div class="card" style="margin-top:14px">
+    <h3>Vulnerabilities</h3>
+    <div class="filters">
+      <div class="seg" id="v-show"><button data-v="counting" title="What passes your settings">Counting</button><button data-v="left_out" title="Found by Grype but left out by a setting - with the reason">Left out</button><button data-v="fixed" title="No longer found: the image was updated">Solved</button><button data-v="all">All</button></div>
+      <input id="v-q" type="search" placeholder="CVE, package, image…" style="flex:1">
+      <select id="v-sev"><option value="">any severity</option><option>critical</option><option>high</option><option>medium</option><option>low</option><option>negligible</option></select>
+      <select id="v-sort"><option value="risk">Most urgent first</option><option value="new">Newest first</option><option value="epss">EPSS</option><option value="cvss">CVSS</option><option value="image">Image</option><option value="package">Package</option></select>
+      <button class="secondary" id="v-csv" title="This list as a CSV file">Export CSV</button>
+    </div>
+    <div class="chips" id="v-chip"></div>
+    <div id="v-list"></div>
+    <div style="margin-top:10px"><button class="secondary" id="v-more" hidden>Load more</button></div>
+  </div>
+  <div class="card small" id="v-why" style="margin-top:14px" hidden></div>
+  <p class="small muted">Found with Grype on the package list Syft made of each image (Unraid › Packages). <b>Counting</b> is what is
+    left after your settings: only images of running containers, only packages in the final file system, operating system packages
+    only against the image's own distribution, and the severity / CVSS / EPSS / fix limits. KEV = on CISA's list of vulnerabilities
+    that are actively exploited. EPSS = estimated chance it is exploited in the next 30 days.
+    All of it: <a href="/settings#vulns">Settings › Container vulnerabilities</a>.</p>
+</section>
+
+<section data-s="changes" hidden>
+  <div class="card warn-box" id="d-off" hidden></div>
+  <div class="card small" id="d-status"></div>
+  <div class="card" style="margin-top:14px"><h3>Changed since you accepted them</h3><div id="d-changed"></div></div>
+  <div class="card" style="margin-top:14px"><h3>All containers <span class="muted small">the setup that is compared</span></h3><div id="d-all"></div></div>
+  <p class="small muted">The first time a container is seen its setup is accepted as it is. After that a change raises an alert;
+    <b>Accept</b> makes the current setup the new normal. What is watched and how long a change stays open:
+    <a href="/settings#drift">Settings › Container changes</a>.</p>
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+let vshow = "counting", vimage = null, voff = 0, vrows = [], vsum = null;
+const names = cs => [...new Set((cs || []).map(c => c.name))].join(", ");
+const SEV_CLASS = ["critical", "high", "medium", "low"];
+const sevBadge = s => `<span class="badge ${SEV_CLASS.includes(s) ? s : "info"}">${LG.esc(s || "?")}</span>`;
+async function vsummary() {
+  let d; try { d = await LG.api("/api/vulns/summary"); } catch (e) { return; }
+  vsum = d;
+  const off = document.getElementById("v-off");
+  off.hidden = d.enabled && d.packages_enabled;
+  off.innerHTML = !d.packages_enabled ? `Container packages are off. First switch on <a href="/settings#unraid">Settings › Unraid servers › Container packages</a> - the vulnerability check uses its package lists.`
+    : `The vulnerability check is off. Switch it on under <a href="/settings#vulns">Settings › Container vulnerabilities</a>.`;
+  const t = (k) => d.images.reduce((a, i) => a + Number(i[k] || 0), 0), st = d.status || {};
+  document.getElementById("v-kpis").innerHTML = LG.kpi("Images checked", d.images.filter(i => i.vuln_at).length + " / " + d.images.length) +
+    LG.kpi("Counting", LG.num(t("counting")), t("counting") ? "warn" : "ok") + LG.kpi("Critical", LG.num(t("critical")), t("critical") ? "bad" : "") +
+    LG.kpi("High", LG.num(t("high")), t("high") ? "warn" : "") + LG.kpi("Known exploited", LG.num(t("kev")), t("kev") ? "bad" : "") +
+    LG.kpi("Found in total", LG.num(t("found")));
+  const dbBuilt = st.db && (st.db.built || (st.db.status && st.db.status.built));
+  document.getElementById("v-status").innerHTML = `<div class="filters" style="margin:0;align-items:center">
+    <span>${st.running ? `<b>Working:</b> ${LG.esc(st.phase || "…")}` : st.last_run ? `Last check ${LG.ago(new Date(st.last_run * 1000).toISOString())}` : "Not checked yet"}
+    · database ${st.db_updated ? `updated ${LG.ago(new Date(st.db_updated * 1000).toISOString())}${dbBuilt ? ` (built ${LG.esc(String(dbBuilt).slice(0, 10))})` : ""}` : "not downloaded yet"}</span>
+    <span style="margin-left:auto"></span>
+    <button class="secondary small" id="v-run" ${d.enabled ? "" : "disabled"}>Check all now</button>
+    <button class="secondary small" id="v-db" ${d.enabled ? "" : "disabled"} title="Download the newest vulnerability database">Update database</button></div>` +
+    (st.error ? `<div class="err" style="margin-top:6px">${LG.esc(st.error)}</div>` : "") + (st.db_error ? `<div class="err" style="margin-top:6px">Database: ${LG.esc(st.db_error)}</div>` : "");
+  document.getElementById("v-run").onclick = async () => { await LG.api("/api/vulns/update", { method: "POST", body: { all: true } }); setTimeout(vsummary, 1500); };
+  document.getElementById("v-db").onclick = async () => { await LG.api("/api/vulns/update", { method: "POST", body: { db: true } }); setTimeout(vsummary, 1500); };
+  LG.table("#v-images", [
+    { k: "image", l: "Image", s: true, f: (v, r) => `<b>${LG.esc(v)}</b><div class="small muted">${LG.esc(names(r.containers))}${r.distro ? " · " + LG.esc(r.distro) : ""}</div>` },
+    { k: "counting", l: "Counting", num: true, s: true, f: v => v ? `<b>${LG.num(v)}</b>` : "0" },
+    { k: "critical", l: "Critical", num: true, s: true }, { k: "high", l: "High", num: true, s: true },
+    { k: "kev", l: "KEV", num: true, s: true, f: v => v ? `<span class="badge critical">${v}</span>` : "" },
+    { k: "found", l: "Found", num: true, s: true },
+    { k: "vuln_at", l: "Checked", s: true, f: (v, r) => r.vuln_error ? `<span class="err small" title="${LG.esc(r.vuln_error)}">failed: ${LG.esc(r.vuln_error.slice(0, 90))}</span>` : v ? LG.ago(v) : r.status !== "ok" ? `<span class="muted small">no package list</span>` : `<span class="muted small">waiting</span>` },
+  ], d.images, "No images yet - they appear once Unraid › Packages has read them.", r => { vimage = r; vload(false); });
+  const why = document.getElementById("v-why");
+  why.hidden = !d.left_out.length;
+  why.innerHTML = `<b>Why vulnerabilities are left out</b> (found: ${LG.num(d.left_out.reduce((a, x) => a + Number(x.n), 0))}) - ` +
+    d.left_out.map(x => `<span class="pill">${LG.esc(x.reason || "?")} <b>${LG.num(x.n)}</b></span>`).join(" ");
+  if (st.running) setTimeout(vsummary, 5000);
+}
+async function vload(append) {
+  if (!append) { voff = 0; vrows = []; }
+  const p = new URLSearchParams({ show: vshow, sort: document.getElementById("v-sort").value, limit: 300, offset: voff });
+  if (vimage) p.set("image", vimage.key);
+  const q = document.getElementById("v-q").value.trim(), sev = document.getElementById("v-sev").value;
+  if (q) p.set("q", q); if (sev) p.set("severity", sev);
+  document.getElementById("v-chip").innerHTML = vimage ? `<span class="chip">image = <b>${LG.esc(vimage.image)}</b><button type="button" id="v-noimg" title="remove filter">×</button></span>` : "";
+  if (vimage) document.getElementById("v-noimg").onclick = () => { vimage = null; vload(false); };
+  let d; try { d = await LG.api("/api/vulns?" + p); } catch (e) { document.getElementById("v-list").innerHTML = `<div class="empty bad">${LG.esc(e.message)}</div>`; return; }
+  vrows = vrows.concat(d.rows); voff = vrows.length;
+  document.getElementById("v-more").hidden = vrows.length >= d.total;
+  document.getElementById("info").textContent = `${LG.num(d.total)} in this list`;
+  LG.table("#v-list", [
+    { k: "vuln_id", l: "Vulnerability", f: (v, r) => `${r.url ? `<a href="${LG.esc(r.url)}" target="_blank" rel="noopener">${LG.esc(v)}</a>` : LG.esc(v)}${r.kev ? ` <span class="badge critical" title="On CISA's Known Exploited Vulnerabilities list">KEV</span>` : ""}<div class="small muted cell-clip" title="${LG.esc(r.description || "")}">${LG.esc((r.description || "").slice(0, 110))}</div>` },
+    { k: "severity", l: "Severity", f: (v, r) => `${sevBadge(v)}<div class="small muted">${r.cvss != null ? "CVSS " + r.cvss : ""}${r.epss != null ? ` · EPSS ${r.epss}%` : ""}</div>` },
+    { k: "package", l: "Package", f: (v, r) => `<b>${LG.esc(v)}</b> ${LG.esc(r.version)}<div class="small muted">${LG.esc(r.pkg_type || "")} · ${LG.esc(r.match_type || "")}${r.locations ? ` · ${LG.esc(r.locations.split(", ")[0])}` : ""}</div>` },
+    { k: "fix_state", l: "Fix", f: (v, r) => r.fix_versions ? `<span class="ok-msg">${LG.esc(r.fix_versions)}</span>` : `<span class="muted">${LG.esc((v || "").replace("-", " "))}</span>` },
+    { k: "image", l: "Image", f: (v, r) => `${LG.esc(v)}<div class="small muted">${LG.esc(names(r.containers))}</div>` },
+    { k: "first_seen", l: vshow === "fixed" ? "Solved" : "First seen", f: (v, r) => LG.ago(vshow === "fixed" ? r.fixed_at : v) },
+    { k: "why_not", l: vshow === "counting" ? "" : "Why it does not count", f: (v, r) => r.counts ? `<button class="secondary small" data-ign="${LG.esc(r.vuln_id)}" title="Never count this vulnerability again (added to Settings › Container vulnerabilities › Vulnerabilities to ignore)">Ignore…</button>` : `<span class="small">${LG.esc(v || (r.fixed_at ? "solved" : ""))}</span>` },
+  ], vrows, vshow === "counting" ? "Nothing counts right now." : "Nothing.");
+  document.querySelectorAll("[data-ign]").forEach(b => b.onclick = async () => {
+    const r = vrows.find(x => x.vuln_id === b.dataset.ign && x.counts);
+    const scope = prompt(`Ignore ${b.dataset.ign}.\n\nLeave empty to ignore it everywhere, or type an image / container name pattern to ignore it only there (e.g. ${(names(r.containers).split(", ")[0] || "nextcloud")}*):`, "");
+    if (scope === null) return;
+    try { await LG.api("/api/vulns/ignore", { method: "POST", body: { kind: "cve", value: b.dataset.ign, scope: scope.trim() } }); } catch (e) { alert(e.message); return; }
+    setTimeout(() => { vsummary(); vload(false); }, 2500);
+  });
+}
+LG.seg(document.getElementById("v-show"), vshow, v => { vshow = v; vload(false); });
+let vt; document.getElementById("v-q").oninput = () => { clearTimeout(vt); vt = setTimeout(() => vload(false), 300); };
+document.getElementById("v-sev").onchange = document.getElementById("v-sort").onchange = () => vload(false);
+document.getElementById("v-more").onclick = () => vload(true);
+document.getElementById("v-csv").onclick = () => { const p = new URLSearchParams({ show: vshow, format: "csv" }); if (vimage) p.set("image", vimage.key); location.href = "/api/vulns?" + p; };
+
+const setup = c => !c ? "" : [c.privileged ? "privileged" : "", (c.capabilities || []).length ? "caps: " + c.capabilities.join(" ") : "", c.network, c.user ? "user " + c.user : "",
+  (c.ports || []).length ? c.ports.length + " port(s)" : "", (c.mounts || []).length + " mount(s)"].filter(Boolean).join(" · ");
+async function dload() {
+  let d; try { d = await LG.api("/api/drift"); } catch (e) { return; }
+  const off = document.getElementById("d-off"); off.hidden = d.enabled;
+  off.innerHTML = `Watching container changes is off: <a href="/settings#drift">Settings › Container changes</a>.`;
+  const st = Object.entries(d.status || {});
+  document.getElementById("d-status").innerHTML = `<div class="filters" style="margin:0;align-items:center"><span>` +
+    (st.length ? st.map(([k, v]) => `${LG.esc(k)}: ${v === "ok" ? `<span class="ok-msg">Docker API ok</span>` : `<span class="err">${LG.esc(v)}</span>`}`).join(" · ") : "Not checked yet - needs an Unraid server with a Docker API (Settings › Unraid servers).") +
+    `</span><button class="secondary small" id="d-run" style="margin-left:auto">Check now</button></div>`;
+  document.getElementById("d-run").onclick = e => LG.runCheck("drift", e.target, dload);
+  const ch = d.containers.filter(c => c.changes);
+  LG.table("#d-changed", [
+    { k: "name", l: "Container", f: (v, r) => `<b>${LG.esc(v)}</b><div class="small muted">${LG.esc(r.server)}</div>` },
+    { k: "changes", l: "What changed", f: v => v.map(c => `<div>${sevBadge(c.severity)} ${LG.esc(c.text)}</div>`).join("") },
+    { k: "changed_at", l: "Since", f: v => LG.ago(v) },
+    { k: "server_id", l: "", f: (v, r) => `<button class="small" data-acc="${v}|${LG.esc(r.name)}">Accept</button>` },
+  ], ch, d.auto_accept_hours === 0 ? "Nothing open. (Changes are accepted as soon as they are reported - see the alerts of rule “Container changed”.)" : "No container differs from its accepted setup.");
+  document.querySelectorAll("[data-acc]").forEach(b => b.onclick = async () => {
+    const [server_id, name] = b.dataset.acc.split("|");
+    await LG.api("/api/drift/accept", { method: "POST", body: { server_id: Number(server_id), name } }); dload();
+  });
+  LG.table("#d-all", [
+    { k: "name", l: "Container", s: true, f: (v, r) => `<b>${LG.esc(v)}</b><div class="small muted">${LG.esc(r.server)}</div>` },
+    { k: "accepted", l: "Image", f: v => LG.esc(v.image || "") },
+    { k: "current", l: "Setup", f: (v, r) => `<span class="small">${LG.esc(setup(v || r.accepted))}</span>` },
+    { k: "first_seen", l: "Watched since", s: true, f: v => LG.esc(LG.time(v)) },
+  ], d.containers, "No containers yet.");
+}
+LG.tabs("tabs", t => t === "vulns" ? (vsummary(), vload(false)) : dload());
+LG.autoRefresh(() => { vsummary(); if (!document.querySelector('section[data-s="changes"]').hidden) dload(); }, 60000);
+</script>
+{% endblock %}
