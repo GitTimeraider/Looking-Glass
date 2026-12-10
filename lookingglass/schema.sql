@@ -628,23 +628,6 @@ CREATE TABLE IF NOT EXISTS device_traffic (
 );
 CREATE INDEX IF NOT EXISTS device_traffic_hour_idx ON device_traffic (hour);
 
--- speed test results (speedtest.py)
-CREATE TABLE IF NOT EXISTS speedtest_results (
-    id         BIGSERIAL PRIMARY KEY,
-    ts         TIMESTAMPTZ NOT NULL DEFAULT now(),
-    method     TEXT,
-    server     TEXT,
-    down_mbps  DOUBLE PRECISION,
-    up_mbps    DOUBLE PRECISION,
-    ping_ms    DOUBLE PRECISION,
-    jitter_ms  DOUBLE PRECISION,
-    bytes_used BIGINT NOT NULL DEFAULT 0,
-    manual     BOOLEAN NOT NULL DEFAULT false,
-    error      TEXT,
-    detail     JSONB
-);
-CREATE INDEX IF NOT EXISTS speedtest_ts_idx ON speedtest_results (ts DESC);
-
 -- AI token use (ai_usage.py): one row per model request
 CREATE TABLE IF NOT EXISTS ai_usage (
     id         BIGSERIAL PRIMARY KEY,
@@ -688,3 +671,7 @@ DELETE FROM alerts WHERE rule IN ('cert_expiry', 'cert_changed', 'cert_mismatch'
                                   'exposure_vuln', 'fw_rule_hygiene');
 DELETE FROM app_settings WHERE key LIKE 'netmap\_%';
 DELETE FROM app_settings WHERE key IN ('ai_sub_token', 'ai_sub_url', 'ai_sub_headers');
+DROP TABLE IF EXISTS speedtest_results;
+DELETE FROM app_settings WHERE key LIKE 'speedtest\_%';
+DELETE FROM kv WHERE key LIKE 'speedtest:%';
+DELETE FROM alerts WHERE rule IN ('speedtest_slow', 'speedtest_failed');

@@ -1,11 +1,9 @@
-"""API of the speed test (Tools › Speed test) and the world map."""
+"""API of the world map."""
 from __future__ import annotations
-
-import time
 
 from fastapi import FastAPI, HTTPException, Query
 
-from .. import db, speedtest
+from .. import db
 from ..config import Settings
 from ..feature_config import lines
 
@@ -21,46 +19,6 @@ GEO_VIEWS = {
 
 
 def register(app: FastAPI, settings: Settings) -> None:
-    # ------------------------------------------------------------ speed test ---
-    @app.get("/api/speedtest")
-    async def speedtest_data(days: int = Query(30, ge=1, le=3650)):
-        pool = db.pool()
-        rows = await pool.fetch(
-            "SELECT id, ts, method, server, down_mbps, up_mbps, ping_ms, jitter_ms, bytes_used, manual, error, detail "
-            "FROM speedtest_results WHERE ts > now() - make_interval(days => $1) ORDER BY ts DESC LIMIT 5000", days)
-        agg = await pool.fetchrow(
-            "SELECT count(*) FILTER (WHERE error IS NULL) ok, count(*) FILTER (WHERE error IS NOT NULL) failed, "
-            "avg(down_mbps) down_avg, min(down_mbps) down_min, max(down_mbps) down_max, "
-            "avg(up_mbps) up_avg, min(up_mbps) up_min, max(up_mbps) up_max, avg(ping_ms) ping_avg, max(ping_ms) ping_max "
-            "FROM speedtest_results WHERE ts > now() - make_interval(days => $1)", days)
-        by_hour = await pool.fetch(
-            "SELECT extract(hour FROM ts AT TIME ZONE current_setting('TimeZone'))::int AS hour, avg(down_mbps) down, "
-            "avg(up_mbps) up, count(*) n FROM speedtest_results WHERE error IS NULL AND ts > now() - make_interval(days => $1) "
-            "GROUP BY 1 ORDER BY 1", days)
-        cap = int(settings.speedtest_monthly_cap_gb) * 1_000_000_000
-        return {
-            "results": db.records(rows), "summary": db.jsonable(dict(agg)), "by_hour": db.records(by_hour),
-            "expected": await speedtest.expected(settings), **await speedtest.status(settings),
-            "month_bytes": await speedtest.month_bytes(), "cap_bytes": cap, "now": time.time(),
-            "config": {"enabled": settings.speedtest_enabled, "method": settings.speedtest_method,
-                       "interval_min": settings.speedtest_interval_min, "hours": settings.speedtest_hours,
-                       "alerts": settings.speedtest_alerts, "alert_pct": settings.speedtest_alert_pct,
-                       "download": lines(settings.speedtest_download_urls)[:1], "command": settings.speedtest_command
-                       if settings.speedtest_method == "command" else None},
-        }
-
-    @app.post("/api/speedtest/run")
-    async def speedtest_run():
-        if await db.kv_get("speedtest:running"):
-            raise HTTPException(409, "a speed test is running already")
-        await speedtest.request()
-        return {"ok": True}
-
-    @app.delete("/api/speedtest/{rid}")
-    async def speedtest_delete(rid: int):
-        await db.pool().execute("DELETE FROM speedtest_results WHERE id = $1", rid)
-        return {"ok": True}
-
     # ------------------------------------------------------------- world map ---
     @app.get("/api/geomap")
     async def geomap_data(view: str = "", hours: int = Query(0, ge=0, le=2160)):

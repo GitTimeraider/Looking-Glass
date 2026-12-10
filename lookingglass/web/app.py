@@ -68,7 +68,6 @@ PAGES = {
     "/mitre": ("mitre.html", "ATT&CK matrix"),
     "/rules": ("rules.html", "Custom rules"),
     "/consec": ("consec.html", "Unraid › Container security"),
-    "/speedtest": ("speedtest.html", "Speed test"),
     "/geomap": ("geomap.html", "World map"),
     "/unraid": ("unraid.html", "Unraid"),
     "/unifi": ("unifi.html", "UniFi"),

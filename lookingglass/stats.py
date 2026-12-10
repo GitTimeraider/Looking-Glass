@@ -6,7 +6,7 @@ not, so a trend over years stays possible. Every few hours the running month is 
 once more during the first days of a new month (late data, alerts that were still open).
 
 Where the numbers come from: the hourly event counts (event_rollup - the same numbers as the dashboards), the alerts,
-devices, backup runs, speed tests, blocks and AI usage tables.
+devices, backup runs, blocks and AI usage tables.
 """
 from __future__ import annotations
 
@@ -29,8 +29,7 @@ FIGURES: dict[str, tuple[str, str]] = {
     "ids_alerts": ("IDS detections", "num"), "alerts_new": ("New alerts", "num"),
     "alerts_high": ("Critical/high alerts", "num"), "new_devices": ("New devices", "num"),
     "blocks": ("Addresses blocked by Looking Glass", "num"), "backups_ok": ("Successful backups", "num"),
-    "backups_failed": ("Failed backups", "num"), "speed_down": ("Download (avg Mbit/s)", "num"),
-    "speed_up": ("Upload (avg Mbit/s)", "num"), "ai_cost": ("AI cost", "num"),
+    "backups_failed": ("Failed backups", "num"), "ai_cost": ("AI cost", "num"),
 }
 MONTH_NAMES = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
                "November", "December")
@@ -83,8 +82,6 @@ async def figures(start: datetime, end: datetime, top: int = 10) -> dict[str, An
     backups = await pool.fetchrow(
         "SELECT count(*) FILTER (WHERE status IN ('success', 'warning')) ok, count(*) FILTER (WHERE status = 'error') failed "
         "FROM backup_runs WHERE kind = 'backup' AND started >= $1 AND started < $2", start, end)
-    speed = await pool.fetchrow("SELECT avg(down_mbps) down, avg(up_mbps) up, count(*) n FROM speedtest_results "
-                                "WHERE error IS NULL AND ts >= $1 AND ts < $2", start, end)
     return {
         "events": sum(by_source.values()), "by_source": by_source,
         "fw_block": fw.get("block", 0), "fw_pass": fw.get("pass", 0),
@@ -98,8 +95,6 @@ async def figures(start: datetime, end: datetime, top: int = 10) -> dict[str, An
         "new_devices": await pool.fetchval("SELECT count(*) FROM devices WHERE first_seen >= $1 AND first_seen < $2", start, end),
         "blocks": await pool.fetchval("SELECT count(*) FROM blocks WHERE created_at >= $1 AND created_at < $2", start, end),
         "backups_ok": backups["ok"], "backups_failed": backups["failed"],
-        "speed_down": round(speed["down"], 1) if speed["down"] is not None else None,
-        "speed_up": round(speed["up"], 1) if speed["up"] is not None else None, "speed_tests": speed["n"],
         "ai_cost": round(await pool.fetchval("SELECT coalesce(sum(cost), 0) FROM ai_usage WHERE ts >= $1 AND ts < $2",
                                              start, end) or 0, 4),
     }
@@ -193,17 +188,11 @@ def year_data(year: int, rows: list[dict[str, Any]], before: list[dict[str, Any]
     def total(rs: list[dict[str, Any]], key: str) -> float:
         return sum((r.get(key) or 0) for r in rs)
 
-    def avg(rs: list[dict[str, Any]], key: str) -> float | None:
-        vals = [r[key] for r in rs if r.get(key) is not None]
-        return round(sum(vals) / len(vals), 1) if vals else None
     had_before = bool(before)
     kpis = []
     for key in ("events", "fw_block", "dns_queries", "dns_blocked", "ids_alerts", "alerts_new", "alerts_high", "new_devices",
                 "blocks", "backups_ok", "backups_failed"):
         kpis.append({"l": FIGURES[key][0], "v": total(rows, key), "prev": total(before or [], key) if had_before else None})
-    for key in ("speed_down", "speed_up"):
-        if (v := avg(rows, key)) is not None:
-            kpis.append({"l": FIGURES[key][0], "v": v, "prev": avg(before or [], key) if had_before else None})
     if (cost := total(rows, "ai_cost")):
         kpis.append({"l": "AI cost", "v": round(cost, 2), "prev": None})
     monthly = [{"month": MONTH_NAMES[int(r["month"][5:7]) - 1], **{k: r.get(k) for k in FIGURES}} for r in rows]
@@ -231,9 +220,8 @@ def year_data(year: int, rows: list[dict[str, Any]], before: list[dict[str, Any]
          "cols": _cols("country:Country:country", "n:Blocked:n")},
         {"title": "Ports blocked most (firewall)", "rows": [{"port": k, "n": n} for k, n in _merge_top(rows, "top_ports")],
          "cols": _cols("port:Port", "n:Blocked:n")},
-        {"title": "Backups, line speed and AI per month", "rows": monthly,
-         "cols": _cols("month:Month", "backups_ok:Backups ok:n", "backups_failed:Failed:n", "speed_down:Down Mbit/s:n",
-                       "speed_up:Up Mbit/s:n", "blocks:Blocks:n", "ai_cost:AI cost:n")},
+        {"title": "Backups, blocks and AI per month", "rows": monthly,
+         "cols": _cols("month:Month", "backups_ok:Backups ok:n", "backups_failed:Failed:n", "blocks:Blocks:n", "ai_cost:AI cost:n")},
     ]
     return {"layout": "sections", "hours": 8760, "year": year, "subtitle": f"Year in review {year}", "kpis": kpis,
             "sections": sections, "alerts": [],

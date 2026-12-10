@@ -1,10 +1,9 @@
-# Speed test, maps, search, devices, export, reports, statistics, configuration export
+# World map, search, devices, export, reports, statistics, configuration export
 
 [← Back to the README](../README.md)
 
 Where things are: every "**Settings › X**" below means **Looking Glass web UI** › menu *Admin › Settings* › tab *X*.
 
-* [Speed test](#speed-test)
 * [World map](#world-map)
 * [Search everything (Ctrl+K)](#search-everything-ctrlk)
 * [Device page and tags](#device-page-and-tags)
@@ -12,40 +11,6 @@ Where things are: every "**Settings › X**" below means **Looking Glass web UI*
 * [Reports: PDF, per device / network / tag, comparison](#reports)
 * [Statistics and the year in review](#statistics-and-the-year-in-review)
 * [Configuration export / import](#configuration-export--import)
-
-## Speed test
-
-*Tools › Speed test* measures your internet line on a schedule and keeps the history: download, upload,
-latency, jitter, per hour of the day, and how the line does against what you pay for. **Test now** runs one at once.
-
-Switch it on: **Settings › Speed test** › tick **Measure the internet speed on a schedule** › Save. The speed is
-measured from the machine Looking Glass runs on - a slow network card or a busy server shows up in the result.
-
-Everything about the measurement is a setting, so it can follow whatever still works in a few years:
-
-| Setting | What it does |
-|---|---|
-| **How** | *http* = built in (default). *command* = run a program of your own and read its JSON output. |
-| **Every (minutes)**, **Only between these hours**, **Random delay up to (minutes)** | The schedule: e.g. every 360 minutes, only `1-6` at night, not exactly on the hour. |
-| **Download / Upload / Latency addresses** | One per line, tried in order until one works. Default: Cloudflare's public speed test endpoints. `{bytes}` in a download address is replaced by the size to fetch. Change them when a service disappears - any server that sends / accepts a large body works, also one of your own outside your network. |
-| **Download / Upload at most (MB)**, **Each direction takes at most (seconds)**, **Parallel connections**, **Latency samples**, **Give up after (seconds)** | How much and how long. More parallel connections fill a fast line better. |
-| **Use at most (GB per month)** | Scheduled tests stop for the month when this much was transferred (a metered line). 0 = no limit. |
-| **Send from this local address**, **Proxy**, **Extra HTTP headers**, **Verify TLS certificates** | Test one WAN of a multi-WAN setup, go through a proxy, send an API key a test server wants. |
-| **Command** and its **JSON fields / units** | For *How = command*: the program with its arguments (run as is, no shell; it must print one JSON object) and in which JSON field the download, upload, latency, jitter, server name and bytes used are, with the unit (`bit/s`, `byte/s`, `Mbit/s` …). |
-| **Alert when the line is slow**, **Expected download / upload (Mbit/s)**, **Slow = below (% of expected)**, **…in this many tests in a row** | Alert `speedtest_slow`. Without expected values the median of your last 30 days is used (from 5 tests on). |
-| **Alert when this many tests in a row fail**, **Alert severity**, **Keep results (days)** | Alert `speedtest_failed`; how long the history is kept. |
-
-**Using another program** (*How = command*). The program must exist inside the container - mount it, e.g. in your
-compose file on the Docker host: `- /mnt/user/appdata/lookingglass/bin/speedtest:/usr/local/bin/speedtest:ro`.
-Examples for **Command** and the fields:
-
-| Program | Command | Download field / unit | Upload field / unit | Latency | 
-|---|---|---|---|---|
-| Ookla `speedtest` | `speedtest --accept-license --accept-gdpr -f json` | `download.bandwidth` / `byte/s` | `upload.bandwidth` / `byte/s` | `ping.latency` |
-| `iperf3` (your own server) | `iperf3 -c iperf.example.org -J` | `end.sum_received.bits_per_second` / `bit/s` | (run a second setup with `-R`) | – |
-
-Array elements are written as `end.streams[0].bps`. When a field is not found, the error on the page lists the
-top-level fields the program did print.
 
 ## World map
 

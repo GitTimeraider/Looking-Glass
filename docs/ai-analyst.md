@@ -39,8 +39,8 @@ It also knows how Looking Glass itself works:
 * **Setup & status**: it can read the same checks that page shows (a source that does not arrive or arrives twice,
   missing OPNsense API privileges, an untrusted reverse proxy) and quotes the steps listed there.
 * **The newer features**: it knows the tables behind container vulnerabilities and changes, upload volume, custom
-  rules, speed tests, monthly statistics, device tags, quarantine and its own token use, what their alerts mean
-  (`container_vuln`, `container_drift`, `upload_volume`, `speedtest_slow`, `custom_rule` …) and where their pages
+  rules, monthly statistics, device tags, quarantine and its own token use, what their alerts mean
+  (`container_vuln`, `container_drift`, `upload_volume`, `custom_rule` …) and where their pages
   and settings are - and Setup & status has a line for each of them, which it reads too.
 * **Detections**: what the rules mean, including the ones about devices acting together (`shared_destination`,
   `infection_spread`, `internal_pivot`, `cross_system_login` …), risky services (`proxyware`, `tunnel_service`,

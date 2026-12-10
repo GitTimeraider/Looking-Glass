@@ -47,6 +47,5 @@ def test_feature_settings_are_complete():
     s = Settings()
     for d in feature_config.FIELDS:
         assert hasattr(s, d["key"]) and d["group"] in app_config.GROUPS
-    assert feature_config.hour_allowed(23, feature_config.parse_hours("22-2")) and not feature_config.hour_allowed(3, [(22, 2)])
     m = feature_config.device_matcher("192.168.1.0/24, tag:iot, aa:bb:cc:00:00:01")
     assert m(["192.168.1.5"]) and m([], None, ["IoT"]) and m([], "AA:BB:CC:00:00:01") and not m(["10.0.0.1"], "x", ["kids"])

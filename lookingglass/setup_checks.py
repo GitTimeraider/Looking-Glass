@@ -494,9 +494,9 @@ DROPPED = {
 
 
 async def _feature_checks(settings: Settings, check: Any) -> None:
-    """The newer features: container vulnerabilities and changes, upload volume, custom rules, speed test, blocking
+    """The newer features: container vulnerabilities and changes, upload volume, custom rules, blocking
     targets, quarantine, AI triage and subscription, scheduled reports and PDF."""
-    from . import ai_subscription, ai_triage, blocking, pdf, speedtest
+    from . import ai_subscription, ai_triage, blocking, pdf
     from .feature_config import parse_report_scopes
     pool = db.pool()
     periodic = await db.kv_get("checks:status", {}) or {}
@@ -590,25 +590,6 @@ async def _feature_checks(settings: Settings, check: Any) -> None:
     else:
         check("custom", "Custom rules", "optional", [], "No rules of your own yet. Optional: Detection & response › Custom rules.",
               link="/rules")
-
-    # ---- speed test
-    if not settings.speedtest_enabled:
-        check("speedtest", "Speed test", "optional", [], "Scheduled tests are off. Optional: Settings › Speed test "
-              "(a test by hand under Tools › Speed test always works).", link="/settings#speedtest")
-    else:
-        row = await pool.fetchrow("SELECT ts, down_mbps, up_mbps, error FROM speedtest_results ORDER BY ts DESC LIMIT 1")
-        waiting = ((await speedtest.status(settings))["state"] or {}).get("waiting") or ""
-        if row is None:
-            check("speedtest", "Speed test", "info", ["internet"], "On; no test has run yet." + (f" Now: {waiting}." if waiting else ""),
-                  link="/speedtest")
-        elif row["error"]:
-            check("speedtest", "Speed test", "action", ["internet"], f"The last test failed: {row['error'][:300]}",
-                  ["Looking Glass › Tools › Speed test: Test now and read the message; the addresses used are "
-                   "under Settings › Speed test."], last_seen=row["ts"].isoformat(), link="/speedtest")
-        else:
-            check("speedtest", "Speed test", "ok", ["internet"],
-                  f"Last test: {row['down_mbps'] or 0:.0f} Mbit/s down, {row['up_mbps'] or 0:.0f} Mbit/s up."
-                  + (f" Now: {waiting}." if waiting else ""), last_seen=row["ts"].isoformat(), link="/speedtest")
 
     # ---- blocking: where a block goes, quarantine
     wanted = blocking.targets(settings)

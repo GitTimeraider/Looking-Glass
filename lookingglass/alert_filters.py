@@ -89,9 +89,7 @@ RULES: dict[str, list[tuple[str, str]]] = {
     "Container security": [("container_vuln", "Vulnerable packages in a container image"),
                            ("container_drift", "Container setup changed"),
                            ("container_new", "New container")],
-    "Traffic & line": [("upload_volume", "Device uploads far more than normal"),
-                       ("speedtest_slow", "Speed test: line slower than expected"),
-                       ("speedtest_failed", "Speed test keeps failing")],
+    "Traffic": [("upload_volume", "Device uploads far more than normal")],
     "Custom rules": [("custom_rule", "Your own rules (Detection & response › Custom rules)")],
 }
 RULE_NAMES = {r for group in RULES.values() for r, _ in group}

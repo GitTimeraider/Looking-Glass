@@ -49,6 +49,5 @@ How logins, secrets and the AI analyst are protected, and how to run Looking Gla
 * **Configuration export** (*Admin › Export / import*): the file never holds users, passwords of users or passkeys.
   API keys and other secrets are only in it when you tick *Secrets* - then they are readable; treat that file like a
   password list. Every export and import is in the audit log.
-* **Outbound connections of the optional checks** (all off by default): Grype's vulnerability database download,
-  the speed test (the addresses you set). Each is described with its settings in [Security checks](security-checks.md) and
-  [Tools](tools.md).
+* **Outbound connection of the optional checks** (off by default): Grype's vulnerability database download,
+  described with its settings in [Security checks](security-checks.md).

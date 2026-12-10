@@ -1,5 +1,5 @@
 """Settings of the newer features: container vulnerabilities, upload volume, container drift,
-custom rules, speed test, maps, export / PDF, AI triage and more.
+custom rules, maps, export / PDF, AI triage and more.
 
 Kept apart from config.py / app_config.py so those stay readable: ``FeatureSettings`` holds the defaults (config.Settings
 inherits them), ``FIELDS`` how each is shown under Settings (app_config turns the rows into its Field objects) and
@@ -22,13 +22,11 @@ GROUPS = {
     "drift": "Container changes",
     "exfil": "Upload volume",
     "custom": "Custom rules & ATT&CK",
-    "speedtest": "Speed test",
     "maps": "Maps & search",
     "export": "Export & PDF",
 }
 
 GEO_VIEWS = ("blocked inbound", "allowed inbound", "all inbound", "outbound", "blocked outbound", "threat detections")
-SPEEDTEST_UNITS = {"bit/s": 1e-6, "kbit/s": 1e-3, "Mbit/s": 1.0, "Gbit/s": 1000.0, "byte/s": 8e-6, "kB/s": 8e-3, "MB/s": 8.0}
 
 
 class FeatureSettings(BaseSettings):
@@ -109,44 +107,6 @@ class FeatureSettings(BaseSettings):
     custom_rules_enabled: bool = True
     custom_rules_max_alerts: int = 20  # per rule and run
     mitre_overrides: str = ""
-
-    # --------------------------------------------------------- speed test ---
-    speedtest_enabled: bool = False
-    speedtest_method: str = "http"
-    speedtest_interval_min: int = 360
-    speedtest_hours: str = ""
-    speedtest_jitter_min: int = 10
-    speedtest_download_urls: str = "https://speed.cloudflare.com/__down?bytes={bytes}"
-    speedtest_upload_urls: str = "https://speed.cloudflare.com/__up"
-    speedtest_ping_urls: str = "https://speed.cloudflare.com/__down?bytes=0"
-    speedtest_download_mb: int = 100
-    speedtest_upload_mb: int = 50
-    speedtest_duration_s: int = 10
-    speedtest_streams: int = 4
-    speedtest_ping_count: int = 10
-    speedtest_timeout_s: int = 60
-    speedtest_monthly_cap_gb: int = 0
-    speedtest_bind_ip: str = ""
-    speedtest_proxy: str = ""
-    speedtest_headers: str = ""
-    speedtest_verify_tls: bool = True
-    speedtest_command: str = "speedtest --accept-license --accept-gdpr --format=json"
-    speedtest_cmd_download_key: str = "download.bandwidth"
-    speedtest_cmd_download_unit: str = "byte/s"
-    speedtest_cmd_upload_key: str = "upload.bandwidth"
-    speedtest_cmd_upload_unit: str = "byte/s"
-    speedtest_cmd_ping_key: str = "ping.latency"
-    speedtest_cmd_jitter_key: str = "ping.jitter"
-    speedtest_cmd_server_key: str = "server.name"
-    speedtest_cmd_bytes_keys: str = "download.bytes, upload.bytes"
-    speedtest_alerts: bool = True
-    speedtest_expected_down: int = 0
-    speedtest_expected_up: int = 0
-    speedtest_alert_pct: int = 60
-    speedtest_alert_after: int = 2
-    speedtest_failed_after: int = 3
-    speedtest_severity: str = "low"
-    speedtest_keep_days: int = 730
 
     # ------------------------------------------------------ maps & search ---
     geo_default_view: str = "blocked inbound"
@@ -381,63 +341,6 @@ FIELDS: list[dict[str, Any]] = [
        "One per line: rule = technique ids. Replaces the built-in mapping of that rule on Detection & response › ATT&CK; 'rule =' "
        "(nothing) takes a rule off the matrix. A technique Looking Glass does not know yet is placed under Command and "
        "Control unless you add the tactic: T1552@credential-access.", placeholder="beaconing = T1071.001, T1573\nnew_device ="),
-    # --------------------------------------------------------- speed test ---
-    _f("speedtest_enabled", "speedtest", "Measure the internet speed on a schedule", "bool",
-       "Measured from the machine Looking Glass runs on, so it includes that machine's network connection. Shown "
-       "under Tools › Speed test."),
-    _f("speedtest_method", "speedtest", "How", "choice",
-       "http = built in: downloads from and uploads to the addresses below. command = run a program of your own "
-       "(Ookla speedtest, librespeed-cli, iperf3 … must be installed in the container) and read its JSON output.",
-       choices=("http", "command")),
-    _f("speedtest_interval_min", "speedtest", "Every (minutes)", "int", "", min=5, max=10080),
-    _f("speedtest_hours", "speedtest", "Only between these hours", "str",
-       "Local time, e.g. 1-6 or 22-6 or 0-6, 12-13. Empty = any time.", placeholder="1-6"),
-    _f("speedtest_jitter_min", "speedtest", "Random delay up to (minutes)", "int",
-       "So the test does not always start at the same second as everybody else's.", min=0, max=120),
-    _f("speedtest_download_urls", "speedtest", "Download addresses", "list",
-       "Tried in order until one works. {bytes} is replaced by the size to fetch; an address without it is simply "
-       "downloaded for the test duration.", placeholder="https://speed.cloudflare.com/__down?bytes={bytes}"),
-    _f("speedtest_upload_urls", "speedtest", "Upload addresses", "list",
-       "Must accept an HTTP POST of any size. Empty = no upload test.", placeholder="https://speed.cloudflare.com/__up"),
-    _f("speedtest_ping_urls", "speedtest", "Latency addresses", "list",
-       "The round-trip time of small requests. Empty = the download addresses.",
-       placeholder="https://speed.cloudflare.com/__down?bytes=0"),
-    _f("speedtest_download_mb", "speedtest", "Download at most (MB)", "int", "Per test, all streams together.", min=1, max=100000),
-    _f("speedtest_upload_mb", "speedtest", "Upload at most (MB)", "int", "0 = no upload test.", min=0, max=100000),
-    _f("speedtest_duration_s", "speedtest", "Each direction takes at most (seconds)", "int", "", min=2, max=120),
-    _f("speedtest_streams", "speedtest", "Parallel connections", "int", "Fast lines need several to fill up.", min=1, max=32),
-    _f("speedtest_ping_count", "speedtest", "Latency samples", "int", "", min=1, max=100),
-    _f("speedtest_timeout_s", "speedtest", "Give up after (seconds)", "int", "The whole test.", min=10, max=900),
-    _f("speedtest_monthly_cap_gb", "speedtest", "Use at most (GB per month)", "int",
-       "Scheduled tests stop for the month when this much was transferred. 0 = no limit.", min=0, max=100000),
-    _f("speedtest_bind_ip", "speedtest", "Send from this local address", "str", "Empty = the default route.",
-       placeholder="192.168.1.5"),
-    _f("speedtest_proxy", "speedtest", "Proxy", "str", "", placeholder="http://proxy:3128"),
-    _f("speedtest_headers", "speedtest", "Extra HTTP headers", "text", "Name: value per line.",
-       placeholder="Authorization: Bearer …"),
-    _f("speedtest_verify_tls", "speedtest", "Verify TLS certificates", "bool", ""),
-    _f("speedtest_command", "speedtest", "Command", "str",
-       "Run as is (no shell); must print one JSON object.", placeholder="speedtest --accept-license --accept-gdpr --format=json"),
-    _f("speedtest_cmd_download_key", "speedtest", "Command: JSON field of the download speed", "str",
-       "Dots go into nested objects; [0] takes an entry of a list.", placeholder="download.bandwidth"),
-    _f("speedtest_cmd_download_unit", "speedtest", "Command: its unit", "choice", "", choices=tuple(SPEEDTEST_UNITS)),
-    _f("speedtest_cmd_upload_key", "speedtest", "Command: JSON field of the upload speed", "str", "", placeholder="upload.bandwidth"),
-    _f("speedtest_cmd_upload_unit", "speedtest", "Command: its unit", "choice", "", choices=tuple(SPEEDTEST_UNITS)),
-    _f("speedtest_cmd_ping_key", "speedtest", "Command: JSON field of the latency (ms)", "str", "", placeholder="ping.latency"),
-    _f("speedtest_cmd_jitter_key", "speedtest", "Command: JSON field of the jitter (ms)", "str", "", placeholder="ping.jitter"),
-    _f("speedtest_cmd_server_key", "speedtest", "Command: JSON field of the server name", "str", "", placeholder="server.name"),
-    _f("speedtest_cmd_bytes_keys", "speedtest", "Command: JSON fields of the bytes used", "list",
-       "Added up for the monthly limit.", placeholder="download.bytes, upload.bytes"),
-    _f("speedtest_alerts", "speedtest", "Alert when the line is slow", "bool", ""),
-    _f("speedtest_expected_down", "speedtest", "Expected download (Mbit/s)", "int",
-       "What you pay for. 0 = compare with the median of the last 30 days.", min=0, max=100000),
-    _f("speedtest_expected_up", "speedtest", "Expected upload (Mbit/s)", "int", "0 = the median of the last 30 days.",
-       min=0, max=100000),
-    _f("speedtest_alert_pct", "speedtest", "Slow = below (% of expected)", "int", "", min=1, max=100),
-    _f("speedtest_alert_after", "speedtest", "…in this many tests in a row", "int", "", min=1, max=20),
-    _f("speedtest_failed_after", "speedtest", "Alert when this many tests in a row fail", "int", "0 = never.", min=0, max=50),
-    _f("speedtest_severity", "speedtest", "Alert severity", "choice", "", choices=SEVERITIES[:4]),
-    _f("speedtest_keep_days", "speedtest", "Keep results (days)", "int", "", min=7, max=3650),
     # ------------------------------------------------------ maps & search ---
     _f("geo_default_view", "maps", "World map: what to show first", "choice", "",
        choices=GEO_VIEWS),
@@ -569,26 +472,6 @@ def as_float(value: Any, default: float = 0.0) -> float:
         return default
 
 
-def parse_hours(value: Any) -> list[tuple[int, int]]:
-    """'1-6, 22-2' -> [(1, 6), (22, 2)] (start hour inclusive, end hour exclusive); raises ValueError."""
-    out = []
-    for part in lines(value):
-        a, sep, b = part.partition("-")
-        if not sep or not a.strip().isdigit() or not b.strip().isdigit() or not (0 <= int(a) <= 24 and 0 <= int(b) <= 24):
-            raise ValueError(f"'{part}': use from-to in whole hours, e.g. 1-6")
-        out.append((int(a) % 24, int(b) % 24))
-    return out
-
-
-def hour_allowed(hour: int, windows: list[tuple[int, int]]) -> bool:
-    if not windows:
-        return True
-    for a, b in windows:
-        if a == b or (a < b and a <= hour < b) or (a > b and (hour >= a or hour < b)):
-            return True
-    return False
-
-
 def device_matcher(value: Any):
     """Entries of a 'devices to leave out' list -> match(ips, mac, tags). Entries: IP, CIDR, MAC or tag:name."""
     nets, macs, tags = [], set(), set()
@@ -631,16 +514,6 @@ def check_device_list(value: Any) -> None:
             ipaddress.ip_network(e, strict=False)
         except ValueError as exc:
             raise ValueError(f"'{e}' is not an IP address, network, MAC address or tag:name") from exc
-
-
-def parse_headers(value: Any) -> dict[str, str]:
-    out = {}
-    for n, line in enumerate(text_lines(value), 1):
-        k, sep, v = line.partition(":")
-        if not sep or not re.fullmatch(r"[A-Za-z0-9!#$%&'*+.^_`|~-]+", k.strip()):
-            raise ValueError(f"line {n}: use Name: value")
-        out[k.strip()] = v.strip()
-    return out
 
 
 def parse_mitre_overrides(value: Any) -> dict[str, list[str]]:
@@ -699,12 +572,8 @@ def validate(key: str, v: str) -> None:
     """Checks beyond type and range; raises ValueError with what is wrong."""
     if not v:
         return
-    if key == "speedtest_hours":
-        parse_hours(v)
-    elif key in ("exfil_ignore", "quarantine_never"):
+    if key in ("exfil_ignore", "quarantine_never"):
         check_device_list(v)
-    elif key == "speedtest_headers":
-        parse_headers(v)
     elif key == "mitre_overrides":
         parse_mitre_overrides(v)
     elif key == "report_scopes":
@@ -717,15 +586,11 @@ def validate(key: str, v: str) -> None:
         top = {"vuln_min_cvss": 10, "vuln_min_epss": 100}.get(key)
         if n < 0 or (top is not None and n > top):
             raise ValueError(f"must be between 0 and {top}" if top else "must not be negative")
-    elif key in ("speedtest_download_urls", "speedtest_upload_urls", "speedtest_ping_urls"):
-        for u in lines(v):
-            if not u.startswith(("http://", "https://")):
-                raise ValueError(f"'{u}' must start with http:// or https://")
     elif key in ("geo_home_country", "geo_ignore_countries"):
         for c in lines(v):
             if not re.fullmatch(r"[A-Za-z]{2}", c):
                 raise ValueError(f"'{c}' is not a two-letter country code")
-    elif key in ("speedtest_command", "vuln_grype_args"):
+    elif key == "vuln_grype_args":
         import shlex
         shlex.split(v)
     elif key == "vuln_tool_env":
@@ -733,5 +598,3 @@ def validate(key: str, v: str) -> None:
             k, sep, _ = line.partition("=")
             if not sep or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", k.strip()):
                 raise ValueError(f"line {n}: use NAME=value")
-    elif key == "speedtest_bind_ip":
-        ipaddress.ip_address(v)

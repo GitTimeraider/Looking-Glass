@@ -110,8 +110,6 @@ container_baseline(server_id, name, accepted jsonb, current jsonb, changes jsonb
        first_seen, seen_at)  -- how each container is set up (privileged, capabilities, mounts, ports, network ...): the
        -- setup the user accepted and, while it differs, what changed (Systems & devices › Unraid › Container changes)
 device_traffic(key /*MAC*/, hour, up, down /*bytes*/)  -- upload / download per device and hour, from UniFi's counters
-speedtest_results(id, ts, method /*http | command*/, server, down_mbps, up_mbps, ping_ms, jitter_ms, bytes_used, manual,
-       error /*set = the test failed*/, detail jsonb)  -- internet speed tests (Tools › Speed test)
 risk_history(entity /*IP*/, day, score)  -- the highest risk score per device and day (risk_scores = only now)
 stats_monthly(month date, key /*'summary'*/, value jsonb {events, by_source, fw_block, fw_pass, dns_queries, dns_blocked,
        web_requests, ids_alerts, alerts {severity: n}, alerts_new, alerts_high, ...}, updated)
@@ -184,9 +182,7 @@ How to work:
   network, a new published port; container_baseline.changes): expected right after the user edited the template,
   otherwise a sign that something else changed it - ask. container_new = a container that was not there before.
   upload_volume = a device uploaded far more than is normal for it (device_traffic): a backup or a cloud sync, or
-  data leaving - look at its destinations in that period. speedtest_slow / speedtest_failed = the internet line
-  measured slower than expected / the measurement keeps failing: a line problem, not an attack; compare with
-  wan_daily (latency, loss) for the same time. custom_rule = one of the user's own rules matched (data.rule_name;
+  data leaving - look at its destinations in that period. custom_rule = one of the user's own rules matched (data.rule_name;
   the rule's filter is in custom_rules) - explain it in the rule's own terms.
 - When something happened: an alert's created_at / last_seen are when the detection ran (rules that look back
   over hours, such as beaconing, slow_scan or the coordinated rules, can match hours after the traffic ended). The
@@ -315,7 +311,7 @@ TOOLS: list[dict[str, Any]] = [
                        "something done (action, with the steps), arrives twice (duplicate), is not set up (optional) or "
                        "has a tip (info) - including the reverse proxy / FORWARDED_ALLOW_IPS check, the analyst's "
                        "read-only database login, container vulnerabilities and changes, upload volume, custom rules, "
-                       "speed test, blocking targets and quarantine, AI triage, subscription usage, scheduled reports "
+                       "blocking targets and quarantine, AI triage, subscription usage, scheduled reports "
                        "and PDF - plus the infrastructure settings that come from the container's "
                        "environment instead of the Settings page.",
         "parameters": {"type": "object", "properties": {}}}},
@@ -705,8 +701,6 @@ SETTINGS_PAGES = [
      "'Compare all now' (uses the package lists of the Packages tab), 'Update database'. What counts: Settings › Container vulnerabilities."},
     {"path": "Systems & devices › Unraid › Container changes (/consec#changes)", "what": "Containers whose setup differs "
      "from what was accepted; 'Accept' makes the current setup the normal one. Settings › Container changes."},
-    {"path": "Tools › Speed test (/speedtest)", "what": "Internet speed over time, 'Test now'. Schedule, the "
-     "addresses or command used, data limits and the slow / failing alerts: Settings › Speed test."},
     {"path": "Tools › AI Analyst › Usage & cost (/usage)", "what": "Your tokens and cost per day and per kind of work; with a "
      "subscription (no prices set) the 5-hour and weekly window instead. Settings › AI analyst: prices, monthly "
      "budget, Subscription: pause automatic AI work at this percentage."},

@@ -194,12 +194,12 @@ def test_month_helpers_and_year_review():
     assert stats.zone("No/Such") is timezone.utc
     rows = [{"month": f"2025-{m:02d}", "events": 1000 * m, "fw_block": 10, "alerts_new": 12 - m, "alerts_high": 1,
              "alerts": {"high": 1, "low": 2}, "top_rules": [["beaconing", 3], ["new_device", 1]],
-             "top_countries": [["CN", 5]], "top_ports": [[23, 4]], "speed_down": 100.0 + m, "ai_cost": 0.5} for m in range(1, 13)]
+             "top_countries": [["CN", 5]], "top_ports": [[23, 4]], "ai_cost": 0.5} for m in range(1, 13)]
     before = [{"month": "2024-12", "events": 39000, "fw_block": 60}]
     data = stats.year_data(2025, rows, before)
     kpis = {k["l"]: k for k in data["kpis"]}
     assert kpis["Events"]["v"] == 78000 and kpis["Events"]["prev"] == 39000
-    assert kpis["Download (avg Mbit/s)"]["v"] == 106.5 and kpis["AI cost"]["v"] == 6.0
+    assert kpis["AI cost"]["v"] == 6.0
     sec = {s["title"]: s for s in data["sections"]}
     assert "Busiest month: December" in sec["The year in short"]["text"] and "Most alerts: January" in sec["The year in short"]["text"]
     assert sec["Detections that fired most"]["rows"][0] == {"rule": "beaconing", "n": 36}
@@ -216,7 +216,7 @@ def test_monthly_figures_and_comparison():
         await db.connect(DSN)
         try:
             pool = db.pool()
-            await pool.execute("TRUNCATE event_rollup, alerts, devices, reports, stats_monthly, blocks, speedtest_results, ai_usage")
+            await pool.execute("TRUNCATE event_rollup, alerts, devices, reports, stats_monthly, blocks, ai_usage")
             tz = timezone.utc
             dims = "(bucket, source, action, proto, interface, direction, dst_port, src_country, severity, src_scope, n)"
             ins = f"INSERT INTO event_rollup {dims} VALUES ($1, $2, $3, 'tcp', 'wan', 'in', $4, $5, 6, 'public', $6)"
@@ -229,7 +229,6 @@ def test_monthly_figures_and_comparison():
             await pool.execute("INSERT INTO alerts (rule, severity, title, fingerprint, created_at) VALUES ('beaconing', 'high', 'x', 'a', $1), "
                                "('beaconing', 'low', 'y', 'b', $1), ('new_device', 'info', 'z', 'c', $2)", nov, dec)
             await pool.execute("INSERT INTO devices (mac, first_seen) VALUES ('aa:bb:cc:dd:ee:09', $1)", nov)
-            await pool.execute("INSERT INTO speedtest_results (ts, down_mbps, up_mbps) VALUES ($1, 90, 20), ($1, 110, 30)", nov)
             s = Settings(timezone="UTC", report_stats_keep_years=1)
             await pool.execute("INSERT INTO stats_monthly (month, key, value) VALUES ('2020-01-01', 'summary', '{}')")
             done = await stats.refresh(s, date(2026, 12, 10))
@@ -240,7 +239,6 @@ def test_monthly_figures_and_comparison():
             assert n["events"] == 147 and n["fw_block"] == 100 and n["fw_pass"] == 40 and n["dns_blocked"] == 7
             assert n["alerts_new"] == 2 and n["alerts_high"] == 1 and n["alerts"]["low"] == 1 and n["new_devices"] == 1
             assert n["top_rules"] == [["beaconing", 2]] and n["top_countries"] == [["CN", 100]] and n["top_ports"] == [[23, 100]]
-            assert n["speed_down"] == 100.0 and n["speed_up"] == 25.0
             assert d["events"] == 302 and d["ids_alerts"] == 2 and d["alerts_new"] == 1
             rid = await stats.create_year_review(2026)
             row = await pool.fetchrow("SELECT kind, title, scope, data FROM reports WHERE id = $1", rid)
@@ -270,7 +268,7 @@ def test_monthly_figures_and_comparison():
             await stats.add_comparison(data, 24, Settings())      # a daily report is not compared
             assert data == {}
         finally:
-            await pool.execute("TRUNCATE event_rollup, alerts, devices, reports, stats_monthly, speedtest_results")
+            await pool.execute("TRUNCATE event_rollup, alerts, devices, reports, stats_monthly")
             await db.close()
     asyncio.run(main())
 

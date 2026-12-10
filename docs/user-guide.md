@@ -8,7 +8,7 @@ A tour of the pages: overview, alerts, dashboards, infrastructure, devices, even
 
 Newer pages have their own chapters: [security checks](security-checks.md) (container vulnerabilities and changes,
 upload volume, custom rules, ATT&CK),
-[tools](tools.md) (speed test, world map, Ctrl+K search, device page and tags, export, PDF and scoped
+[tools](tools.md) (world map, Ctrl+K search, device page and tags, export, PDF and scoped
 reports, statistics, configuration export / import) and the [AI analyst](ai-analyst.md) (triage, proposed actions,
 plain-language search, cost).
 
@@ -53,7 +53,7 @@ plain-language search, cost).
   (what the network's defences see - under the heading *OPNsense*: firewall, DNS, threats, authentication, VPN; under
   *Reverse proxy*: SWAG & CrowdSec), *Detection & response* (ATT&CK matrix, custom rules, blocked addresses, snooze &
   maintenance), *Systems & devices* (the state of each system under its own name: OPNsense, UniFi, Unraid, backups -
-  and the devices on the network), *Tools* (system logs, reports, statistics, speed test, AI analyst) and *Admin*.
+  and the devices on the network), *Tools* (system logs, reports, statistics, AI analyst) and *Admin*.
 * **Dashboards** (one per function, each with KPIs, charts over time, breakdowns, top-N tables and a live log).
   Each live log has a **Local / Non-local** switch for its *From* address: turn one off and the log shows the newest
   events from the other kind (not the same rows with some hidden). Local = private (10/8, 172.16/12, 192.168/16,

@@ -1,100 +1,10 @@
-"""Speed test and world map (speedtest.py, web/infra_routes.py)."""
-import asyncio
+"""World map (web/infra_routes.py)."""
 import json
 import pathlib
 
-import httpx
-import pytest
 
-from lookingglass import speedtest
 from lookingglass.config import Settings
 from lookingglass.web import infra_routes
-
-
-def test_dig_and_units():
-    doc = {"download": {"bandwidth": 12_500_000}, "end": {"streams": [{"bps": 5e8}]}}
-    assert speedtest.dig(doc, "download.bandwidth") == 12_500_000
-    assert speedtest.dig(doc, "end.streams[0].bps") == 5e8
-    assert speedtest.dig(doc, "end.streams[3].bps") is None and speedtest.dig(doc, "nope.x") is None
-    assert speedtest.to_mbps(12_500_000, "byte/s") == 100.0
-    assert speedtest.to_mbps(5e8, "bit/s") == 500.0 and speedtest.to_mbps("x", "bit/s") is None
-    assert speedtest.jitter_of([10, 12, 11]) == 1.5 and speedtest.jitter_of([10]) is None
-
-
-def test_command_output():
-    s = Settings()
-    out = speedtest.parse_command_output(s, 'noise\n' + json.dumps(
-        {"download": {"bandwidth": 12_500_000, "bytes": 100}, "upload": {"bandwidth": 2_500_000, "bytes": 50},
-         "ping": {"latency": 9.123, "jitter": 1.2}, "server": {"name": "Somewhere"}}))
-    assert out["down_mbps"] == 100.0 and out["up_mbps"] == 20.0 and out["ping_ms"] == 9.123
-    assert out["server"] == "Somewhere" and out["bytes_used"] == 150
-    # another program: iperf3-like fields in bits per second
-    s = Settings(speedtest_cmd_download_key="end.sum_received.bits_per_second", speedtest_cmd_download_unit="bit/s",
-                 speedtest_cmd_upload_key="", speedtest_cmd_ping_key="", speedtest_cmd_jitter_key="",
-                 speedtest_cmd_server_key="", speedtest_cmd_bytes_keys="end.sum_received.bytes")
-    out = speedtest.parse_command_output(s, json.dumps({"end": {"sum_received": {"bits_per_second": 9.4e8, "bytes": 7}}}))
-    assert out["down_mbps"] == 940.0 and out["up_mbps"] is None and out["bytes_used"] == 7
-    with pytest.raises(speedtest.SpeedtestError, match="no JSON"):
-        speedtest.parse_command_output(Settings(), "command not found")
-    with pytest.raises(speedtest.SpeedtestError, match="Top-level fields: speed"):
-        speedtest.parse_command_output(Settings(), '{"speed": 1}')
-
-
-def test_schedule():
-    s = Settings(speedtest_enabled=False)
-    assert speedtest.due(s, None, 1000.0, 0)[0] is False
-    s = Settings(speedtest_enabled=True, speedtest_interval_min=60, speedtest_hours="1-6", speedtest_monthly_cap_gb=1)
-    assert speedtest.due(s, None, 1e9, 0, hour=3) == (True, "")
-    ok, why = speedtest.due(s, None, 1e9, 0, hour=12)
-    assert not ok and "allowed hours" in why
-    ok, why = speedtest.due(s, 1e9 - 600, 1e9, 0, hour=3)
-    assert not ok and "50 minute" in why
-    assert speedtest.due(s, 1e9 - 3600, 1e9, 0, delay=300, hour=3)[0] is False  # the random delay
-    ok, why = speedtest.due(s, None, 1e9, 1_000_000_000, hour=3)
-    assert not ok and "monthly limit" in why
-
-
-def test_slow_verdict():
-    assert speedtest.slow_verdict([100, 110, 500], 500, 60, 2) == (True, 300.0)
-    assert speedtest.slow_verdict([400, 110, 100], 500, 60, 2)[0] is False  # the newest is fine again
-    assert speedtest.slow_verdict([100], 500, 60, 2)[0] is False            # not enough tests yet
-    assert speedtest.slow_verdict([None, 100, 90], 500, 60, 2)[0] is True   # a test without this direction is skipped
-    assert speedtest.slow_verdict([1, 1], None, 60, 2) == (False, None)     # nothing to compare with
-
-
-def test_http_method(monkeypatch):
-    seen = {"up": 0, "paths": []}
-
-    async def handler(request: httpx.Request) -> httpx.Response:
-        seen["paths"].append(request.url.path)
-        if request.url.host == "dead.example":
-            raise httpx.ConnectError("refused")
-        if request.method == "POST":
-            seen["up"] += len(await request.aread())
-            return httpx.Response(200)
-        n = int(request.url.params.get("bytes", 0))
-
-        async def body():
-            left = n
-            while left > 0:
-                yield bytes(min(left, 65536))
-                left -= 65536
-        return httpx.Response(200, content=body())
-
-    monkeypatch.setattr(speedtest, "_client", lambda s: httpx.AsyncClient(transport=httpx.MockTransport(handler)))
-    s = Settings(speedtest_download_urls="https://dead.example/d?bytes={bytes}, https://ok.example/d?bytes={bytes}",
-                 speedtest_upload_urls="https://ok.example/up", speedtest_ping_urls="", speedtest_download_mb=2,
-                 speedtest_upload_mb=1, speedtest_streams=2, speedtest_duration_s=5, speedtest_ping_count=3)
-    out = asyncio.run(speedtest.http_test(s))
-    assert out["server"] == "ok.example" and out["down_mbps"] > 0 and out["up_mbps"] > 0 and out["ping_ms"] is not None
-    assert out["detail"]["down_bytes"] == 2_000_000 and seen["up"] == 1_000_000 == out["detail"]["up_bytes"]
-    assert out["bytes_used"] == 3_000_000
-    assert any("dead.example" in t for t in out["detail"]["tried"])  # the first address failed and was skipped
-    s.speedtest_upload_mb = 0
-    assert "up_mbps" not in asyncio.run(speedtest.http_test(s))
-    s.speedtest_download_urls = s.speedtest_upload_urls = ""
-    with pytest.raises(speedtest.SpeedtestError, match="no download or upload address"):
-        asyncio.run(speedtest.http_test(s))
 
 
 def test_world_map_file_and_views():
