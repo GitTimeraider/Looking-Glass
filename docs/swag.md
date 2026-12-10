@@ -14,7 +14,7 @@ server). Read only: nothing is changed in SWAG or CrowdSec.
 | Honeypot | paths, host names, jails or log files you mark as traps | every hit, who it was, what they tried |
 | CrowdSec (Docker) | its Local API (machine login and/or bouncer key) + metrics | alerts with scenario, AS, country, target site / URI, AppSec rule, decisions; active decisions incl. the community blocklist; which logs CrowdSec reads, AppSec counters, which bouncers are alive |
 
-Everything shows up under **Infrastructure › SWAG & CrowdSec** (tabs *Web*, *CrowdSec*, *fail2ban*, *Honeypot*).
+Everything shows up under **Network & servers › SWAG & CrowdSec** (tabs *Web*, *CrowdSec*, *fail2ban*, *Honeypot*).
 SWAG's requests and Docker-CrowdSec's alerts and decisions are also part of the Overview's *SWAG & CrowdSec*
 widgets, the reports, the AI analyst and the web attack / scanner / CrowdSec detections (SWAG's events have program
 `swag`, Docker-CrowdSec's `crowdsec-lapi`). They are kept apart from the OPNsense CrowdSec plugin: *Security ›

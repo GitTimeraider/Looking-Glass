@@ -250,10 +250,10 @@ FIELDS: list[dict[str, Any]] = [
     # ---------------------------------------------------- vulnerabilities ---
     _f("vuln_enabled", "vulns", "Check container packages for known vulnerabilities", "bool",
        "Matches the package list of every image (Settings › Unraid servers › Container packages must be on) against "
-       "the Grype vulnerability database (included in the image, like Syft). Results: Infrastructure › Unraid › "
+       "the Grype vulnerability database (included in the image, like Syft). Results: Network & servers › Unraid › "
        "Vulnerabilities. Needs outbound HTTPS to grype.anchore.io for the database."),
     _f("vuln_alert_mode", "vulns", "Make alerts", "choice",
-       "off = no alerts at all: vulnerabilities are only listed under Infrastructure › Unraid › Vulnerabilities and in "
+       "off = no alerts at all: vulnerabilities are only listed under Network & servers › Unraid › Vulnerabilities and in "
        "the reports. per image = one alert per image listing what counts; per container = one per container; "
        "summary = one alert for everything.", choices=("per image", "per container", "summary", "off")),
     _f("vuln_in_use", "vulns", "Which containers count", "choice",
@@ -329,10 +329,10 @@ FIELDS: list[dict[str, Any]] = [
     # -------------------------------------------------- container changes ---
     _f("drift_enabled", "drift", "Watch containers for risky changes", "bool",
        "Remembers how every container is set up and alerts when that changes. Needs the Docker API of the Unraid "
-       "server (Settings › Unraid servers; the docker-socket-proxy with CONTAINERS=1). Shown under Infrastructure › "
+       "server (Settings › Unraid servers; the docker-socket-proxy with CONTAINERS=1). Shown under Network & servers › "
        "Unraid › Container changes."),
     _f("drift_alerts", "drift", "Make alerts", "bool",
-       "Off = no alerts at all: changes are only listed under Infrastructure › Unraid › Container changes, where they "
+       "Off = no alerts at all: changes are only listed under Network & servers › Unraid › Container changes, where they "
        "stay until you press Accept (or until 'Accept a change by itself after' has passed, when that is above 0)."),
     _f("drift_watch", "drift", "What to watch", "multi",
        "privileged = the container got full access to the host. capabilities = added Linux capabilities. ports = "

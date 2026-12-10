@@ -14,9 +14,9 @@
   <div class="card">
     {% if g == "vulns" %}<p class="small muted">Known vulnerabilities (CVEs) in the packages of your containers, found with
       Grype on the package list Syft makes (Unraid servers › Container packages must be on). Only what is in the final image
-      and matches the image's own distribution counts; everything below narrows it further. Results: Infrastructure › Unraid › Vulnerabilities.</p>{% endif %}
+      and matches the image's own distribution counts; everything below narrows it further. Results: Network &amp; servers › Unraid › Vulnerabilities.</p>{% endif %}
     {% if g == "drift" %}<p class="small muted">Compares every container with the configuration you accepted: privileged mode,
-      capabilities, host network, published ports, sensitive mounts, image. Results and Accept: Infrastructure › Unraid › Container changes.</p>{% endif %}
+      capabilities, host network, published ports, sensitive mounts, image. Results and Accept: Network &amp; servers › Unraid › Container changes.</p>{% endif %}
     {% if g == "exfil" %}<p class="small muted">Learns how much every device normally uploads (UniFi client counters) and
       alerts on far more than that. Per device: Devices › a device › settings (Upload volume: alert / silent / off, own factor and limits).</p>{% endif %}
     {% if g == "custom" %}<p class="small muted">Your own detection rules are made on the Custom rules page (Detection &amp; response › Custom rules).
@@ -38,11 +38,11 @@
       these devices</i> (or Devices › settings for one device).</p>{% endif %}
     {% if g == "backrest" %}<p class="small muted">Reads plans, repositories and every backup run from
       <a href="https://github.com/garethgeorge/backrest" target="_blank" rel="noopener">Backrest</a> (restic) over its
-      API - read only, nothing is changed in Backrest. Shown under Infrastructure › Backups. Repository passwords and
+      API - read only, nothing is changed in Backrest. Shown under Network &amp; servers › Backups. Repository passwords and
       cloud keys from Backrest's configuration are never stored.</p>{% endif %}
     {% if g == "bichon" %}<p class="small muted">Reads the mail accounts, every sync and the archive size from
       <a href="https://github.com/rustmailer/bichon" target="_blank" rel="noopener">Bichon</a> (2.3 or newer) over its
-      API - read only, nothing is changed in Bichon and no mail is read. Shown under Infrastructure › Backups.
+      API - read only, nothing is changed in Bichon and no mail is read. Shown under Network &amp; servers › Backups.
       In Bichon: <i>API tokens</i> › new token with <b>Metrics only</b> ticked, then paste it here.</p>{% endif %}
     {% if g == "swag" %}<p class="small muted">Reads a <a href="https://docs.linuxserver.io/general/swag/" target="_blank"
       rel="noopener">SWAG</a> reverse proxy running in Docker on this server: its nginx access and error logs and its fail2ban

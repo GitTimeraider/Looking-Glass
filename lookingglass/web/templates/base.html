@@ -42,12 +42,12 @@
       <a href="/blocks" class="{{ 'active' if path == '/blocks' }}">Blocked addresses</a>
       <a href="/snooze" class="{{ 'active' if path == '/snooze' }}">Snooze &amp; maintenance</a>
     </div></div>
-    <div class="ngrp"><div class="grp" tabindex="-1">Infrastructure</div><div class="nlinks">
+    <div class="ngrp"><div class="grp" tabindex="-1">Network &amp; servers</div><div class="nlinks">
       <a href="/unifi" class="{{ 'active' if path == '/unifi' }}">UniFi</a>
-      <a href="/unraid" class="{{ 'active' if path in ('/unraid', '/consec') }}">Unraid</a>
       {{ dash_links("swag") }}
-      <a href="/backups" class="{{ 'active' if path == '/backups' }}">Backups</a>
       <a href="/devices" class="{{ 'active' if path in ('/devices', '/device') }}">Devices</a>
+      <a href="/unraid" class="{{ 'active' if path in ('/unraid', '/consec') }}">Unraid</a>
+      <a href="/backups" class="{{ 'active' if path == '/backups' }}">Backups</a>
     </div></div>
     <div class="ngrp"><div class="grp" tabindex="-1">Tools</div><div class="nlinks">
       {{ dash_links("tools") }}

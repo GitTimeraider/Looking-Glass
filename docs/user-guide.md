@@ -51,7 +51,7 @@ plain-language search, cost).
   The UniFi, Unraid and Backups widgets hide themselves while that part is not set up.
 * **Menu**: *General* (overview, alerts, event search over all sources, timeline, world map), *OPNsense* (everything that
   comes from the firewall: system status, firewall, DNS, threats, authentication, VPN), *Detection & response*
-  (ATT&CK matrix, custom rules, blocked addresses, snooze & maintenance), *Infrastructure* (the other systems, each
+  (ATT&CK matrix, custom rules, blocked addresses, snooze & maintenance), *Network & servers* (the other systems, each
   under its own name: UniFi, Unraid, SWAG & CrowdSec, backups - and the devices on the network), *Tools* (system logs, reports, statistics, speed test, AI analyst) and *Admin*.
 * **Dashboards** (one per function, each with KPIs, charts over time, breakdowns, top-N tables and a live log).
   Each live log has a **Local / Non-local** switch for its *From* address: turn one off and the log shows the newest
@@ -91,7 +91,7 @@ plain-language search, cost).
   To measure it, in the OPNsense web UI: *System › Gateways › Configuration* › edit the gateway › untick *Disable
   Gateway Monitoring* and set *Monitor IP* to a public address that answers ping (e.g. `9.9.9.10`). OPNsense then
   routes that address through this gateway, so pick one nothing else needs to reach another way.
-* **Infrastructure › UniFi** – tabs *Overview* (APs / switches online, clients over time per SSID and AP, Wi-Fi
+* **Network & servers › UniFi** – tabs *Overview* (APs / switches online, clients over time per SSID and AP, Wi-Fi
   experience, device load and uplink throughput, health), *Devices* (firmware/updates, uptime, clients, radios, uplink;
   click a switch for its ports with PoE, traffic and errors), *Clients* (filter and sort by name, AP / switch port,
   SSID, signal, traffic and OPNsense security findings of the last 24 hours) and *Neighbouring Wi-Fi* (foreign APs,

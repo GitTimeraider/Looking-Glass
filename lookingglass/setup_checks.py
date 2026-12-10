@@ -400,7 +400,7 @@ async def run(settings: Settings) -> dict[str, Any]:
     br = await db.get_snapshot("backrest:status") or {}
     if not settings.backrest_enabled:
         check("backrest", "Backrest (backups)", "optional", [], "Not configured. Optional: status, history, speed and "
-              "alerts of your Backrest / restic backups under Infrastructure › Backups.",
+              "alerts of your Backrest / restic backups under Network & servers › Backups.",
               ["Looking Glass › Settings › Backrest: the Backrest URL with its port (default 9898), plus a Backrest "
                "username / password when its authentication is on."], link="/settings#backrest")
     elif br.get("ok") is False:
@@ -419,7 +419,7 @@ async def run(settings: Settings) -> dict[str, Any]:
     bi = await db.get_snapshot("bichon:status") or {}
     if not settings.bichon_enabled:
         check("bichon", "Bichon (mail archive)", "optional", [], "Not configured. Optional: sync state, history and "
-              "alerts of your Bichon mail archive under Infrastructure › Backups.",
+              "alerts of your Bichon mail archive under Network & servers › Backups.",
               ["Bichon › API tokens: a new token with 'Metrics only' ticked.",
                "Looking Glass › Settings › Bichon: the Bichon URL with its port (default 15630) and that token."],
               link="/settings#bichon")
@@ -524,7 +524,7 @@ async def _feature_checks(settings: Settings, check: Any) -> None:
         vs = await db.kv_get("vulns:status", {}) or {}
         if vs.get("db_error"):
             check("vulns", "Container vulnerabilities", "action", ["internet"], f"The vulnerability database: {vs['db_error']}",
-                  ["Looking Glass › Infrastructure › Unraid › Vulnerabilities › Update database. The container needs "
+                  ["Looking Glass › Network & servers › Unraid › Vulnerabilities › Update database. The container needs "
                    "internet access for the download."], link="/consec#vulns")
         elif not vs.get("last_run"):
             check("vulns", "Container vulnerabilities", "info", [], "Switched on; waiting for the first check (it needs the "

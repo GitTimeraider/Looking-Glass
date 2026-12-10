@@ -1442,13 +1442,13 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
 
     @app.get("/api/backups")
     async def backups_overview(days: int = Query(30, ge=1, le=400)):
-        """Infrastructure › Backups › Main: every backup job of every tool."""
+        """Network & servers › Backups › Main: every backup job of every tool."""
         from .. import backups
         return await backups.overview(days, settings.timezone or "UTC")
 
     @app.get("/api/backups/backrest")
     async def backups_backrest(days: int = Query(30, ge=1, le=400)):
-        """Infrastructure › Backups › Backrest: plans, repositories, runs with their speed, repository size."""
+        """Network & servers › Backups › Backrest: plans, repositories, runs with their speed, repository size."""
         from .. import backups
         rows = await db.pool().fetch("SELECT key, ts, data FROM snapshots WHERE key LIKE 'backrest:%'")
         snaps = {r["key"].split(":", 1)[1]: r["data"] for r in rows}
@@ -1460,7 +1460,7 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
 
     @app.get("/api/backups/bichon")
     async def backups_bichon(days: int = Query(30, ge=1, le=400)):
-        """Infrastructure › Backups › Bichon: mail accounts with their syncs, archive size over time, Bichon's own
+        """Network & servers › Backups › Bichon: mail accounts with their syncs, archive size over time, Bichon's own
         backup."""
         from .. import backups
         rows = await db.pool().fetch("SELECT key, ts, data FROM snapshots WHERE key LIKE 'bichon:%'")
