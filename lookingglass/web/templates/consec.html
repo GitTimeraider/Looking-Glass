@@ -51,7 +51,7 @@
 {% endblock %}
 {% block scripts %}
 <script>
-let vshow = "counting", vimage = null, voff = 0, vrows = [], vsum = null;
+let vshow = "counting", vimage = null, voff = 0, vrows = [], vgroups = [], vsum = null;
 const names = cs => [...new Set((cs || []).map(c => c.name))].join(", ");
 const SEV_CLASS = ["critical", "high", "medium", "low"];
 const sevBadge = s => `<span class="badge ${SEV_CLASS.includes(s) ? s : "info"}">${LG.esc(s || "?")}</span>`;
@@ -120,20 +120,31 @@ async function vload(append) {
   let d; try { d = await LG.api("/api/vulns?" + p); } catch (e) { document.getElementById("v-list").innerHTML = `<div class="empty bad">${LG.esc(e.message)}</div>`; return; }
   vrows = vrows.concat(d.rows); voff = vrows.length;
   document.getElementById("v-more").hidden = vrows.length >= d.total;
-  document.getElementById("info").textContent = `${LG.num(d.total)} in this list`;
-  const keyOf = r => `${r.image_key}|${r.vuln_id}|${r.package}|${r.version}`;
+  // one vulnerability usually hits several packages built from the same source (mariadb-client, mariadb-common, ...):
+  // one line per vulnerability and image, with those packages listed in it
+  const keyOf = r => `${r.image_key}|${r.vuln_id}`;
+  const byKey = new Map();
+  for (const r of vrows) { const g = byKey.get(keyOf(r)); if (g) g.pkgs.push(r); else byKey.set(keyOf(r), { ...r, pkgs: [r] }); }
+  vgroups = [...byKey.values()];
+  for (const g of vgroups) { g.counts = g.pkgs.some(x => x.counts);
+    g.fix_versions = [...new Set(g.pkgs.map(x => x.fix_versions).filter(Boolean))].join(", ");
+    g.why_not = [...new Set(g.pkgs.filter(x => !x.counts).map(x => x.why_not || (x.fixed_at ? "solved" : "")).filter(Boolean))].join("; "); }
+  document.getElementById("info").textContent = vgroups.length === vrows.length ? `${LG.num(d.total)} in this list`
+    : `${LG.num(vgroups.length)} vulnerabilities in ${LG.num(vrows.length)} packages${vrows.length < d.total ? ` (of ${LG.num(d.total)})` : ""}`;
   LG.table("#v-list", [
     { k: "image_key", raw: true, l: `<input type="checkbox" id="v-all" title="Select every vulnerability shown">`,
       f: (v, r) => `<input type="checkbox" class="v-sel" data-k="${LG.esc(keyOf(r))}" ${vsel.has(keyOf(r)) ? "checked" : ""} aria-label="Select ${LG.esc(r.vuln_id)}">` },
     { k: "vuln_id", l: "Vulnerability", f: (v, r) => `${r.url ? `<a href="${LG.esc(r.url)}" target="_blank" rel="noopener">${LG.esc(v)}</a>` : LG.esc(v)}${r.kev ? ` <span class="badge critical" title="On CISA's Known Exploited Vulnerabilities list">KEV</span>` : ""}<div class="small muted cell-clip" title="${LG.esc(r.description || "")}">${LG.esc((r.description || "").slice(0, 110))}</div>` },
     { k: "severity", l: "Severity", f: (v, r) => `${sevBadge(v)}<div class="small muted">${r.cvss != null ? "CVSS " + r.cvss : ""}${r.epss != null ? ` · EPSS ${r.epss}%` : ""}</div>` },
-    { k: "package", l: "Package", f: (v, r) => `<b>${LG.esc(v)}</b> ${LG.esc(r.version)}<div class="small muted">${LG.esc(r.pkg_type || "")} · ${LG.esc(r.match_type || "")}${r.locations ? ` · ${LG.esc(r.locations.split(", ")[0])}` : ""}</div>` },
+    { k: "package", l: "Package", f: (v, r) => r.pkgs.slice(0, 4).map(x => `<div><b>${LG.esc(x.package)}</b> ${LG.esc(x.version)}</div>`).join("") +
+        (r.pkgs.length > 4 ? `<div class="small" title="${LG.esc(r.pkgs.slice(4).map(x => x.package + " " + x.version).join("\n"))}">+ ${r.pkgs.length - 4} more package${r.pkgs.length === 5 ? "" : "s"}</div>` : "") +
+        `<div class="small muted">${LG.esc(r.pkg_type || "")} · ${LG.esc(r.match_type || "")}${r.locations ? ` · ${LG.esc(r.locations.split(", ")[0])}` : ""}</div>` },
     { k: "fix_state", l: "Fix", f: (v, r) => r.fix_versions ? `<span class="ok-msg">${LG.esc(r.fix_versions)}</span>` : `<span class="muted">${LG.esc((v || "").replace("-", " "))}</span>` },
     { k: "image", l: "Image", f: (v, r) => `${LG.esc(v)}<div class="small muted">${LG.esc(names(r.containers))}</div>` },
     { k: "first_seen", l: vshow === "fixed" ? "Solved" : "First seen", f: (v, r) => LG.ago(vshow === "fixed" ? r.fixed_at : v) },
-    ...(vshow === "counting" ? [] : [{ k: "why_not", l: "Why it does not count", f: (v, r) => r.counts ? "" : `<span class="small">${LG.esc(v || (r.fixed_at ? "solved" : ""))}</span>` }]),
-  ], vrows, vshow === "counting" ? "Nothing counts right now." : "Nothing.");
-  const shown = new Set(vrows.map(keyOf));
+    ...(vshow === "counting" ? [] : [{ k: "why_not", l: "Why it does not count", f: v => `<span class="small">${LG.esc(v || "")}</span>` }]),
+  ], vgroups, vshow === "counting" ? "Nothing counts right now." : "Nothing.");
+  const shown = new Set(vgroups.map(keyOf));
   for (const k of [...vsel]) if (!shown.has(k)) vsel.delete(k);
   document.querySelectorAll(".v-sel").forEach(c => c.onchange = () => { c.checked ? vsel.add(c.dataset.k) : vsel.delete(c.dataset.k); vbar(); });
   const all = document.getElementById("v-all");
@@ -141,7 +152,7 @@ async function vload(append) {
   vbar();
 }
 const vsel = new Set();
-const vpicked = () => vrows.filter(r => vsel.has(`${r.image_key}|${r.vuln_id}|${r.package}|${r.version}`));
+const vpicked = () => vgroups.filter(r => vsel.has(`${r.image_key}|${r.vuln_id}`));
 function vbar() {
   const n = vsel.size, boxes = [...document.querySelectorAll(".v-sel")], all = document.getElementById("v-all");
   if (all) { all.checked = n > 0 && boxes.every(c => c.checked); all.indeterminate = n > 0 && !all.checked; }
@@ -169,7 +180,7 @@ document.getElementById("v-ign").onclick = async () => {
 {% if ai_enabled %}
 document.getElementById("v-ask").onclick = () => {
   const rows = vpicked().slice(0, 25);
-  const lines = rows.map(r => `- ${r.vuln_id}: ${r.package} ${r.version} (${r.pkg_type || "?"}) in image ${r.image}${names(r.containers) ? " (container " + names(r.containers) + ")" : ""}, ` +
+  const lines = rows.map(r => `- ${r.vuln_id}: ${r.pkgs.slice(0, 6).map(x => x.package + " " + x.version).join(", ")}${r.pkgs.length > 6 ? " and " + (r.pkgs.length - 6) + " more packages" : ""} (${r.pkg_type || "?"}) in image ${r.image}${names(r.containers) ? " (container " + names(r.containers) + ")" : ""}, ` +
     `severity ${r.severity || "?"}${r.cvss != null ? ", CVSS " + r.cvss : ""}${r.epss != null ? ", EPSS " + r.epss + "%" : ""}${r.kev ? ", on the KEV list" : ""}, fix: ${r.fix_versions || (r.fix_state || "unknown")}`);
   const q = `Look at ${rows.length === 1 ? "this vulnerability" : "these " + rows.length + " vulnerabilities"} that Looking Glass found in my Unraid containers (table vuln_findings):\n` + lines.join("\n") +
     `${vsel.size > rows.length ? `\n(and ${vsel.size - rows.length} more that I selected)` : ""}\n\nFor each: what is it, can it really be reached or exploited the way this container is set up and exposed on my network, ` +
