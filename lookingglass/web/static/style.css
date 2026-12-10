@@ -748,3 +748,19 @@ dialog.pal::backdrop { background: rgba(0, 0, 0, .45); }
 .geo-c.dot { stroke: var(--panel); stroke-width: .6; }
 .geo-ramp { display: inline-block; width: 120px; height: 8px; border-radius: 4px;
   background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 18%, var(--geo-land)), var(--accent)); }
+
+/* --------------------------------------------------------- AI additions --- */
+.msg.proposal { border-left: 3px solid var(--accent); }
+.msg.proposal.approved { border-left-color: var(--ok); } .msg.proposal.failed { border-left-color: var(--bad); }
+.msg.proposal.dismissed { border-left-color: var(--muted); opacity: .8; }
+.proposal-what { font-weight: 600; margin: 4px 0; }
+.proposal-act { margin-top: 8px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.triage { border-left: 3px solid var(--muted); padding: 6px 10px; margin: 8px 0; background: var(--panel2); }
+.triage.benign { border-left-color: var(--ok); } .triage.attention { border-left-color: var(--warn); }
+.triage.malicious { border-left-color: var(--bad); }
+.triage ul { margin: 4px 0 4px 18px; padding: 0; }
+.tri-pill { font-size: 11px; padding: 1px 6px; border-radius: 9px; border: 1px solid var(--border); white-space: nowrap; }
+.tri-pill.benign { color: var(--ok); border-color: var(--ok); } .tri-pill.attention { color: var(--warn); border-color: var(--warn); }
+.tri-pill.malicious { color: var(--bad); border-color: var(--bad); }
+.ask-row { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
+.ask-row input { flex: 1; min-width: 260px; }

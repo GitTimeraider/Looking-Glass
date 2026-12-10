@@ -238,9 +238,13 @@ class FeatureSettings(BaseSettings):
     ai_triage_instructions: str = ""
     ai_triage_benign: str = "nothing"
     ai_triage_hold_mail_min: int = 0
+    ai_triage_privacy: str = "follow"  # follow (the general privacy mode) / on / off
+    ai_triage_mail: bool = True  # the verdict in notification mails
     ai_actions: bool = True
     ai_actions_allowed: str = "block, snooze, mute filter, close alert, change severity"
     ai_nl_search: bool = True
+    ai_nl_privacy: str = "follow"
+    ai_nl_devices: bool = True  # send the device names + addresses along, so "the TV" can be resolved
     ai_price_in: str = "0"
     ai_price_out: str = "0"
     ai_currency: str = "$"
@@ -625,14 +629,27 @@ FIELDS: list[dict[str, Any]] = [
     _f("ai_triage_hold_mail_min", "ai", "Hold notification mails for the verdict (minutes)", "int",
        "A mail about an alert that will be triaged waits at most this long so it can include the verdict. 0 = "
        "mails are never held.", min=0, max=60),
+    _f("ai_triage_privacy", "ai", "Triage: privacy mode", "choice",
+       "follow = as the general switch 'Privacy mode' above. on / off = for automatic triage alone, whatever the "
+       "general switch says - e.g. privacy mode on for triage (it runs unattended over all your alerts) while your "
+       "own conversations go without. The verdict you read always shows the real names and addresses.",
+       choices=("follow", "on", "off")),
+    _f("ai_triage_mail", "ai", "Triage: put the verdict in notification mails", "bool", ""),
     _f("ai_actions", "ai", "Let the AI propose actions", "bool",
        "In a conversation the analyst can propose to block an address, snooze, mute, re-rate or close alerts. "
        "Nothing happens until you press Approve on the proposal."),
-    _f("ai_actions_allowed", "ai", "Actions it may propose", "multi", "",
+    _f("ai_actions_allowed", "ai", "Actions it may propose", "multi",
+       "Proposals are made inside a conversation, so they follow that conversation's privacy mode: the AI only sees "
+       "the pseudonyms, and the card (and Approve) use the real address.",
        choices=("block", "snooze", "mute filter", "close alert", "change severity")),
     _f("ai_nl_search", "ai", "Event search in plain language", "bool",
        "Event search › Ask: 'what did the TV do last night' is turned into the search fields by the AI."),
-    _f("ai_price_in", "ai", "Price per million input tokens", "str", "For the cost counter (AI Analyst › Usage). 0 = "
+    _f("ai_nl_privacy", "ai", "Plain-language search: privacy mode", "choice",
+       "follow = as the general switch 'Privacy mode'. on / off = for this feature alone.", choices=("follow", "on", "off")),
+    _f("ai_nl_devices", "ai", "Plain-language search: send the device list", "bool",
+       "The names and addresses of your devices go along with the question, so 'the TV' can be turned into its "
+       "address (pseudonymized in privacy mode). Off = only the question is sent; name devices by address then."),
+    _f("ai_price_in", "ai", "Price per million input tokens", "str", "For the cost counter (Tools › AI usage & cost). 0 = "
        "count tokens only.", placeholder="3"),
     _f("ai_price_out", "ai", "Price per million output tokens", "str", "", placeholder="15"),
     _f("ai_currency", "ai", "Currency sign", "str", "", placeholder="$"),

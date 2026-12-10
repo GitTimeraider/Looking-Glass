@@ -354,7 +354,7 @@ async def run_ai_summary(analyst, report_id: int) -> None:
         return
     await db.pool().execute("UPDATE reports SET ai_state = 'running', ai_error = NULL WHERE id = $1", report_id)
     try:
-        summary = await analyst.analyse(row["period_h"], row["data"])
+        summary = await analyst.analyse(row["period_h"], row["data"], ref=report_id)
         await db.pool().execute("UPDATE reports SET ai_summary = $2, ai_state = 'done', ai_error = NULL WHERE id = $1",
                                 report_id, summary)
     except Exception as exc:  # noqa: BLE001

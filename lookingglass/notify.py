@@ -135,9 +135,12 @@ def compose(rule: dict[str, Any], alerts: list[dict[str, Any]], link: str, s: Se
         seen = a.get("last_seen")
         when = f"{local_time(s, seen, date=True)} ({s.timezone or 'UTC'})" if s and isinstance(seen, datetime) else ""
         url = f"{base}/alerts#{a['id']}" if base else ""
+        from . import ai_triage
+        verdict = ai_triage.mail_line(s, a) if s else ""
         lines.append(f"[{a['severity'].upper()}] {a['title']}\n" + (f"  Time: {when}\n" if when else "") +
                      (f"  Device: {where}\n" if where else "") +
-                     (f"  Why: {why}\n" if why else "") + (f"  {url}\n" if url else ""))
+                     (f"  Why: {why}\n" if why else "") + (f"  AI triage: {verdict}\n" if verdict else "") +
+                     (f"  {url}\n" if url else ""))
         colour = {"critical": "#a21caf", "high": "#b91c1c", "medium": "#b45309", "low": "#0e7490", "info": "#475569"}[a["severity"]]
         title = html.escape(a["title"])
         rows.append(
@@ -146,7 +149,9 @@ def compose(rule: dict[str, Any], alerts: list[dict[str, Any]], link: str, s: Se
             f'<td style="padding:6px 8px">{f"<a href={html.escape(url)!r}>{title}</a>" if url else title}'
             + (f'<div style="color:#555;font-size:12px">{html.escape(" · ".join(x for x in (when, where) if x))}</div>'
                if when or where else "")
-            + (f'<div style="color:#555;font-size:12px">Why: {html.escape(why)}</div>' if why else "") + "</td></tr>")
+            + (f'<div style="color:#555;font-size:12px">Why: {html.escape(why)}</div>' if why else "")
+            + (f'<div style="color:#333;font-size:12px"><b>AI triage:</b> {html.escape(verdict)}</div>' if verdict else "")
+            + "</td></tr>")
     name = rule.get("name") or f"rule #{rule['id']}"
     text = (f"Looking Glass - notification rule “{name}”\n\n" + "\n".join(lines) +
             (f"\nAll alerts: {base}/alerts\n" if base else "") +
@@ -173,6 +178,9 @@ async def run_once(s: Settings) -> int:
     from . import snooze
     snoozed = await snooze.covering(alerts)
     alerts = [a for a in alerts if a["id"] not in snoozed]
+    # an alert the AI analyst is about to triage waits a few minutes, so its mail can carry the verdict (off by default)
+    from . import ai_triage
+    alerts = [a for a in alerts if not ai_triage.hold_mail(s, {**a, "data": a.get("data") or {}})]
     link = s.mail_link_url or s.public_url
     sent = 0
     now = datetime.now(timezone.utc)

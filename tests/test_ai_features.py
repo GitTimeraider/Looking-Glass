@@ -1,0 +1,322 @@
+"""AI additions: usage & cost, automatic triage, proposed actions, plain-language search - and that each of them goes
+through privacy mode (ai.py, ai_usage.py, ai_triage.py, ai_actions.py, ai_search.py)."""
+import asyncio
+import json
+import os
+from datetime import datetime, timedelta, timezone
+
+import httpx
+import pytest
+
+from lookingglass import ai, ai_actions, ai_search, ai_triage, ai_usage, db, privacy
+from lookingglass.config import Settings
+
+DSN = os.environ.get("TEST_DATABASE_URL")
+
+
+def settings(**kw) -> Settings:
+    return Settings(ai_base_url="http://ai.test/v1", ai_api_key="k", ai_model="test-model", ai_stream=False, **kw)
+
+
+# ------------------------------------------------------------------ usage ---
+def test_usage_numbers():
+    s = settings(ai_price_in="3", ai_price_out="15")
+    assert ai_usage.cost_of(s, 1_000_000, 100_000) == 4.5
+    assert ai_usage.cost_of(settings(), 1_000_000, 1_000_000) == 0
+    assert ai_usage.read_usage({"prompt_tokens": 10, "completion_tokens": 4}) == (10, 4)
+    assert ai_usage.read_usage({"input_tokens": 7, "output_tokens": 2}) == (7, 2)   # Anthropic-style names
+    assert ai_usage.read_usage({}) is None and ai_usage.read_usage(None) is None
+    tin, tout = ai_usage.estimate([{"role": "user", "content": "x" * 400}], {"content": "y" * 80})
+    assert 100 <= tin <= 120 and tout == 20
+
+
+# ----------------------------------------------------------------- triage ---
+def test_triage_selection():
+    s = settings(ai_triage=True, ai_triage_min_severity="high", ai_triage_skip_rules="new_device",
+                 ai_triage_rules="", ai_triage_internal_only=False)
+    assert ai_triage.wanted(s, {"severity": "critical", "rule": "beaconing"}) == (True, "")
+    assert ai_triage.wanted(s, {"severity": "medium", "rule": "beaconing"})[0] is False
+    assert ai_triage.wanted(s, {"severity": "high", "rule": "new_device"})[1] == "rule on the skip list"
+    s.ai_triage_rules = "attack_chain"
+    assert ai_triage.wanted(s, {"severity": "high", "rule": "beaconing"})[1] == "rule not on the list"
+    s.ai_triage_rules, s.ai_triage_internal_only = "", True
+    assert ai_triage.wanted(s, {"severity": "high", "rule": "x", "src_ip": "192.168.1.5"})[0]
+    assert not ai_triage.wanted(s, {"severity": "high", "rule": "x", "src_ip": "203.0.113.5"})[0]
+    assert not ai_triage.wanted(s, {"severity": "high", "rule": "x", "src_ip": None})[0]
+    # again only when the severity rose since the verdict
+    a = {"severity": "critical", "data": {"triage": {"severity": "high", "verdict": "needs attention"}}}
+    assert ai_triage.needs_retriage(s, a)
+    assert not ai_triage.needs_retriage(s, {**a, "severity": "high"})
+    s.ai_triage_retriage = False
+    assert not ai_triage.needs_retriage(s, a)
+
+
+def test_triage_verdict_parsing():
+    text = 'I looked at it {"not": "this"}.\n```json\n{"verdict": "Likely Benign", "confidence": "HIGH", ' \
+           '"summary": "A backup job.", "why": ["nightly", "same host"], "next": "nothing"}\n```'
+    v = ai_triage.parse_verdict(text)
+    assert v == {"verdict": "likely benign", "confidence": "high", "summary": "A backup job.",
+                 "why": ["nightly", "same host"], "next": ["nothing"]}
+    v = ai_triage.parse_verdict('{"verdict": "probably malicious!", "confidence": "sure"}')
+    assert v["verdict"] == "likely malicious" and v["confidence"] == "low"
+    assert ai_triage.parse_verdict('{"verdict": "unclear"}')["verdict"] == "needs attention"
+    with pytest.raises(ValueError):
+        ai_triage.parse_verdict("I could not decide.")
+
+
+def test_triage_mail_hold_and_line():
+    now = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+    fresh = {"severity": "high", "rule": "beaconing", "data": {}, "created_at": now - timedelta(minutes=2)}
+    s = settings(ai_triage=True, ai_triage_hold_mail_min=5)
+    assert ai_triage.hold_mail(s, fresh, now)
+    assert not ai_triage.hold_mail(s, {**fresh, "created_at": now - timedelta(minutes=6)}, now)   # never longer
+    assert not ai_triage.hold_mail(s, {**fresh, "data": {"triage": {"error": "x"}}}, now)          # it has an answer
+    assert not ai_triage.hold_mail(s, {**fresh, "severity": "low"}, now)                           # not triaged anyway
+    assert not ai_triage.hold_mail(settings(ai_triage=True), fresh, now)                           # off by default
+    assert not ai_triage.hold_mail(settings(ai_triage=False, ai_triage_hold_mail_min=5), fresh, now)
+    a = {"data": {"triage": {"verdict": "likely benign", "confidence": "high", "summary": "A backup."}}}
+    assert ai_triage.mail_line(s, a) == "likely benign (high confidence) - A backup."
+    assert ai_triage.mail_line(settings(ai_triage_mail=False), a) == "" and ai_triage.mail_line(s, {"data": {}}) == ""
+
+
+# ---------------------------------------------------------------- actions ---
+def test_actions_allowed_and_validation():
+    s = settings(block_alias="LG_block", opnsense_url="https://192.168.1.1", opnsense_api_key="k", opnsense_api_secret="s")
+    assert set(ai_actions.allowed(s)) == {"block", "snooze", "mute_filter", "close_alert", "change_severity"}
+    assert ai_actions.allowed(settings(ai_actions=False)) == [] and ai_actions.tool(settings(ai_actions=False)) is None
+    only = settings(ai_actions_allowed="snooze, close alert")
+    assert ai_actions.allowed(only) == ["snooze", "close_alert"]
+    assert ai_actions.tool(only)["function"]["parameters"]["properties"]["action"]["enum"] == ["snooze", "close_alert"]
+    with pytest.raises(ValueError, match="may not be proposed"):
+        ai_actions.validate(only, "block", {"ip": "203.0.113.7"})
+    p, summary = ai_actions.validate(s, "block", {"ip": "203.0.113.7", "hours": 4})
+    assert p == {"ip": "203.0.113.7", "hours": 4.0, "quarantine": False} and summary == "Block 203.0.113.7 for 4 hour(s)"
+    with pytest.raises(ValueError, match="OPNsense itself"):
+        ai_actions.validate(s, "block", {"ip": "192.168.1.1"})
+    with pytest.raises(ValueError, match="quarantine is not set up"):
+        ai_actions.validate(s, "block", {"ip": "192.168.1.50", "quarantine": True})
+    with pytest.raises(ValueError, match="not set up"):
+        ai_actions.validate(settings(), "block", {"ip": "203.0.113.7"})
+    p, summary = ai_actions.validate(s, "snooze", {"minutes": 60, "rules": ["port_scan"], "networks": "192.168.1.5"})
+    assert p["rules"] == ["port_scan"] and "60 minute" in summary
+    with pytest.raises(ValueError, match="silencing everything"):
+        ai_actions.validate(s, "snooze", {"minutes": 60})
+    with pytest.raises(ValueError, match="unknown rule"):
+        ai_actions.validate(s, "snooze", {"minutes": 60, "rules": ["no_such_rule"]})
+    f, summary = ai_actions.validate(s, "mute_filter", {"rules": ["port_scan"], "networks": ["192.168.1.5"], "name": "scanner"})
+    assert f["action"] == "suppress" and f["rules"] == ["port_scan"] and summary.startswith("Stop alerts")
+    again, _ = ai_actions.validate(s, "mute_filter", f)   # what is stored can be checked again when it is approved
+    assert again == f
+    with pytest.raises(ValueError, match="at least one rule"):
+        ai_actions.validate(s, "mute_filter", {"networks": "192.168.1.5"})
+    assert ai_actions.validate(s, "close_alert", {"alert_ids": [3, "4"]})[0] == {"alert_ids": [3, 4], "reason": "resolved"}
+    with pytest.raises(ValueError):
+        ai_actions.validate(s, "change_severity", {"alert_ids": [3], "severity": "urgent"})
+    # the tool: a bad proposal goes back to the model as an error, a good one waits for the user
+    out = json.loads(asyncio.run(ai_actions.propose(s, {"action": "block", "params": {"ip": "nonsense"}, "reason": "x"})))
+    assert "not proposed" in out["error"]
+    out = json.loads(asyncio.run(ai_actions.propose(s, {"action": "block", "params": {"ip": "203.0.113.7"}, "reason": "scanner"})))
+    assert out["status"] == "pending" and out["proposal"]["reason"] == "scanner"
+    msgs = [{"role": "tool", "tool_call_id": "c1", "content": json.dumps(out)}, {"role": "tool", "tool_call_id": "c2", "content": "[]"}]
+    assert ai_actions.find(msgs, "c1")[0] == 0 and ai_actions.find(msgs, "c2") is None and ai_actions.find(msgs, "zz") is None
+
+
+# ----------------------------------------------------------------- search ---
+def test_search_fields_are_checked():
+    out = ai_search.parse('Sure! {"ip": "192.168.1.50", "hours": 12, "source": "firewall", "action": "block", "port": "443", '
+                          '"country": "cn", "evil": "DROP TABLE", "direction": "sideways", "explain": "The TV, last night"}')
+    assert out["filters"] == {"hours": 12.0, "port": 443, "ip": "192.168.1.50", "source": "firewall", "action": "block",
+                              "country": "CN"}
+    assert out["explain"] == "The TV, last night"
+    assert ai_search.parse('{"q": "error"}')["filters"] == {"q": "error", "hours": 24.0}
+    assert ai_search.clean({"ip": "192.168.1.0/24", "hours": 99999})["filters"] == {"ip": "192.168.1.0/24", "hours": 24.0}
+    with pytest.raises(ValueError, match="cannot be searched"):
+        ai_search.parse('{"explain": "This cannot be searched for"}')
+    with pytest.raises(ValueError):
+        ai_search.parse("no json here")
+
+
+# ------------------------------------------- everything through privacy mode ---
+class FakeAI:
+    """An OpenAI-compatible endpoint: records what it is sent, answers from a script."""
+
+    def __init__(self, answers):
+        self.answers, self.sent = list(answers), []
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        self.sent.append(body)
+        msg = self.answers.pop(0)
+        msg = msg(body) if callable(msg) else msg
+        return httpx.Response(200, json={"choices": [{"message": {"role": "assistant", **msg}}],
+                                         "usage": {"prompt_tokens": 100, "completion_tokens": 20}})
+
+
+REAL_CLIENT = httpx.AsyncClient
+
+
+def patch_http(monkeypatch, fake):
+    real = REAL_CLIENT
+
+    def client(*a, **kw):
+        kw.pop("transport", None)
+        return real(*a, transport=httpx.MockTransport(fake.handler), **kw)
+    monkeypatch.setattr(ai.httpx, "AsyncClient", client)
+
+
+@pytest.mark.skipif(not DSN, reason="TEST_DATABASE_URL not set")
+def test_ai_features_use_privacy_mode(monkeypatch):
+    async def main():
+        await db.connect(DSN)
+        try:
+            pool = db.pool()
+            await pool.execute("TRUNCATE alerts, ai_usage, ai_chats, blocks, ai_pseudonyms, devices")
+            await pool.execute("INSERT INTO devices (mac, ip, hostname) VALUES ('aa:bb:cc:dd:ee:01', '192.168.1.50', 'annas-laptop')")
+            privacy.invalidate()
+            aid = await pool.fetchval(
+                "INSERT INTO alerts (rule, severity, title, fingerprint, src_ip, description) VALUES "
+                "('beaconing', 'high', 'Beaconing from 192.168.1.50', 't1', '192.168.1.50', 'annas-laptop calls out every 60 s') RETURNING id")
+
+            # ---- plain-language search: general privacy off, forced ON for this feature
+            s = settings(ai_privacy=False, ai_nl_privacy="on", ai_price_in="3", ai_price_out="15")
+            analyst = ai.Analyst(s)
+
+            def nl_answer(body):
+                user = body["messages"][-1]["content"]
+                fake_ip = next(line.split(" = ")[1] for line in user.splitlines()[1:] if " = " in line and "192.168.1.50" not in line)
+                return {"content": json.dumps({"ip": fake_ip, "hours": 12, "explain": "that device"})}
+            fake = FakeAI([nl_answer])
+            patch_http(monkeypatch, fake)
+            out = await ai_search.ask(analyst, s, "what did annas-laptop do last night")
+            sent = json.dumps(fake.sent[0])
+            assert "192.168.1.50" not in sent and "annas-laptop" not in sent      # only pseudonyms left the building
+            assert "tools" not in fake.sent[0]                                    # it can only fill in fields
+            assert out["filters"]["ip"] == "192.168.1.50" and out["private"] is True  # and the answer is translated back
+            # the same with privacy off for the feature: the real values are sent
+            s.ai_nl_privacy = "off"
+            fake = FakeAI([{"content": '{"ip": "192.168.1.50", "explain": "x"}'}])
+            patch_http(monkeypatch, fake)
+            out = await ai_search.ask(analyst, s, "what did annas-laptop do")
+            assert "annas-laptop" in json.dumps(fake.sent[0]) and out["private"] is False
+            # ... and without the device list when that is switched off
+            s.ai_nl_devices = False
+            fake = FakeAI([{"content": '{"q": "x", "explain": "x"}'}])
+            patch_http(monkeypatch, fake)
+            await ai_search.ask(analyst, s, "errors today")
+            assert "192.168.1.50" not in json.dumps(fake.sent[0])
+
+            # ---- triage: follows the general switch (on here)
+            s = settings(ai_privacy=True, ai_triage=True, ai_triage_privacy="follow", ai_triage_benign="acknowledge", ai_triage_delay_min=0,
+                         ai_price_in="3", ai_price_out="15")
+            analyst = ai.Analyst(s)
+            verdict = {"verdict": "likely benign", "confidence": "high", "summary": "PLACEHOLDER is a backup client.",
+                       "why": ["regular"], "next": []}
+
+            def final(body):
+                # the model only knows the pseudonym: it answers with the address it was shown
+                tool_result = next(m["content"] for m in body["messages"] if m.get("role") == "tool")
+                import re
+                fake_ip = re.search(r"\b\d+\.\d+\.\d+\.\d+\b", tool_result).group(0)
+                return {"content": json.dumps({**verdict, "summary": f"{fake_ip} is a backup client."})}
+            fake = FakeAI([{"content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {
+                "name": "alert_detail", "arguments": json.dumps({"alert_id": aid})}}]}, final])
+            patch_http(monkeypatch, fake)
+            assert (await ai_triage.candidates(s))[0]["id"] == aid
+            res = await ai_triage.triage(analyst, s, aid)
+            sent = json.dumps(fake.sent)
+            assert "192.168.1.50" not in sent and "annas-laptop" not in sent
+            assert not any(t["function"]["name"] == "propose_action" for t in fake.sent[0]["tools"])  # triage never acts
+            assert res["verdict"] == "likely benign" and res["private"] is True and res["acknowledged"] is True
+            assert res["summary"] == "192.168.1.50 is a backup client."            # shown with the real address
+            row = await pool.fetchrow("SELECT status, data FROM alerts WHERE id = $1", aid)
+            assert row["status"] == "acknowledged" and row["data"]["triage"]["verdict"] == "likely benign"
+            assert "triage_running" not in row["data"]
+            assert await ai_triage.candidates(s) == []                              # once
+            # forced off for triage alone: the real values go out
+            await pool.execute("UPDATE alerts SET status = 'open', data = '{}' WHERE id = $1", aid)
+            s.ai_triage_privacy = "off"
+            fake = FakeAI([{"content": json.dumps(verdict)}])
+            patch_http(monkeypatch, fake)
+            res = await ai_triage.triage(analyst, s, aid, manual=True)
+            assert "192.168.1.50" not in json.dumps(fake.sent[0]["messages"][0])     # (the system prompt has no data)
+            assert res["private"] is False and "acknowledged" not in res            # by hand: never acknowledged for you
+            # a failure is stored, not retried for ever
+            await pool.execute("UPDATE alerts SET status = 'open', data = '{}' WHERE id = $1", aid)
+            fake = FakeAI([{"content": "no idea"}])
+            patch_http(monkeypatch, fake)
+            res = await ai_triage.triage(analyst, s, aid)
+            assert "no verdict" in res["error"] and await ai_triage.candidates(s) == []
+
+            # ---- proposed actions in a conversation, privacy mode on
+            s = settings(ai_privacy=True, block_alias="LG_block", opnsense_url="https://192.168.1.1", opnsense_api_key="k",
+                         opnsense_api_secret="s", quarantine_alias="LG_q")
+            analyst = ai.Analyst(s)
+
+            def propose(body):
+                user = body["messages"][1]["content"]                       # the question, as the model sees it
+                fake_ip = user.split("device ")[1].split(" ")[0]
+                assert fake_ip != "192.168.1.50"
+                return {"content": "", "tool_calls": [{"id": "p1", "type": "function", "function": {
+                    "name": "propose_action", "arguments": json.dumps(
+                        {"action": "block", "params": {"ip": fake_ip, "hours": 0, "quarantine": True}, "reason": "beaconing"})}}]}
+            fake = FakeAI([propose, {"content": "I proposed to quarantine it."}])
+            patch_http(monkeypatch, fake)
+            new = await analyst.chat([], "Should device 192.168.1.50 be cut off?")
+            assert any(t["function"]["name"] == "propose_action" for t in fake.sent[0]["tools"])
+            assert "Approve / Dismiss" in fake.sent[0]["messages"][0]["content"]
+            card = json.loads(next(m["content"] for m in new if m["role"] == "tool"))
+            assert card["status"] == "pending" and card["proposal"]["params"]["ip"] == "192.168.1.50"  # the real address
+            assert "192.168.1.50" not in json.dumps(fake.sent[1]["messages"][1:])   # the card goes back pseudonymized
+            chat_id = await pool.fetchval("INSERT INTO ai_chats (title, messages) VALUES ('t', $1) RETURNING id", new)
+            # dismiss: nothing happens, and it cannot be decided twice
+            out = await ai_actions.decide(s, chat_id, "p1", False, "me", None)
+            assert out["status"] == "dismissed" and await pool.fetchval("SELECT count(*) FROM blocks") == 0
+            with pytest.raises(ValueError, match="already dismissed"):
+                await ai_actions.decide(s, chat_id, "p1", True, "me", None)
+            with pytest.raises(LookupError):
+                await ai_actions.decide(s, chat_id, "nope", True, "me", None)
+            # approve: runs through the normal blocking code (here: OPNsense is unreachable, the block is stored)
+            await pool.execute("UPDATE ai_chats SET messages = $2 WHERE id = $1", chat_id, new)
+            from lookingglass import blocking
+
+            class Alias:
+                def __init__(self, s, client=None):
+                    self.name = ""
+
+                async def add(self, a):
+                    pass
+
+                async def close(self):
+                    pass
+            monkeypatch.setattr(blocking, "Alias", Alias)
+            out = await ai_actions.decide(s, chat_id, "p1", True, "me", None)
+            assert out["status"] == "approved" and out["result"]["kind"] == "quarantine"
+            b = await pool.fetchrow("SELECT host(ip) ip, kind, created_by, reason FROM blocks")
+            assert (b["ip"], b["kind"], b["created_by"]) == ("192.168.1.50", "quarantine", "me") and "AI analyst" in b["reason"]
+            stored = await pool.fetchval("SELECT messages FROM ai_chats WHERE id = $1", chat_id)
+            assert json.loads(next(m["content"] for m in stored if m["role"] == "tool"))["status"] == "approved"
+            # actions switched off: the tool is not offered at all
+            s.ai_actions = False
+            fake = FakeAI([{"content": "ok"}])
+            patch_http(monkeypatch, fake)
+            await analyst.chat([], "hello")
+            assert not any(t["function"]["name"] == "propose_action" for t in fake.sent[0]["tools"])
+
+            # ---- every request was counted, with what it was for
+            kinds = {r["kind"]: r for r in await pool.fetch(
+                "SELECT kind, count(*) n, sum(tokens_in) tin, sum(cost) cost, bool_or(estimated) est FROM ai_usage GROUP BY 1")}
+            assert set(kinds) == {"search", "triage", "chat"} and kinds["triage"]["n"] == 4 and not kinds["chat"]["est"]
+            assert round(kinds["search"]["cost"], 6) == round(3 * (100 * 3 + 20 * 15) / 1e6, 6)   # 3 priced requests
+            summ = await ai_usage.summary(settings(ai_price_in="3", ai_price_out="15", ai_budget_month="0.000001"))
+            assert summ["over_budget"] and summ["month"]["requests"] == 10
+            assert await ai_usage.over_budget(settings(ai_budget_month="0.000001"))
+            assert not await ai_usage.over_budget(settings())
+            assert (await ai_triage.tick(ai.Analyst(settings(ai_triage=True, ai_budget_month="0.000001")),
+                                         settings(ai_triage=True, ai_budget_month="0.000001"))).startswith("waiting: this month")
+            await pool.execute("TRUNCATE alerts, ai_usage, ai_chats, blocks, ai_pseudonyms")
+            await pool.execute("DELETE FROM devices WHERE mac = 'aa:bb:cc:dd:ee:01'")
+            privacy.invalidate()
+        finally:
+            await db.close()
+
+    asyncio.run(main())

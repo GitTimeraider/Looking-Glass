@@ -1,0 +1,114 @@
+"""What the AI analyst costs (AI Analyst › Usage & cost, Settings › AI analyst › prices and budget).
+
+Every request to the model is one row in ``ai_usage``: what it was for (chat / report / triage / search), the model and
+the tokens in and out - as the endpoint reported them, or estimated (characters / 4) when it reports nothing. The
+price per million tokens is a setting, so the cost follows whatever your provider charges; with a monthly budget the
+automatic work (alert triage, the analysis of scheduled reports) stops when it is used up. Your own questions never
+stop.
+"""
+from __future__ import annotations
+
+import json
+import logging
+from typing import Any
+
+from . import db
+from .config import Settings
+from .feature_config import as_float
+
+log = logging.getLogger(__name__)
+
+KINDS = ("chat", "report", "triage", "search", "other")
+
+
+def cost_of(s: Settings, tokens_in: int, tokens_out: int) -> float:
+    return round(tokens_in / 1e6 * as_float(s.ai_price_in) + tokens_out / 1e6 * as_float(s.ai_price_out), 6)
+
+
+def estimate(messages: list[dict[str, Any]], answer: dict[str, Any]) -> tuple[int, int]:
+    """Tokens of a request the endpoint gave no numbers for: about four characters per token."""
+    try:
+        sent = len(json.dumps(messages, ensure_ascii=False))
+    except (TypeError, ValueError):
+        sent = sum(len(str(m.get("content") or "")) for m in messages)
+    got = len(str(answer.get("content") or "")) + sum(
+        len(str((c.get("function") or {}).get("arguments") or "")) + 20 for c in answer.get("tool_calls") or [])
+    return max(1, sent // 4), max(1, got // 4)
+
+
+def read_usage(usage: Any) -> tuple[int, int] | None:
+    """(in, out) from an OpenAI-compatible ``usage`` object (also Anthropic-style names); None when it has none."""
+    if not isinstance(usage, dict):
+        return None
+    tin = usage.get("prompt_tokens", usage.get("input_tokens"))
+    tout = usage.get("completion_tokens", usage.get("output_tokens"))
+    if tin is None and tout is None:
+        return None
+    try:
+        return int(tin or 0), int(tout or 0)
+    except (TypeError, ValueError):
+        return None
+
+
+async def record(s: Settings, kind: str, ref: Any, usage: Any, messages: list[dict[str, Any]], answer: dict[str, Any]) -> None:
+    """Never raises: counting must not break an answer."""
+    try:
+        got = read_usage(usage)
+        estimated = got is None
+        tin, tout = got or estimate(messages, answer)
+        await db.pool().execute(
+            "INSERT INTO ai_usage (kind, ref, model, tokens_in, tokens_out, estimated, cost) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+            kind if kind in KINDS else "other", str(ref) if ref is not None else None, s.ai_model, tin, tout, estimated,
+            cost_of(s, tin, tout))
+    except Exception:  # noqa: BLE001
+        log.debug("AI usage not recorded", exc_info=True)
+
+
+async def month_cost() -> float:
+    return float(await db.pool().fetchval(
+        "SELECT coalesce(sum(cost), 0) FROM ai_usage WHERE ts >= date_trunc('month', now())") or 0)
+
+
+async def over_budget(s: Settings) -> bool:
+    """True when a monthly budget is set and this month's cost has reached it (automatic AI work then waits)."""
+    budget = as_float(s.ai_budget_month)
+    if budget <= 0:
+        return False
+    try:
+        return await month_cost() >= budget
+    except Exception:  # noqa: BLE001
+        return False
+
+
+async def summary(s: Settings, days: int = 30) -> dict[str, Any]:
+    pool = db.pool()
+    month = await pool.fetchrow(
+        "SELECT coalesce(sum(tokens_in), 0)::bigint tin, coalesce(sum(tokens_out), 0)::bigint tout, coalesce(sum(cost), 0) cost, "
+        "count(*) requests, bool_or(estimated) estimated FROM ai_usage WHERE ts >= date_trunc('month', now())")
+    by_kind = await pool.fetch(
+        "SELECT kind, count(*) requests, count(DISTINCT ref) FILTER (WHERE ref IS NOT NULL) runs, sum(tokens_in)::bigint tin, "
+        "sum(tokens_out)::bigint tout, sum(cost) cost FROM ai_usage WHERE ts > now() - make_interval(days => $1) "
+        "GROUP BY 1 ORDER BY 6 DESC, 4 DESC", days)
+    by_day = await pool.fetch(
+        "SELECT date_trunc('day', ts) AS day, kind, sum(tokens_in + tokens_out)::bigint tokens, sum(cost) cost "
+        "FROM ai_usage WHERE ts > now() - make_interval(days => $1) GROUP BY 1, 2 ORDER BY 1", days)
+    by_model = await pool.fetch(
+        "SELECT model, count(*) requests, sum(tokens_in)::bigint tin, sum(tokens_out)::bigint tout, sum(cost) cost "
+        "FROM ai_usage WHERE ts > now() - make_interval(days => $1) GROUP BY 1 ORDER BY 5 DESC, 3 DESC", days)
+    runs = await pool.fetch(
+        "SELECT kind, ref, max(ts) ts, count(*) requests, sum(tokens_in)::bigint tin, sum(tokens_out)::bigint tout, "
+        "sum(cost) cost, bool_or(estimated) estimated, max(model) model FROM ai_usage "
+        "WHERE ts > now() - make_interval(days => $1) GROUP BY kind, ref, CASE WHEN ref IS NULL THEN id END "
+        "ORDER BY 3 DESC LIMIT 200", days)
+    budget = as_float(s.ai_budget_month)
+    return db.jsonable({
+        "days": days, "month": dict(month), "by_kind": [dict(r) for r in by_kind], "by_day": [dict(r) for r in by_day],
+        "by_model": [dict(r) for r in by_model], "runs": [dict(r) for r in runs],
+        "prices": {"in": as_float(s.ai_price_in), "out": as_float(s.ai_price_out), "currency": s.ai_currency or "",
+                   "set": as_float(s.ai_price_in) > 0 or as_float(s.ai_price_out) > 0},
+        "budget": budget, "over_budget": budget > 0 and float(month["cost"]) >= budget, "model": s.ai_model})
+
+
+async def cleanup(s: Settings) -> None:
+    await db.pool().execute("DELETE FROM ai_usage WHERE ts < now() - make_interval(days => $1)",
+                            max(30, int(s.ai_usage_keep_days)))

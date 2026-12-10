@@ -77,6 +77,7 @@ PAGES = {
     "/backups": ("backups.html", "Backups"),
     "/reports": ("reports.html", "Reports"),
     "/ai": ("ai.html", "AI Analyst"),
+    "/usage": ("usage.html", "AI usage & cost"),
     "/setup": ("setup.html", "Setup"),
     "/settings": ("settings.html", "Settings"),
 }
@@ -157,6 +158,7 @@ async def until_disconnected(request: Request, aw, poll: float = 0.5):
 
 def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, Any] | None = None) -> FastAPI:
     templates.env.globals["time_format"] = lambda: settings.time_format  # live setting, read per page
+    templates.env.globals["ai_nl_on"] = lambda: bool(settings.ai_enabled and settings.ai_nl_search)  # Event search › Ask
     templates.env.globals["palette_on"] = lambda: settings.palette_enabled  # the Ctrl+K search (Settings › Maps & search)
     templates.env.globals["theme_attrs"] = lambda: Markup(  # <html> attributes for the theme (style.css), live as well
         f' data-theme="{escape(settings.theme)}" data-mode="{"light" if settings.theme == "light" else "dark"}" '
@@ -218,6 +220,8 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
     register_security(app, settings)
     from .infra_routes import register as register_infra
     register_infra(app, settings)
+    from .ai_routes import register as register_ai
+    register_ai(app, settings, analyst)
 
     @app.get("/brand/{key}")
     async def brand_image(key: str):
@@ -1222,7 +1226,7 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
         return {"privacy": priv is not None, "names": priv.known_names() if priv else {},
                 "model": settings.ai_model, "base_url": settings.ai_base_url,
                 "system": await analyst.system_message(priv is not None),
-                "tools": [t["function"]["name"] for t in TOOLS], "messages": out}
+                "tools": [t["function"]["name"] for t in analyst.tools(True)], "messages": out}
 
     @app.delete("/api/ai/chats/{chat_id}")
     async def delete_chat(chat_id: int):
@@ -1242,7 +1246,7 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
     async def run_ai_message(job_id: str, chat_id: int, history: list[dict[str, Any]], text: str, created: bool) -> None:
         job = ai_jobs[job_id]
         try:
-            new = await analyst.chat(history, text)
+            new = await analyst.chat(history, text, ref=chat_id)
             await db.pool().execute("UPDATE ai_chats SET messages = $2, updated_at = now() WHERE id = $1",
                                     chat_id, history + new)
             job.update(status="done", chat_id=chat_id, messages=new)

@@ -1,6 +1,12 @@
 {% extends "base.html" %}
 {% block body %}
 <header class="top"><h1>Event search</h1><span class="muted small" id="info"></span></header>
+{% if ai_nl_on() %}<div class="card ask-row" id="ask-row">
+  <input id="ask" placeholder="Ask in your own words: what did the TV do last night? · blocked connections from China today · failed logins this week" maxlength="500"
+    title="The AI analyst turns your question into the search fields below - you see which ones it chose and can change them. Settings › AI analyst › Event search in plain language.">
+  <button type="button" id="ask-go">Ask</button>
+  <span class="small muted" id="ask-msg"></span>
+</div>{% endif %}
 <form class="filters card" id="f">
   <select name="source">
     <option value="">all sources</option>
@@ -190,6 +196,39 @@ async function search(append) {
   } finally { if (mine === gen) more.disabled = false; }
 }
 form.onsubmit = e => { e.preventDefault(); search(false); };
+/* Ask: a question in plain language -> the AI fills in the search fields (never more than that) */
+const askEl = document.getElementById("ask");
+if (askEl) {
+  const go = async () => {
+    const msg = document.getElementById("ask-msg"), btn = document.getElementById("ask-go");
+    if (!askEl.value.trim()) return;
+    btn.disabled = true; msg.className = "small muted"; msg.innerHTML = `<span class="spinner"></span> thinking…`;
+    let r;
+    try { r = await LG.api("/api/events/ask", { method: "POST", body: { question: askEl.value } }); }
+    catch (e) { msg.className = "small err"; msg.textContent = e.message; btn.disabled = false; return; }
+    btn.disabled = false;
+    const f = r.filters;
+    for (const k of ["source", "ip", "src", "dst", "sport", "dport", "action", "q", "min_severity", "status", "tag", "src_scope"]) if (form.elements[k]) form.elements[k].value = "";
+    for (const k of Object.keys(extra)) delete extra[k];
+    for (const [k, v] of Object.entries(f)) {
+      const name = k === "port" ? "dport" : k;
+      if (k === "hours") {
+        const hs = form.elements.hours;
+        if (![...hs.options].some(o => Number(o.value) === Number(v))) hs.add(new Option(`${Math.round(v * 10) / 10} hours`, v));
+        hs.value = String(v);
+      } else if (name === "source" && ![...form.elements.source.options].some(o => o.value === v)) { form.elements.source.add(new Option(v, v, true, true)); }
+      else if (form.elements[name]) form.elements[name].value = v;
+      else extra[k] = String(v);
+    }
+    if (typeof showRange === "function") showRange();
+    showWeb(); chips();
+    msg.className = "small muted";
+    msg.textContent = (r.explain || "Search fields filled in.") + (r.private ? " 🔒" : "");
+    search(false);
+  };
+  document.getElementById("ask-go").onclick = go;
+  askEl.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); go(); } };
+}
 chips();
 document.getElementById("more").onclick = () => search(true);
 document.getElementById("to-rule").onclick = () => {

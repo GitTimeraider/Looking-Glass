@@ -722,7 +722,7 @@ STATUS_TEXT = {400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 404: "
                503: "Service Unavailable", 504: "Gateway Timeout", 524: "A Timeout Occurred (Cloudflare)", 529: "Overloaded"}
 
 
-TOOL_NAMES = {t["function"]["name"] for t in TOOLS}
+TOOL_NAMES = {t["function"]["name"] for t in TOOLS} | {"propose_action"}
 
 
 # what the AI looks at in a report of a category (Reports: what the report covers)
@@ -927,6 +927,22 @@ class Analyst:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self._no_stream = False  # the endpoint rejected streaming once: use normal requests
+        self._no_usage_opt = False  # the endpoint rejected stream_options.include_usage: tokens are estimated
+
+    def wants_privacy(self, feature: str | None = None) -> bool:
+        """Privacy mode for a request: the general switch, unless the feature (ai_triage_privacy, ai_nl_privacy) says
+        'on' or 'off' itself."""
+        own = str(getattr(self.settings, feature, "follow") or "follow").lower() if feature else "follow"
+        return True if own == "on" else False if own == "off" else bool(self.settings.ai_privacy)
+
+    def tools(self, actions: bool = False) -> list[dict[str, Any]]:
+        """The tools of a request; ``propose_action`` only in a conversation and only when Settings allows it."""
+        if actions and self.settings.ai_actions:
+            from . import ai_actions
+            tool = ai_actions.tool(self.settings)
+            if tool:
+                return [*TOOLS, tool]
+        return TOOLS
 
     async def _system_prompt(self, private: bool = False) -> str:
         rows = await db.pool().fetch("SELECT source, count(*) n FROM events WHERE ts > now() - interval '24 hours' GROUP BY 1 ORDER BY 2 DESC")
@@ -958,23 +974,28 @@ class Analyst:
         return await self._system_prompt(private) + (privacy.PROMPT_NOTE if private else "")
 
     async def _complete(self, client: httpx.AsyncClient, messages: list[dict[str, Any]], tools: bool = True,
-                        step: int = 1, priv: privacy.Session | None = None) -> dict[str, Any]:
+                        step: int = 1, priv: privacy.Session | None = None, use: dict[str, Any] | None = None) -> dict[str, Any]:
         """One model call (streamed when possible), retried on overload / gateway errors and timeouts.
 
         With ``priv`` (privacy mode) the request is pseudonymized as a whole right here, and the answer - text and tool
-        calls - translated back before it is returned: everything else only ever handles the real values."""
+        calls - translated back before it is returned: everything else only ever handles the real values.
+        ``use``: {kind, ref, actions} - what the request is for (the usage log) and whether actions may be proposed."""
+        use = use or {}
         if priv is not None:
             # the system prompt holds no network data (and its examples must stay as written)
             messages = [m if m.get("role") == "system" else await priv.hide_message(m) for m in messages]
-        msg = await self._request(client, messages, tools, step)
+        msg = await self._request(client, messages, tools, step, self.tools(bool(use.get("actions"))))
+        usage = msg.pop("_usage", None)
+        from . import ai_usage
+        await ai_usage.record(self.settings, use.get("kind") or "chat", use.get("ref"), usage, messages, msg)
         return priv.reveal_message(msg) if priv is not None else msg
 
     async def _request(self, client: httpx.AsyncClient, messages: list[dict[str, Any]], tools: bool,
-                       step: int) -> dict[str, Any]:
+                       step: int, tool_list: list[dict[str, Any]] | None = None) -> dict[str, Any]:
         body: dict[str, Any] = {"model": self.settings.ai_model, "messages": [_clean_message(m) for m in messages],
                                 "max_tokens": 16000}
         if tools:
-            body.update(tools=TOOLS, tool_choice="auto")
+            body.update(tools=tool_list or TOOLS, tool_choice="auto")
         started = time.monotonic()
         last: Exception | None = None
         attempts, again, stream = 0, False, True
@@ -992,7 +1013,12 @@ class Analyst:
                     try:
                         return await self._stream(client, body)
                     except AIError as exc:
-                        if exc.status in (400, 404, 415, 422) and "stream" in exc.body.lower():
+                        low = exc.body.lower()
+                        if exc.status in (400, 422) and not self._no_usage_opt and ("stream_options" in low or "include_usage" in low):
+                            # an older server that does not know the option: ask again without it (tokens are estimated)
+                            self._no_usage_opt = True
+                            return await self._stream(client, body)
+                        if exc.status in (400, 404, 415, 422) and "stream" in low:
                             log.info("AI endpoint does not stream (%s) - using normal requests", exc.status)
                             self._no_stream = True
                         else:
@@ -1000,7 +1026,8 @@ class Analyst:
                 r = await client.post("chat/completions", json=body)
                 if r.status_code >= 400:
                     raise AIError(r.status_code, r.text, r.headers.get("retry-after"))
-                return r.json()["choices"][0]["message"]
+                data = r.json()
+                return {**data["choices"][0]["message"], "_usage": data.get("usage")}
             except AIError as exc:
                 last = exc
                 if exc.status in (400, 422) and any(m.get("role") == "tool" for m in body["messages"]):
@@ -1025,12 +1052,14 @@ class Analyst:
         """OpenAI-compatible server-sent events: content and tool call fragments are put back together."""
         content: list[str] = []
         calls: dict[int, dict[str, Any]] = {}
-        async with client.stream("POST", "chat/completions", json={**body, "stream": True}) as r:
+        usage: Any = None
+        extra = {} if self._no_usage_opt else {"stream_options": {"include_usage": True}}
+        async with client.stream("POST", "chat/completions", json={**body, "stream": True, **extra}) as r:
             if r.status_code >= 400:
                 raise AIError(r.status_code, (await r.aread()).decode(errors="replace"), r.headers.get("retry-after"))
             if "text/event-stream" not in r.headers.get("content-type", "") and "stream" not in r.headers.get("content-type", ""):
                 data = json.loads(await r.aread())  # the endpoint ignored "stream": a normal answer
-                return data["choices"][0]["message"]
+                return {**data["choices"][0]["message"], "_usage": data.get("usage")}
             async for line in r.aiter_lines():
                 if not line.startswith("data:"):
                     continue
@@ -1045,6 +1074,8 @@ class Analyst:
                     err = chunk["error"]
                     raise AIError(int(err.get("code") or 500) if str(err.get("code", "")).isdigit() else 500,
                                   json.dumps(err)[:500])
+                if chunk.get("usage"):  # the last chunk (stream_options.include_usage)
+                    usage = chunk["usage"]
                 for choice in chunk.get("choices") or []:
                     delta = choice.get("delta") or {}
                     if delta.get("content"):
@@ -1056,28 +1087,39 @@ class Analyst:
                         if fn.get("name") and cur["name"] not in TOOL_NAMES:  # some servers repeat the name per chunk
                             cur["name"] += fn["name"]
                         cur["arguments"] += fn.get("arguments") or ""
-        msg: dict[str, Any] = {"role": "assistant", "content": "".join(content)}
+        msg: dict[str, Any] = {"role": "assistant", "content": "".join(content), "_usage": usage}
         if calls:
             msg["tool_calls"] = [{"id": c["id"] or f"call_{i}", "type": "function",
                                   "function": {"name": c["name"], "arguments": c["arguments"] or "{}"}}
                                  for i, c in sorted(calls.items())]
         return msg
 
-    async def chat(self, history: list[dict[str, Any]], user_message: str) -> list[dict[str, Any]]:
+    async def chat(self, history: list[dict[str, Any]], user_message: str, *, kind: str = "chat", ref: Any = None,
+                   max_rounds: int | None = None, private: bool | None = None, extra_system: str = "",
+                   actions: bool | None = None) -> list[dict[str, Any]]:
         """Run the agent loop. ``history`` holds earlier user/assistant/tool messages (no system prompt).
 
+        ``kind`` / ``ref``: what the run is for (usage log). ``private``: privacy mode for this run (None = the
+        general switch). ``actions``: whether propose_action is offered (default: only in a conversation).
         Returns the new messages produced in this turn (user message included)."""
         if not self.settings.ai_enabled:
             raise RuntimeError("AI is not configured: set AI_BASE_URL, AI_API_KEY and AI_MODEL")
-        request_log.info("AI analysis started: %s", user_message[:120].replace("\n", " "))
+        request_log.info("AI analysis started (%s): %s", kind, user_message[:120].replace("\n", " "))
         new: list[dict[str, Any]] = [{"role": "user", "content": user_message}]
-        priv = await privacy.session(self.settings) if self.settings.ai_privacy else None
-        system = {"role": "system", "content": await self.system_message(priv is not None)}
+        use_priv = self.settings.ai_privacy if private is None else private
+        priv = await privacy.session(self.settings) if use_priv else None
+        use = {"kind": kind, "ref": ref, "actions": (kind == "chat") if actions is None else actions}
+        text = await self.system_message(priv is not None)
+        if use["actions"] and self.settings.ai_actions:
+            from . import ai_actions
+            text += ai_actions.prompt_note(self.settings)
+        system = {"role": "system", "content": text + (("\n\n" + extra_system) if extra_system else "")}
+        rounds = max(1, int(max_rounds or self.settings.ai_max_tool_rounds))
         base = self.settings.ai_base_url.rstrip("/") + "/"
         headers = {"Authorization": f"Bearer {self.settings.ai_api_key}"}
         async with httpx.AsyncClient(base_url=base, headers=headers, timeout=self.settings.ai_timeout) as client:
-            for step in range(1, self.settings.ai_max_tool_rounds + 1):
-                msg = await self._complete(client, [system, *history, *new], step=step, priv=priv)
+            for step in range(1, rounds + 1):
+                msg = await self._complete(client, [system, *history, *new], step=step, priv=priv, use=use)
                 assistant: dict[str, Any] = {"role": "assistant", "content": msg.get("content") or ""}
                 calls = msg.get("tool_calls") or []
                 if calls:
@@ -1094,21 +1136,43 @@ class Analyst:
                         args = json.loads(c["function"].get("arguments") or "{}")
                     except ValueError:
                         args = {}
-                    result = await run_tool(c["function"]["name"], args if isinstance(args, dict) else {}, self.settings)
+                    if c["function"]["name"] == "propose_action":
+                        from . import ai_actions
+                        result = await ai_actions.propose(self.settings, args if isinstance(args, dict) else {},
+                                                          allowed=bool(use["actions"]))
+                    else:
+                        result = await run_tool(c["function"]["name"], args if isinstance(args, dict) else {}, self.settings)
                     new.append({"role": "tool", "tool_call_id": c["id"], "content": result})
             # out of tool rounds: ask for a final answer without tools
             final = await self._complete(client, [system, *history, *new, {"role": "user", "content":
                                          "Tool budget exhausted. Give your final answer now based on what you found."}],
-                                         tools=False, step=self.settings.ai_max_tool_rounds + 1, priv=priv)
+                                         tools=False, step=rounds + 1, priv=priv, use=use)
             new.append({"role": "assistant", "content": final.get("content") or ""})
             return new
 
-    async def analyse(self, hours: int = 24, data: dict[str, Any] | None = None) -> str:
+    async def ask(self, system: str, question: str, *, kind: str = "other", ref: Any = None,
+                  private: bool | None = None) -> str:
+        """One question, one answer, no tools and none of the network context of a conversation: for small jobs such
+        as turning a sentence into search fields. In privacy mode the question goes out pseudonymized and the answer
+        is translated back, exactly like a conversation."""
+        if not self.settings.ai_enabled:
+            raise RuntimeError("AI is not configured (Settings › AI analyst)")
+        use_priv = self.settings.ai_privacy if private is None else private
+        priv = await privacy.session(self.settings) if use_priv else None
+        messages = [{"role": "system", "content": system + (privacy.PROMPT_NOTE if priv is not None else "")},
+                    {"role": "user", "content": question}]
+        base = self.settings.ai_base_url.rstrip("/") + "/"
+        headers = {"Authorization": f"Bearer {self.settings.ai_api_key}"}
+        async with httpx.AsyncClient(base_url=base, headers=headers, timeout=self.settings.ai_timeout) as client:
+            msg = await self._complete(client, messages, tools=False, priv=priv, use={"kind": kind, "ref": ref})
+        return msg.get("content") or ""
+
+    async def analyse(self, hours: int = 24, data: dict[str, Any] | None = None, ref: Any = None) -> str:
         prompt = review_prompt(hours, (data or {}).get("categories"))
         if data:
             # the report's numbers up front: the model only needs tools to dig into what stands out (fewer, shorter
             # requests - long agent runs are what gateways time out on)
             prompt += ("\n\nThe report data for this period is already collected (JSON below). Base the review on it and "
                        "use the tools only to investigate specific findings in more depth.\n\n" + _dump(data, 30000))
-        msgs = await self.chat([], prompt)
+        msgs = await self.chat([], prompt, kind="report", ref=ref)
         return msgs[-1].get("content") or ""
