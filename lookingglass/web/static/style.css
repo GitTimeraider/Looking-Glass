@@ -703,3 +703,48 @@ dialog.pal::backdrop { background: rgba(0, 0, 0, .45); }
 .map-wrap { position: relative; width: 100%; overflow: hidden; }
 .map-wrap svg { width: 100%; height: auto; display: block; }
 .map-tip { position: absolute; pointer-events: none; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; font-size: 12px; white-space: nowrap; }
+
+/* ---------------------------------------------------------- network map --- */
+.netmap { overflow: auto; max-height: calc(100vh - 250px); min-height: 240px; }
+.netmap svg { display: block; font-size: 12px; }
+.nm-link { fill: none; stroke: var(--border); stroke-width: 1.2; }
+.nm-link.wifi { stroke-dasharray: 3 3; }
+.nm-link.off { opacity: .45; }
+.nm-node { cursor: pointer; }
+.nm-node text { fill: var(--text); }
+.nm-node .nm-tag { fill: var(--muted); font-size: 10.5px; }
+.nm-node .nm-fold { fill: #fff; font-size: 11px; font-weight: 700; pointer-events: none; }
+.nm-node circle, .nm-node rect { fill: var(--muted); stroke: var(--panel); stroke-width: 1.5; }
+.nm-node.cl circle { fill: #5b8def; }
+.nm-node.gw rect, .nm-node.net rect { fill: #8e5bef; }
+.nm-node.sw rect, .nm-node.grp rect { fill: #2aa198; }
+.nm-node.ap rect { fill: #2f9e44; }
+.nm-node.warn circle, .nm-node.warn rect { fill: var(--warn); }
+.nm-node.bad circle, .nm-node.bad rect { fill: var(--bad); }
+.nm-node.blocked circle, .nm-node.blocked rect { fill: #111; stroke: var(--bad); stroke-width: 2.5; }
+.nm-node.blocked text { text-decoration: line-through; }
+.nm-node.off { opacity: .5; }
+.nm-node.dim { opacity: .25; }
+.nm-node.hit text { font-weight: 700; fill: var(--accent); }
+.nm-node:hover text { text-decoration: underline; }
+.netmap-legend, .geo-legend { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 10px; }
+.nm-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; background: var(--muted); vertical-align: -1px; }
+.nm-dot.gw { background: #8e5bef; border-radius: 3px; } .nm-dot.sw { background: #2aa198; border-radius: 3px; }
+.nm-dot.ap { background: #2f9e44; border-radius: 3px; } .nm-dot.cl { background: #5b8def; }
+.nm-dot.warn { background: var(--warn); } .nm-dot.bad { background: var(--bad); }
+.nm-dot.blocked { background: #111; outline: 2px solid var(--bad); } .nm-dot.off { opacity: .45; }
+
+/* ------------------------------------------------------------ world map --- */
+:root { --geo-land: #2b313b; }
+:root[data-mode=light] { --geo-land: #d9dee5; }
+.geo-grid { grid-template-columns: minmax(0, 2.2fr) minmax(300px, 1fr); align-items: start; }
+@media (max-width: 1000px) { .geo-grid { grid-template-columns: 1fr; } }
+.geo-map svg { width: 100%; height: auto; display: block; }
+.geo-c { fill: var(--geo-land); stroke: var(--panel); stroke-width: .4; }
+.geo-c[data-cc] { cursor: pointer; }
+.geo-c[data-cc]:hover { stroke: var(--text); stroke-width: .9; }
+.geo-c.home { stroke: var(--ok); stroke-width: 1.1; }
+.geo-c.picked { stroke: var(--text); stroke-width: 1.4; }
+.geo-c.dot { stroke: var(--panel); stroke-width: .6; }
+.geo-ramp { display: inline-block; width: 120px; height: 8px; border-radius: 4px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 18%, var(--geo-land)), var(--accent)); }

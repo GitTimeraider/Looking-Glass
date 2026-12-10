@@ -176,7 +176,7 @@ const snoozeUrl = a => "/snooze?" + new URLSearchParams({ rule: a.rule, ...(a.sr
   name: `${a.rule}${a.src_name || a.src_ip ? " " + (a.src_name || a.src_ip) : ""}`, minutes: 120 });
 function blockButton(a) {
   if (!a.src_ip) return "";
-  if (a.blocked) return `<button type="button" class="secondary small" data-unblock="${a.blocked.id}" title="Blocked ${a.blocked.expires_at ? "until " + LG.esc(LG.time(a.blocked.expires_at)) : "until removed"} - click to unblock">Unblock</button>`;
+  if (a.blocked) return `<button type="button" class="secondary small" data-unblock="${a.blocked.id}" title="${a.blocked.kind === "quarantine" ? "Quarantined" : "Blocked"} ${a.blocked.expires_at ? "until " + LG.esc(LG.time(a.blocked.expires_at)) : "until removed"} - click to unblock">${a.blocked.kind === "quarantine" ? "Release" : "Unblock"}</button>`;
   return `<button type="button" class="secondary small" data-block="${a.id}" title="Put ${LG.esc(a.src_ip)} in the OPNsense block alias (Settings › Blocking)">Block…</button>`;
 }
 let blockCfg = null;
@@ -186,9 +186,14 @@ async function block(a) {
     if (confirm("Blocking is not set up yet: it needs an OPNsense alias that Looking Glass fills. Open the instructions?")) location.href = "/blocks";
     return;
   }
-  const h = prompt(`Block ${a.src_ip} in OPNsense (alias ${blockCfg.alias}) for how many hours?\n0 = until you remove it.`, String(blockCfg.default_hours));
+  const internal = /internal/i.test(a.src_scope || "") || a.src_internal;
+  let kind = "block";
+  if (blockCfg.quarantine && blockCfg.quarantine.on && (internal || /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(a.src_ip)))
+    kind = confirm(`${a.src_ip} is one of your own devices.\n\nOK = QUARANTINE it (alias ${blockCfg.quarantine.alias}: it reaches nothing through the firewall).\nCancel = an ordinary block.`) ? "quarantine" : "block";
+  const where = kind === "quarantine" ? `alias ${blockCfg.quarantine.alias}` : blockCfg.places.map(p => p === "opnsense" ? `OPNsense alias ${blockCfg.alias}` : p === "crowdsec" ? "CrowdSec" : "UniFi").join(" + ");
+  const h = prompt(`${kind === "quarantine" ? "Quarantine" : "Block"} ${a.src_ip} (${where}) for how many hours?\n0 = until you remove it.`, String(kind === "quarantine" ? blockCfg.quarantine.hours : blockCfg.default_hours));
   if (h === null) return;
-  const body = { ip: a.src_ip, hours: Number(h) || 0, alert_id: a.id };
+  const body = { ip: a.src_ip, hours: Number(h) || 0, alert_id: a.id, kind };
   try { await LG.api("/api/blocks", { method: "POST", body }); }
   catch (e) {
     if (!/internal address/.test(e.message) || !confirm(e.message + "\n\nBlock it anyway?")) return alert(e.message);

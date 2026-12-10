@@ -69,6 +69,9 @@ PAGES = {
     "/rules": ("rules.html", "Custom rules"),
     "/consec": ("consec.html", "Container security"),
     "/hygiene": ("hygiene.html", "Exposure & hygiene"),
+    "/speedtest": ("speedtest.html", "Speed test"),
+    "/netmap": ("netmap.html", "Network map"),
+    "/geomap": ("geomap.html", "World map"),
     "/unraid": ("unraid.html", "Unraid"),
     "/unifi": ("unifi.html", "UniFi"),
     "/backups": ("backups.html", "Backups"),
@@ -213,6 +216,8 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
     register_features(app, settings)
     from .security_routes import register as register_security
     register_security(app, settings)
+    from .infra_routes import register as register_infra
+    register_infra(app, settings)
 
     @app.get("/brand/{key}")
     async def brand_image(key: str):

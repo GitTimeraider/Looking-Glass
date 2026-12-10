@@ -363,6 +363,8 @@ async def amain() -> None:
     background("daily_report", lambda: daily_ai_report(settings, analyst))
     background("notifier", lambda: notify.notifier(settings))
     background("blocking", lambda: blocking.loop(settings))  # OPNsense block alias (blocking.py)
+    from . import speedtest
+    background("speedtest", lambda: speedtest.loop(settings))  # scheduled internet speed test (speedtest.py)
     background("wan_quality", lambda: wan.loop(settings))  # daily WAN quality (wan.py)
     from .intel import Intel
     intel = Intel(settings)

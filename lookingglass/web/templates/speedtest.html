@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block body %}
+<header class="top"><h1>Speed test</h1><span class="muted small" id="info"></span></header>
+<div class="card warn-box" id="off" hidden>Scheduled speed tests are off: <a href="/settings#speedtest">Settings › Speed test</a>.
+  <i>Test now</i> below works either way.</div>
+<div class="filters" style="align-items:center">
+  <select id="days" title="Period"><option value="1">1 day</option><option value="7">7 days</option><option value="30" selected>30 days</option>
+    <option value="90">90 days</option><option value="365">1 year</option><option value="730">2 years</option></select>
+  <span class="small muted" id="state"></span>
+  <button id="run" style="margin-left:auto">Test now</button>
+  <a class="btn secondary" href="/settings#speedtest">Settings</a>
+</div>
+<div class="grid kpis" id="kpis"></div>
+<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(380px,1fr));margin-top:14px">
+  <div class="card"><h3>Speed <span class="muted small">Mbit/s</span></h3><div class="chart-box"><canvas id="c-speed"></canvas></div></div>
+  <div class="card"><h3>Latency <span class="muted small">ms</span></h3><div class="chart-box"><canvas id="c-ping"></canvas></div></div>
+  <div class="card"><h3>By hour of the day <span class="muted small">average download, Mbit/s - when is the line busy?</span></h3><div class="chart-box"><canvas id="c-hour"></canvas></div></div>
+</div>
+<div class="card" style="margin-top:14px"><h3>Tests</h3><div id="list"></div></div>
+<p class="small muted">Measured from the machine Looking Glass runs on, so the result includes that machine's own network
+  connection. What is downloaded from where, how much, how often, in which hours, the monthly data limit and the alerts are all
+  under <a href="/settings#speedtest">Settings › Speed test</a> - there you can also switch to a program of your own (Ookla
+  speedtest, librespeed-cli, iperf3 …).</p>
+{% endblock %}
+{% block scripts %}
+<script>
+const f1 = v => v === null || v === undefined ? "–" : (Math.round(v * 10) / 10).toLocaleString();
+let polling = null;
+async function load() {
+  const days = Number(document.getElementById("days").value);
+  let x;
+  try { x = await LG.api("/api/speedtest?days=" + days); } catch (e) { document.getElementById("list").innerHTML = `<div class="empty bad">${LG.esc(e.message)}</div>`; return; }
+  document.getElementById("info").textContent = "updated " + LG.clock();
+  document.getElementById("off").hidden = x.config.enabled;
+  const run = document.getElementById("run"), st = x.state || {};
+  run.disabled = !!x.running; run.textContent = x.running ? "Testing…" : "Test now";
+  if (x.running && !polling) polling = setInterval(load, 3000);
+  if (!x.running && polling) { clearInterval(polling); polling = null; }
+  document.getElementById("state").textContent = x.running ? "A test is running…" :
+    [x.config.enabled ? `every ${x.config.interval_min} min${x.config.hours ? ", only " + x.config.hours + " h" : ""}` : "", st.waiting || "",
+     `${LG.bytes(x.month_bytes)} used this month${x.cap_bytes ? " of " + LG.bytes(x.cap_bytes) : ""}`].filter(Boolean).join(" · ");
+  const ok = x.results.filter(r => !r.error), last = ok[0] || {}, s = x.summary, e = x.expected;
+  const pct = (v, want) => want && v !== null && v !== undefined ? ` <span class="small muted">${Math.round(v / want * 100)}%</span>` : "";
+  const cls = (v, want) => want && v !== undefined && v !== null && v < want * x.config.alert_pct / 100 ? "bad" : "";
+  document.getElementById("kpis").innerHTML =
+    LG.kpi("Download now (Mbit/s)", f1(last.down_mbps) + pct(last.down_mbps, e.down), cls(last.down_mbps, e.down)) +
+    LG.kpi("Upload now (Mbit/s)", f1(last.up_mbps) + pct(last.up_mbps, e.up), cls(last.up_mbps, e.up)) +
+    LG.kpi("Latency now (ms)", f1(last.ping_ms)) +
+    LG.kpi(`Expected down / up (${e.down_from === "setting" ? "set" : "median"})`, `${f1(e.down)} / ${f1(e.up)}`) +
+    LG.kpi(`Average down / up (${days}d)`, `${f1(s.down_avg)} / ${f1(s.up_avg)}`) +
+    LG.kpi(`Lowest down / up (${days}d)`, `${f1(s.down_min)} / ${f1(s.up_min)}`) +
+    LG.kpi("Failed tests", LG.num(s.failed), s.failed ? "warn" : "");
+  const asc = [...ok].reverse();
+  LG.lineChart("c-speed", { Download: asc.filter(r => r.down_mbps !== null).map(r => [r.ts, r.down_mbps]), Upload: asc.filter(r => r.up_mbps !== null).map(r => [r.ts, r.up_mbps]) }, { hours: days * 24, min: 0 });
+  LG.lineChart("c-ping", { Latency: asc.filter(r => r.ping_ms !== null).map(r => [r.ts, r.ping_ms]), Jitter: asc.filter(r => r.jitter_ms !== null).map(r => [r.ts, r.jitter_ms]) }, { hours: days * 24, min: 0 });
+  LG.barChart("c-hour", x.by_hour.map(h => ({ label: String(h.hour).padStart(2, "0") + "h", v: Math.round((h.down || 0) * 10) / 10 })), true);
+  LG.table("#list", [
+    { k: "ts", l: "When", s: true, f: v => LG.esc(LG.time(v)) },
+    { k: "down_mbps", l: "Down", num: true, s: true, f: v => f1(v) },
+    { k: "up_mbps", l: "Up", num: true, s: true, f: v => f1(v) },
+    { k: "ping_ms", l: "Latency", num: true, s: true, f: v => f1(v) },
+    { k: "jitter_ms", l: "Jitter", num: true, s: true, f: v => f1(v) },
+    { k: "server", l: "Against", f: (v, r) => `${LG.esc(v || "")} <span class="muted small">${LG.esc(r.method || "")}${r.manual ? ", by hand" : ""}</span>` },
+    { k: "bytes_used", l: "Data used", num: true, s: true, f: v => LG.bytes(v) },
+    { k: "error", l: "Result", f: (v, r) => v ? `<span class="badge bad">failed</span> <span class="small err">${LG.esc(v)}</span>` :
+        `<span class="badge ok">ok</span>${r.detail && r.detail.upload_error ? ` <span class="small err" title="${LG.esc(r.detail.upload_error)}">upload failed</span>` : ""}${r.detail && (r.detail.tried || []).length ? ` <span class="small muted" title="${LG.esc(r.detail.tried.join("\n"))}">${r.detail.tried.length} address(es) skipped</span>` : ""}` },
+    { k: "id", l: "", f: v => `<button type="button" class="secondary small" data-del="${v}" title="Remove this test from the history (a measurement you know was wrong)">✕</button>` },
+  ], x.results.slice(0, 500), "No tests yet. Press Test now.");
+  document.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => { await LG.api("/api/speedtest/" + b.dataset.del, { method: "DELETE" }); load(); });
+}
+document.getElementById("run").onclick = async () => {
+  try { await LG.api("/api/speedtest/run", { method: "POST" }); } catch (e) { alert(e.message); }
+  document.getElementById("run").disabled = true; document.getElementById("run").textContent = "Starting…";
+  if (!polling) polling = setInterval(load, 3000);
+};
+document.getElementById("days").onchange = load;
+load(); LG.autoRefresh(load, 60000);
+</script>
+{% endblock %}

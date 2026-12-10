@@ -30,6 +30,7 @@ GROUPS = {
     "export": "Export & PDF",
 }
 
+GEO_VIEWS = ("blocked inbound", "allowed inbound", "all inbound", "outbound", "blocked outbound", "threat detections")
 SPEEDTEST_UNITS = {"bit/s": 1e-6, "kbit/s": 1e-3, "Mbit/s": 1.0, "Gbit/s": 1000.0, "byte/s": 8e-6, "kB/s": 8e-3, "MB/s": 8.0}
 
 
@@ -37,7 +38,6 @@ class FeatureSettings(BaseSettings):
     # ------------------------------------------------ blocking: more targets ---
     block_targets: str = "opnsense"  # opnsense, crowdsec, unifi (multi)
     block_crowdsec_type: str = "ban"
-    block_unifi_internal: bool = False  # an internal device you block is also blocked in UniFi (by MAC)
     quarantine_alias: str = ""  # a second OPNsense alias, for internal devices ('' = off)
     quarantine_hours: int = 0
     quarantine_auto: bool = False
@@ -525,7 +525,7 @@ FIELDS: list[dict[str, Any]] = [
     _f("speedtest_upload_urls", "speedtest", "Upload addresses", "list",
        "Must accept an HTTP POST of any size. Empty = no upload test.", placeholder="https://speed.cloudflare.com/__up"),
     _f("speedtest_ping_urls", "speedtest", "Latency addresses", "list",
-       "The round-trip time of small requests. Empty = the first download address.",
+       "The round-trip time of small requests. Empty = the download addresses.",
        placeholder="https://speed.cloudflare.com/__down?bytes=0"),
     _f("speedtest_download_mb", "speedtest", "Download at most (MB)", "int", "Per test, all streams together.", min=1, max=100000),
     _f("speedtest_upload_mb", "speedtest", "Upload at most (MB)", "int", "0 = no upload test.", min=0, max=100000),
@@ -571,7 +571,7 @@ FIELDS: list[dict[str, Any]] = [
     _f("netmap_hide", "maps", "Network map: devices to hide", "list",
        "IP addresses, networks, MAC addresses or tag:name.", placeholder="tag:guest"),
     _f("geo_default_view", "maps", "World map: what to show first", "choice", "",
-       choices=("blocked inbound", "allowed inbound", "outbound", "web requests", "logins", "alerts")),
+       choices=GEO_VIEWS),
     _f("geo_default_hours", "maps", "World map: period (hours)", "int", "", min=1, max=2160),
     _f("geo_home_country", "maps", "World map: your country", "str", "Two letters (NL, DE, US): marked on the map.",
        placeholder="NL"),
