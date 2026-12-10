@@ -51,7 +51,7 @@
 {% endblock %}
 {% block scripts %}
 <script>
-let vshow = "counting", vimage = null, voff = 0, vrows = [], vgroups = [], vsum = null;
+let vshow = "counting", vimage = null, voff = 0, vrows = [], vgroups = [], vsum = null, vkev = false;
 const names = cs => [...new Set((cs || []).map(c => c.name))].join(", ");
 const SEV_CLASS = ["critical", "high", "medium", "low"];
 const sevBadge = s => `<span class="badge ${SEV_CLASS.includes(s) ? s : "info"}">${LG.esc(s || "?")}</span>`;
@@ -63,10 +63,27 @@ async function vsummary() {
   off.innerHTML = !d.packages_enabled ? `Container packages are off. First switch on <a href="/settings#unraid">Settings › Unraid servers › Container packages</a> - the vulnerability check uses its package lists.`
     : `The vulnerability check is off. Switch it on under <a href="/settings#vulns">Settings › Container vulnerabilities</a>.`;
   const t = (k) => d.images.reduce((a, i) => a + Number(i[k] || 0), 0), st = d.status || {};
-  document.getElementById("v-kpis").innerHTML = LG.kpi("Images compared", d.images.filter(i => i.vuln_at).length + " / " + d.images.length) +
-    LG.kpi("Counting", LG.num(t("counting")), t("counting") ? "warn" : "ok") + LG.kpi("Critical", LG.num(t("critical")), t("critical") ? "bad" : "") +
-    LG.kpi("High", LG.num(t("high")), t("high") ? "warn" : "") + LG.kpi("Known exploited", LG.num(t("kev")), t("kev") ? "bad" : "") +
-    LG.kpi("Found in total", LG.num(t("found")));
+  // the tiles are filters: a click sets the list below to exactly what the number counts
+  const tiles = [["Images compared", d.images.filter(i => i.vuln_at).length + " / " + d.images.length, "", "images", "Go to the list of images"],
+    ["Counting", LG.num(t("counting")), t("counting") ? "warn" : "ok", "counting", "List everything that counts"],
+    ["Critical", LG.num(t("critical")), t("critical") ? "bad" : "", "critical", "List the critical ones that count"],
+    ["High", LG.num(t("high")), t("high") ? "warn" : "", "high", "List the high ones that count"],
+    ["Known exploited", LG.num(t("kev")), t("kev") ? "bad" : "", "kev", "List the ones that count and are on CISA's list of actively exploited vulnerabilities"],
+    ["Found in total", LG.num(t("found")), "", "all", "List everything Grype found, also what your settings leave out"]];
+  document.getElementById("v-kpis").innerHTML = tiles.map(([l, v, c, k, tip]) =>
+    `<div class="card kpi clickable ${c}" data-tile="${k}" role="button" tabindex="0" title="${LG.esc(tip)}"><div class="v">${v}</div><div class="l">${LG.esc(l)}</div></div>`).join("");
+  document.querySelectorAll("[data-tile]").forEach(el => {
+    const go = () => {
+      const k = el.dataset.tile;
+      if (k === "images") { document.getElementById("v-images").scrollIntoView({ behavior: "smooth", block: "center" }); return; }
+      vshow = k === "all" ? "found" : "counting"; vkev = k === "kev"; vimage = null;
+      document.getElementById("v-sev").value = k === "critical" || k === "high" ? k : "";
+      document.getElementById("v-q").value = "";
+      document.querySelectorAll("#v-show button").forEach(b => b.classList.toggle("on", b.dataset.v === vshow));
+      vload(false).then(() => document.getElementById("v-list").scrollIntoView({ behavior: "smooth", block: "start" }));
+    };
+    el.onclick = go; el.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } };
+  });
   const dbBuilt = st.db && (st.db.built || (st.db.status && st.db.status.built));
   document.getElementById("v-status").innerHTML = `<div class="filters" style="margin:0;align-items:center">
     <span>${st.running ? `<b>Working:</b> ${LG.esc(st.phase || "…")}` : st.last_run ? `Last check ${LG.ago(new Date(st.last_run * 1000).toISOString())}` : "Not checked yet"}
@@ -114,9 +131,13 @@ async function vload(append) {
   const p = new URLSearchParams({ show: vshow, sort: document.getElementById("v-sort").value, limit: 300, offset: voff });
   if (vimage) p.set("image", vimage.key);
   const q = document.getElementById("v-q").value.trim(), sev = document.getElementById("v-sev").value;
-  if (q) p.set("q", q); if (sev) p.set("severity", sev);
-  document.getElementById("v-chip").innerHTML = vimage ? `<span class="chip">image = <b>${LG.esc(vimage.image)}</b><button type="button" id="v-noimg" title="remove filter">×</button></span>` : "";
+  if (q) p.set("q", q); if (sev) p.set("severity", sev); if (vkev) p.set("kev", "1");
+  document.getElementById("v-chip").innerHTML = (vimage ? `<span class="chip">image = <b>${LG.esc(vimage.image)}</b><button type="button" id="v-noimg" title="remove filter">×</button></span>` : "") +
+    (vshow === "found" ? ` <span class="chip"><b>everything found</b> (counting and left out)<button type="button" id="v-nofound" title="back to what counts">×</button></span>` : "") +
+    (vkev ? ` <span class="chip"><b>known exploited</b> only<button type="button" id="v-nokev" title="remove filter">×</button></span>` : "");
   if (vimage) document.getElementById("v-noimg").onclick = () => { vimage = null; vload(false); };
+  if (vshow === "found") document.getElementById("v-nofound").onclick = () => { vshow = "counting"; document.querySelector('#v-show [data-v="counting"]').classList.add("on"); vload(false); };
+  if (vkev) document.getElementById("v-nokev").onclick = () => { vkev = false; vload(false); };
   let d; try { d = await LG.api("/api/vulns?" + p); } catch (e) { document.getElementById("v-list").innerHTML = `<div class="empty bad">${LG.esc(e.message)}</div>`; return; }
   vrows = vrows.concat(d.rows); voff = vrows.length;
   document.getElementById("v-more").hidden = vrows.length >= d.total;
@@ -192,7 +213,9 @@ LG.seg(document.getElementById("v-show"), vshow, v => { vshow = v; vload(false);
 let vt; document.getElementById("v-q").oninput = () => { clearTimeout(vt); vt = setTimeout(() => vload(false), 300); };
 document.getElementById("v-sev").onchange = document.getElementById("v-sort").onchange = () => vload(false);
 document.getElementById("v-more").onclick = () => vload(true);
-document.getElementById("v-csv").onclick = () => { const p = new URLSearchParams({ show: vshow, format: "csv" }); if (vimage) p.set("image", vimage.key); location.href = "/api/vulns?" + p; };
+document.getElementById("v-csv").onclick = () => { const p = new URLSearchParams({ show: vshow, format: "csv" }); if (vimage) p.set("image", vimage.key);
+  const q = document.getElementById("v-q").value.trim(), sev = document.getElementById("v-sev").value;
+  if (q) p.set("q", q); if (sev) p.set("severity", sev); if (vkev) p.set("kev", "1"); location.href = "/api/vulns?" + p; };
 
 const setup = c => !c ? "" : [c.privileged ? "privileged" : "", (c.capabilities || []).length ? "caps: " + c.capabilities.join(" ") : "", c.network, c.user ? "user " + c.user : "",
   (c.ports || []).length ? c.ports.length + " port(s)" : "", (c.mounts || []).length + " mount(s)"].filter(Boolean).join(" · ");

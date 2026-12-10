@@ -532,16 +532,38 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
 
     @app.get("/api/alerts")
     async def alerts(status: str = "open", hours: float = Query(24 * 30, gt=0), limit: int = Query(500, le=5000),
-                     sort: str = "priority"):
-        args: list[Any] = [hours * 3600, limit]
+                     sort: str = "priority", rule: str = "", technique: str = "", tactic: str = "", custom: str = ""):
+        """rule (several with commas), custom (the name of a custom rule), technique + tactic (ATT&CK): only those
+        alerts - the links of the ATT&CK matrix use them, so a box and its list always show the same alerts."""
+        from .. import mitre
+        args: list[Any] = [hours * 3600]
+
+        def arg(v: Any) -> str:
+            args.append(v)
+            return f"${len(args)}"
         cond = ""
         if status != "all":
-            args.append(status.split(","))
-            cond = "AND status = ANY($3::text[])"
+            cond += f" AND status = ANY({arg(status.split(','))}::text[])"
+        rules = [r for r in rule.split(",") if r]
+        technique = technique.strip().upper()
+        if technique:
+            can = mitre.candidate_rules(technique, tactic, settings.mitre_overrides)
+            rules = [r for r in rules if r in can] if rules else can
+            if not rules:
+                return []
+        if rules:
+            cond += f" AND rule = ANY({arg(rules)}::text[])"
+        if custom:
+            cond += f" AND data->>'rule_name' = {arg(custom)}"
         rows = await db.pool().fetch(
             f"SELECT id, created_at, last_seen, rule, severity, title, description, host(src_ip) src_ip, host(dst_ip) dst_ip, count, status, close_reason, data "
             f"FROM alerts WHERE last_seen > now() - make_interval(secs => $1) {cond} "
-            f"ORDER BY {ALERT_SORT.get(sort, ALERT_SORT['priority'])} LIMIT $2", *args)
+            f"ORDER BY {ALERT_SORT.get(sort, ALERT_SORT['priority'])} LIMIT {arg(50000 if technique else limit)}", *args)
+        if technique:  # the same decision per alert as the matrix made (mitre.techniques)
+            from ..parsers.common import is_internal_ip, parse_networks
+            extra = parse_networks(settings.internal_networks)
+            rows = [r for r in rows if mitre.alert_matches(dict(r), technique, tactic, settings.mitre_overrides,
+                                                           lambda ip: is_internal_ip(ip, extra))][:limit]
         out = db.records(rows)
         # one alert with unexpected stored data (an older version, a hand edit ...) must never fail the whole list:
         # it is logged and shown without the extras

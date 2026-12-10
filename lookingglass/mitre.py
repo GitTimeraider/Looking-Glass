@@ -39,7 +39,7 @@ RULES: dict[str, list[tuple[str, str, str]]] = {
                   ("T1046", "Network Service Discovery", "discovery")],
     "host_sweep": [("T1595.001", "Active Scanning: Scanning IP Blocks", "reconnaissance"),
                    ("T1018", "Remote System Discovery", "discovery")],
-    "slow_scan": [("T1595", "Active Scanning", "reconnaissance")],
+    "slow_scan": [("T1595", "Active Scanning", "reconnaissance"), ("T1046", "Network Service Discovery", "discovery")],
     "web_scanner": [("T1595.002", "Active Scanning: Vulnerability Scanning", "reconnaissance")],
     "web_attack": [("T1190", "Exploit Public-Facing Application", "initial-access")],
     "honeypot": [("T1595.002", "Active Scanning: Vulnerability Scanning", "reconnaissance")],
@@ -53,13 +53,13 @@ RULES: dict[str, list[tuple[str, str, str]]] = {
     "success_after_failures": [("T1110", "Brute Force", "credential-access"), ("T1078", "Valid Accounts", "initial-access")],
     "login_new_location": [("T1078", "Valid Accounts", "initial-access")],
     "compromised_login": [("T1078", "Valid Accounts", "initial-access")],
-    "cross_system_login": [("T1078", "Valid Accounts", "lateral-movement")],
-    "canary_user": [("T1078", "Valid Accounts", "credential-access")],
+    "cross_system_login": [("T1110", "Brute Force", "credential-access")],  # failed logins on several systems
+    "canary_user": [("T1110", "Brute Force", "credential-access")],  # a decoy account was tried
     "admin_login": [("T1078", "Valid Accounts", "persistence")],
     "config_change": [("T1562.004", "Impair Defenses: Disable or Modify System Firewall", "defense-evasion")],
     "defense_impairment": [("T1562", "Impair Defenses", "defense-evasion")],
-    "log_silence": [("T1562.008", "Impair Defenses: Disable or Modify Cloud / System Logs", "defense-evasion")],
-    "source_silence": [("T1562.008", "Impair Defenses: Disable or Modify Cloud / System Logs", "defense-evasion")],
+    "log_silence": [("T1562.006", "Impair Defenses: Indicator Blocking", "defense-evasion")],
+    "source_silence": [("T1562.006", "Impair Defenses: Indicator Blocking", "defense-evasion")],
     "ban_bypass": [("T1090", "Proxy", "defense-evasion")],
     "dns_bypass": [("T1071.004", "Application Layer Protocol: DNS", "command-and-control")],
     "doh_bypass": [("T1572", "Protocol Tunneling", "command-and-control")],
@@ -100,10 +100,15 @@ RULES: dict[str, list[tuple[str, str, str]]] = {
     "volume_spike": [("T1030", "Data Transfer Size Limits", "exfiltration")],
     "unusual_volume": [("T1030", "Data Transfer Size Limits", "exfiltration")],
     "crypto_mining": [("T1496", "Resource Hijacking", "impact")],
-    "container_drift": [("T1610", "Deploy Container", "defense-evasion"), ("T1611", "Escape to Host", "privilege-escalation")],
+    "container_drift": [("T1610", "Deploy Container", "defense-evasion"), ("T1611", "Escape to Host", "privilege-escalation"),
+                        ("T1525", "Implant Internal Image", "persistence")],
     "container_new": [("T1610", "Deploy Container", "execution")],
     "attack_chain": [("T1190", "Exploit Public-Facing Application", "initial-access")],
 }
+
+# Rules whose alerts do not all point at every technique above: which ones depends on the alert itself (narrow()).
+DATA_RULES = ("custom_rule", "container_drift")   # the alert's data decides
+SOURCE_RULES = ("port_scan", "host_sweep", "slow_scan")  # the source address decides: from outside or from inside
 
 _TECH = re.compile(r"^(T\d{4}(?:\.\d{3})?)\s*(.*)$", re.I)
 
@@ -152,8 +157,49 @@ def mapping(overrides: str = "") -> dict[str, list[tuple[str, str, str]]]:
     return {**RULES, **over}
 
 
-def techniques(rule: str, data: Any = None, overrides: str = "") -> list[tuple[str, str, str]]:
-    """The techniques of one alert: a custom rule brings its own (data.mitre)."""
+def gives_host_access(change: Any) -> bool:
+    """Does this container change (drift.compare) hand the container control over the server? Alerts made before the
+    change carried the flag itself are read from their text."""
+    if not isinstance(change, dict):
+        return False
+    if "host" in change:
+        return bool(change["host"])
+    what, text = str(change.get("what") or ""), str(change.get("text") or "")
+    new = text.rsplit("→", 1)[-1]
+    return (what == "privileged" and text.startswith("now runs privileged")) or \
+        (what == "capabilities" and bool(re.search(r"\b(SYS_ADMIN|SYS_PTRACE|SYS_MODULE|ALL|DAC_READ_SEARCH)\b", text))) or \
+        (what == "mounts" and " - sensitive: " in text) or \
+        (what == "network" and ("network=host" in new or "pid=host" in new)) or \
+        (what == "security options" and "unconfined" in text)
+
+
+def narrow(rule: str, techs: list[tuple[str, str, str]], data: Any = None, src_ip: Any = None,
+           internal: Any = None) -> list[tuple[str, str, str]]:
+    """The techniques of the built-in mapping that fit this one alert.
+
+    * a scan from an outside address is reconnaissance, one from a device of your own network is discovery
+      (without a source address: both);
+    * a changed container always is "Deploy Container"; "Escape to Host" only when the change gives it control
+      over the server (privileged, a dangerous capability, a sensitive host folder / the Docker socket, the host's
+      network or process space, security switched off); "Implant Internal Image" only when it runs another image."""
+    if rule in SOURCE_RULES and src_ip and internal is not None:
+        inside = bool(internal(src_ip))
+        keep = [t for t in techs if (t[2] == "discovery") == inside]
+        return keep or techs
+    if rule == "container_drift":
+        changes = (data or {}).get("changes") if isinstance(data, dict) else None
+        changes = changes if isinstance(changes, list) else []
+        escape = any(gives_host_access(c) for c in changes)
+        image = any(isinstance(c, dict) and c.get("what") == "image" for c in changes)
+        keep = [t for t in techs if t[0] == "T1610" or (t[0] == "T1611" and escape) or (t[0] == "T1525" and image)]
+        return keep or techs[:1]
+    return techs
+
+
+def techniques(rule: str, data: Any = None, overrides: str = "", src_ip: Any = None,
+               internal: Any = None) -> list[tuple[str, str, str]]:
+    """The techniques of one alert. A custom rule brings its own (data.mitre); your own mapping (Settings) is taken
+    as written; the built-in mapping is narrowed to what fits the alert (narrow())."""
     own = (data or {}).get("mitre") if isinstance(data, dict) else None
     if own:
         try:
@@ -161,20 +207,42 @@ def techniques(rule: str, data: Any = None, overrides: str = "") -> list[tuple[s
             return [tech] if tech else []
         except ValueError:
             return []
-    return mapping(overrides).get(rule, [])
+    try:
+        over = parse_overrides(overrides)
+    except ValueError:
+        over = {}
+    if rule in over:
+        return over[rule]
+    return narrow(rule, RULES.get(rule, []), data, src_ip, internal)
+
+
+def candidate_rules(technique: str, tactic: str = "", overrides: str = "") -> list[str]:
+    """Rules that can point at this technique (and tactic) - the alerts of these are then checked one by one."""
+    out = [r for r, techs in mapping(overrides).items()
+           if any(t[0] == technique and (not tactic or t[2] == tactic) for t in techs)]
+    return sorted(set(out) | {"custom_rule"})
+
+
+def alert_matches(a: dict[str, Any], technique: str, tactic: str = "", overrides: str = "", internal: Any = None) -> bool:
+    return any(t[0] == technique and (not tactic or t[2] == tactic)
+               for t in techniques(a["rule"], a.get("data"), overrides, a.get("src_ip"), internal))
 
 
 def url(tid: str) -> str:
     return "https://attack.mitre.org/techniques/" + tid.replace(".", "/") + "/"
 
 
-def matrix(alerts: list[dict[str, Any]], overrides: str = "", labels: dict[str, str] | None = None) -> dict[str, Any]:
-    """alerts: rows with rule, severity, status, n (count of alerts), data (optional) -> the matrix for the page."""
+def matrix(alerts: list[dict[str, Any]], overrides: str = "", labels: dict[str, str] | None = None,
+           internal: Any = None) -> dict[str, Any]:
+    """alerts: rows with rule, severity, status, n (count of alerts), data and src_ip (optional) -> the matrix for the
+    page. A detection in a box is {rule, label, alerts, custom}: custom = the name of your own rule, else None."""
     order = {"critical": 5, "high": 4, "medium": 3, "low": 2, "info": 1}
     cells: dict[tuple[str, str], dict[str, Any]] = {}
     known = mapping(overrides)
     for a in alerts:
-        for tid, name, tactic in techniques(a["rule"], a.get("data"), overrides):
+        d = a.get("data") if isinstance(a.get("data"), dict) else {}
+        who = (a["rule"], str(d.get("rule_name") or "") if a["rule"] == "custom_rule" else "")
+        for tid, name, tactic in techniques(a["rule"], d, overrides, a.get("src_ip"), internal):
             c = cells.setdefault((tactic, tid), {"id": tid, "name": name, "url": url(tid), "alerts": 0, "open": 0,
                                                  "severity": "info", "rules": {}})
             n = int(a.get("n") or 1)
@@ -183,7 +251,7 @@ def matrix(alerts: list[dict[str, Any]], overrides: str = "", labels: dict[str, 
                 c["open"] += n
             if order.get(a.get("severity"), 0) > order.get(c["severity"], 0):
                 c["severity"] = a["severity"]
-            c["rules"][a["rule"]] = c["rules"].get(a["rule"], 0) + n
+            c["rules"][who] = c["rules"].get(who, 0) + n
     # techniques that are covered by a rule but saw no alert: shown dimmed ("watched, quiet")
     for rule, techs in known.items():
         for tid, name, tactic in techs:
@@ -194,9 +262,10 @@ def matrix(alerts: list[dict[str, Any]], overrides: str = "", labels: dict[str, 
     for tid, key, label in TACTICS:
         techs = sorted((c for (t, _), c in cells.items() if t == key), key=lambda c: (-c["alerts"], c["id"]))
         for c in techs:
-            c["rules"] = [{"rule": r, "label": (labels or {}).get(r, r), "alerts": n}
-                          for r, n in sorted(c["rules"].items(), key=lambda x: -x[1])]
+            c["rules"] = [{"rule": r, "label": (f"Custom rule: {custom}" if custom else (labels or {}).get(r, r)),
+                           "alerts": n, "custom": custom or None}
+                          for (r, custom), n in sorted(c["rules"].items(), key=lambda x: (-x[1], x[0]))]
             c["watching"] = sorted(set(c.get("watching", [])))
         out.append({"id": tid, "key": key, "label": label, "alerts": sum(c["alerts"] for c in techs), "techniques": techs})
-    unmapped = sorted({a["rule"] for a in alerts if not techniques(a["rule"], a.get("data"), overrides)})
+    unmapped = sorted({a["rule"] for a in alerts if not techniques(a["rule"], a.get("data"), overrides, a.get("src_ip"), internal)})
     return {"tactics": out, "unmapped": unmapped}

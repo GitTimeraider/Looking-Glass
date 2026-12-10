@@ -62,18 +62,19 @@ def compare(old: dict[str, Any], new: dict[str, Any], s: Settings) -> list[dict[
     base = s.drift_severity
     out: list[dict[str, Any]] = []
 
-    def add(what: str, text: str, sev: str = base) -> None:
-        out.append({"what": what, "text": text, "severity": sev})
+    def add(what: str, text: str, sev: str = base, host: bool = False) -> None:
+        # host: the change gives the container control over the server (the ATT&CK view reads it: "Escape to Host")
+        out.append({"what": what, "text": text, "severity": sev, "host": host})
     if "privileged" in watch and old.get("privileged") != new.get("privileged"):
         if new.get("privileged"):
-            add("privileged", "now runs privileged (full access to the host)", "high")
+            add("privileged", "now runs privileged (full access to the host)", "high", True)
         else:
             add("privileged", "no longer runs privileged", "info")
     if "capabilities" in watch:
         added = sorted(set(new.get("capabilities") or []) - set(old.get("capabilities") or []))
         if added:
-            add("capabilities", "added capabilities: " + ", ".join(added),
-                "high" if {"SYS_ADMIN", "SYS_PTRACE", "SYS_MODULE", "ALL", "DAC_READ_SEARCH"} & set(added) else base)
+            risky = bool({"SYS_ADMIN", "SYS_PTRACE", "SYS_MODULE", "ALL", "DAC_READ_SEARCH"} & set(added))
+            add("capabilities", "added capabilities: " + ", ".join(added), "high" if risky else base, risky)
     if "ports" in watch:
         added = sorted(set(new.get("ports") or []) - set(old.get("ports") or []))
         gone = sorted(set(old.get("ports") or []) - set(new.get("ports") or []))
@@ -86,10 +87,10 @@ def compare(old: dict[str, Any], new: dict[str, Any], s: Settings) -> list[dict[
         if added:
             hot = [m for m in added if _sensitive(m, sensitive)]
             add("mounts", "new host folders: " + ", ".join(added) + (" - sensitive: " + ", ".join(hot) if hot else ""),
-                "high" if hot else base)
+                "high" if hot else base, bool(hot))
     if "network" in watch and old.get("network") != new.get("network"):
-        add("network", f"network changed: {old.get('network') or '-'} → {new.get('network') or '-'}",
-            "high" if "network=host" in (new.get("network") or "") or "pid=host" in (new.get("network") or "") else base)
+        host = "network=host" in (new.get("network") or "") or "pid=host" in (new.get("network") or "")
+        add("network", f"network changed: {old.get('network') or '-'} → {new.get('network') or '-'}", "high" if host else base, host)
     if "user" in watch and old.get("user") != new.get("user"):
         root = (new.get("user") or "") in ("", "0", "root", "0:0")
         add("user", f"runs as another user: {old.get('user') or 'image default'} → {new.get('user') or 'image default'}",
@@ -97,7 +98,7 @@ def compare(old: dict[str, Any], new: dict[str, Any], s: Settings) -> list[dict[
     if "security options" in watch and old.get("security options") != new.get("security options"):
         off = [o for o in new.get("security options") or [] if "unconfined" in o]
         add("security options", "security options changed: " + (", ".join(new.get("security options") or []) or "none"),
-            "high" if off else base)
+            "high" if off else base, bool(off))
     if "environment" in watch:
         o, n = old.get("environment") or {}, new.get("environment") or {}
         diff = sorted(k for k in set(o) | set(n) if o.get(k) != n.get(k))

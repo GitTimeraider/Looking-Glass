@@ -47,7 +47,7 @@ left out by a setting - with the reason for every row) and **Solved**. Changing 
 | **Always count known exploited vulnerabilities** / **Count ONLY known exploited** | The CISA Known Exploited list overrules the thresholds - or is the only thing that counts. |
 | **Leave out Linux kernel packages** | A container uses the host's kernel; kernel packages inside an image are not what runs. |
 | **Only / Never these package types** | e.g. only `deb, apk, rpm`, or never `npm`. |
-| **Vulnerabilities / Packages / Images / File locations to ignore** | Your own lists, `*` as wildcard. A vulnerability can be limited to one image: `CVE-2024-1234 nextcloud*`. The list shows one line per vulnerability and image; when the vulnerability is in several packages built from the same source (`mariadb-client`, `mariadb-common`, …) they are listed together in that line. On the page you fill these in by ticking vulnerabilities (or the box in the table header for all of them) and pressing **Ignore…**, or with **Ignore image** in the image list - an ignored image is marked **IGNORED** there, with the entry that causes it and a **Stop ignoring** button. **Ask the AI analyst** sends the ticked vulnerabilities to the analyst as a question. |
+| **Vulnerabilities / Packages / Images / File locations to ignore** | Your own lists, `*` as wildcard. A vulnerability can be limited to one image: `CVE-2024-1234 nextcloud*`. The list shows one line per vulnerability and image; when the vulnerability is in several packages built from the same source (`mariadb-client`, `mariadb-common`, …) they are listed together in that line. On the page you fill these in by ticking vulnerabilities (or the box in the table header for all of them) and pressing **Ignore…**, or with **Ignore image** in the image list - an ignored image is marked **IGNORED** there, with the entry that causes it and a **Stop ignoring** button. **Ask the AI analyst** sends the ticked vulnerabilities to the analyst as a question. The tiles at the top are filters: click **Critical**, **High**, **Known exploited**, **Counting** or **Found in total** and the list shows exactly those. |
 | **Days before a new vulnerability alerts**, **No alert for what is found the first time** | Time for the maintainer and your update routine; with the second one ticked, the first scan of an existing setup does not flood you (both off by default). |
 | **Make alerts** (near the top) | *off* = no alerts at all, only the page and the reports. Otherwise *per image* (default), *per container*, or *summary* (one alert for everything). With **Alert from this many vulnerabilities** and a severity per vulnerability level. |
 | **Check every image again every (hours)**, **Update the database every (hours)**, **Keep solved vulnerabilities listed (days)** | The schedule. |
@@ -127,3 +127,17 @@ new_device =
 
 (`rule =` with nothing after it takes the rule off the matrix; `@tactic` places a technique Looking Glass does not
 know yet.)
+
+Click a box for the detections behind it, and a detection (or *Show all alerts of this box*) for exactly those alerts:
+the alerts page then shows only them, over the same period and status as the matrix, and says so in a line above the
+list - the number there is the number in the box.
+
+Some detections fit a box only for part of their alerts, and each alert is placed on its own facts:
+
+| Detection | Technique |
+|---|---|
+| Port scan, host sweep, slow scan | from an outside address: *Active Scanning* (Reconnaissance); from a device of your own network: *Network Service Discovery* / *Remote System Discovery* (Discovery) |
+| Container setup changed | always *Deploy Container*; *Escape to Host* only when the change gives the container control over the server (privileged, a dangerous capability, a sensitive host folder or the Docker socket, the host's network or process space, security switched off); *Implant Internal Image* only when it runs another image |
+| Custom rule | the technique you gave that rule |
+
+A mapping of your own (the setting above) is taken as written for every alert of that rule.

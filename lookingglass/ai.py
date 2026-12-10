@@ -694,11 +694,13 @@ SETTINGS_PAGES = [
      "search fields: 'when more than N events (or different values) match within M minutes per source / destination "
      "/ user / domain'. Preview against the last day, pause, ATT&CK technique. Event search › 'Make a rule from this "
      "search…' fills one in. Switch for all of them: Settings › Custom rules & ATT&CK."},
-    {"path": "Detection & response › ATT&CK matrix (/mitre)", "what": "The open alerts per MITRE ATT&CK tactic and "
-     "technique. The mapping of a rule can be replaced under Settings › Custom rules & ATT&CK."},
+    {"path": "Detection & response › ATT&CK matrix (/mitre)", "what": "The alerts per MITRE ATT&CK tactic and "
+     "technique. Click a box, then a detection: the alerts page lists exactly those alerts (same period and status). A scan "
+     "counts as reconnaissance from outside and discovery from inside; a changed container is 'Escape to Host' only when the "
+     "change gives it control over the server. The mapping of a rule can be replaced under Settings › Custom rules & ATT&CK."},
     {"path": "Systems & devices › Unraid › Vulnerabilities (/consec#vulns)", "what": "Vulnerable packages per container "
      "image (Grype). Views Counting / Left out / Solved / All; tick rows (header box = all) then 'Ignore…' leaves them out everywhere or only in that image, 'Ask the AI analyst' asks about the ticked ones; the image list has 'Ignore image' / 'Stop ignoring' and marks ignored images IGNORED; "
-     "'Compare all now' (uses the package lists of the Packages tab), 'Update database'. What counts: Settings › Container vulnerabilities."},
+     "the tiles (Counting, Critical, High, Known exploited, Found in total) are filters for the list; 'Compare all now' (uses the package lists of the Packages tab), 'Update database'. What counts: Settings › Container vulnerabilities."},
     {"path": "Systems & devices › Unraid › Container changes (/consec#changes)", "what": "Containers whose setup differs "
      "from what was accepted; 'Accept' makes the current setup the normal one. Settings › Container changes."},
     {"path": "Tools › AI Analyst › Usage & cost (/usage)", "what": "Your tokens and cost per day and per kind of work; with a "

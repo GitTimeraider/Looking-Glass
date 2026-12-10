@@ -386,6 +386,11 @@ def register(app: FastAPI, settings: Settings) -> None:
             return {"ok": True, "snooze": row["id"], "rules": rules, "networks": nets}
         raise HTTPException(400, "action: comment, severity or snooze")
 
+    def _internal():
+        from ..parsers.common import is_internal_ip, parse_networks
+        extra = parse_networks(settings.internal_networks)
+        return lambda ip: is_internal_ip(ip, extra)
+
     # --------------------------------------------------------- ATT&CK ---
     @app.get("/api/mitre")
     async def mitre_matrix(hours: float = Query(24 * 30, gt=0, le=24 * 400), status: str = "all"):
@@ -394,10 +399,24 @@ def register(app: FastAPI, settings: Settings) -> None:
         if status != "all":
             args.append(status.split(","))
             cond = "AND status = ANY($2::text[])"
+        # one line per rule, severity and status; rules whose technique depends on the alert bring what decides it
+        args += [list(mitre.DATA_RULES), list(mitre.SOURCE_RULES)]
+        n = len(args)
         rows = await db.pool().fetch(
-            "SELECT rule, severity, status, CASE WHEN rule = 'custom_rule' THEN jsonb_build_object('mitre', data->>'mitre') END data, "
-            f"count(*) n FROM alerts WHERE last_seen > now() - make_interval(secs => $1) {cond} GROUP BY 1, 2, 3, 4", *args)
-        out = mitre.matrix([dict(r) for r in rows], settings.mitre_overrides, af.RULE_LABELS)
+            f"SELECT rule, severity, status, CASE WHEN rule = ANY(${n - 1}::text[]) THEN jsonb_build_object('mitre', data->'mitre', "
+            f"'rule_name', data->'rule_name', 'changes', data->'changes') END data, "
+            f"CASE WHEN rule = ANY(${n}::text[]) THEN host(src_ip) END src_ip, "
+            f"count(*) n FROM alerts WHERE last_seen > now() - make_interval(secs => $1) {cond} GROUP BY 1, 2, 3, 4, 5", *args)
+        out = mitre.matrix([dict(r) for r in rows], settings.mitre_overrides,
+                           af.RULE_LABELS, _internal())
         out["unmapped"] = [{"rule": r, "label": af.RULE_LABELS.get(r, r)} for r in out["unmapped"]]
         out["hours"] = hours
         return db.jsonable(out)
+
+    @app.get("/api/mitre/scope")
+    async def mitre_scope(rule: str = "", technique: str = "", tactic: str = "", custom: str = ""):
+        """The names behind an alert filter that came from the matrix - the alerts page shows them."""
+        known = mitre.catalogue()
+        return {"rule": rule, "rule_label": (f"Custom rule: {custom}" if custom else af.RULE_LABELS.get(rule, rule)) if rule else "",
+                "technique": technique, "technique_name": known.get(technique.upper(), ("", ""))[0] if technique else "",
+                "tactic": next((label for _, key, label in mitre.TACTICS if key == tactic), "")}

@@ -72,17 +72,22 @@ def register(app: FastAPI, settings: Settings) -> None:
     @app.get("/api/vulns")
     async def vulns_list(request: Request, show: str = "counting", image: str | None = None, q: str | None = None,
                          severity: str | None = None, sort: str = "risk", limit: int = Query(300, ge=1, le=5000),
-                         offset: int = Query(0, ge=0), format: str | None = None):  # noqa: A002
-        """show: counting (what passes the settings) | left_out (with the reason) | fixed | all."""
+                         offset: int = Query(0, ge=0), format: str | None = None,  # noqa: A002
+                         kev: bool = False):
+        """show: counting (what passes the settings) | left_out (with the reason) | fixed | found (not fixed) | all.
+        kev: only those on the list of known exploited vulnerabilities."""
         cond, args = [], []
 
         def arg(v: Any) -> str:
             args.append(v)
             return f"${len(args)}"
         cond.append({"counting": "v.counts AND v.fixed_at IS NULL", "left_out": "NOT v.counts AND v.fixed_at IS NULL",
-                     "fixed": "v.fixed_at IS NOT NULL", "all": "true"}.get(show, "v.counts AND v.fixed_at IS NULL"))
+                     "fixed": "v.fixed_at IS NOT NULL", "found": "v.fixed_at IS NULL",
+                     "all": "true"}.get(show, "v.counts AND v.fixed_at IS NULL"))
         if image:
             cond.append(f"v.image_key = {arg(image)}")
+        if kev:
+            cond.append("v.kev")
         if severity:
             cond.append(f"v.severity = ANY({arg(severity.split(','))}::text[])")
         if q:
