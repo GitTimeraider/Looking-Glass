@@ -9,8 +9,8 @@ its own tab under **Looking Glass web UI › Settings**, a **Check now** button 
 
 | Check | Page | Settings tab |
 |---|---|---|
-| [Container vulnerabilities](#container-vulnerabilities-cves) | Network & servers › Unraid › Vulnerabilities | Container vulnerabilities |
-| [Container changes](#container-changes-drift) | Network & servers › Unraid › Container changes | Container changes |
+| [Container vulnerabilities](#container-vulnerabilities-cves) | Systems & devices › Unraid › Vulnerabilities | Container vulnerabilities |
+| [Container changes](#container-changes-drift) | Systems & devices › Unraid › Container changes | Container changes |
 | [Upload volume](#upload-volume-per-device) | a device's page | Upload volume (+ per device) |
 | [Custom rules](#custom-rules) | Detection & response › Custom rules | Custom rules & ATT&CK |
 | [ATT&CK matrix](#attck-matrix) | Detection & response › ATT&CK matrix | Custom rules & ATT&CK |
@@ -30,7 +30,7 @@ also included in the Looking Glass image, compares that list with its vulnerabil
 3. The first run downloads Grype's database (a few hundred MB) to `/data/grype`: the container needs outbound HTTPS
    to `grype.anchore.io` (and the hosts it redirects to). Nothing about your images is sent anywhere - the database
    is downloaded and compared locally.
-4. **Network & servers › Unraid** › tab **Vulnerabilities** shows the result; **Compare all now** compares again at once.
+4. **Systems & devices › Unraid** › tab **Vulnerabilities** shows the result; **Compare all now** compares again at once.
 
 **What counts - and why the list stays short.** Everything Grype reports is stored, but only what passes the settings
 *counts* (alerts, goes into reports). The page has three views: **Counting**, **Left out** (found by Grype but
@@ -69,7 +69,7 @@ the **Docker socket** or a sensitive host folder, publishes a **new port**, move
 2. **Looking Glass web UI** › *Settings › Container changes* › tick **Watch containers for risky changes** › Save.
 
 The first time a container is seen, its setup is accepted as it is. A later change raises an alert that lists what
-differs; **Network & servers › Unraid › Container changes › Accept** makes the new setup the normal one (or it is
+differs; **Systems & devices › Unraid › Container changes › Accept** makes the new setup the normal one (or it is
 accepted by itself after *Accept a change by itself after (hours)*). Settings: **Make alerts** (off = changes are only listed on the page, no alerts), **What to watch** (tick boxes),
 separate levels for **A container runs a new image** and **A new container appears** (info by default - normal after
 an update), **Sensitive host folders**, **Containers to ignore**, **Check every (minutes)**. Environment variables are
@@ -86,7 +86,7 @@ alerts when its upload over the last window (**Look at the last (hours)**) is **
 window (and at least **…and at least (MB)**), or above a fixed amount (**Always alert above**). *Normal* is learned
 per device over **Normal is learned over (days)**; nothing is compared before **Days of history before comparing**.
 
-**Per device.** **Looking Glass web UI** › *Network & servers › Devices* › a device › **settings ⚙** › *Upload volume*:
+**Per device.** **Looking Glass web UI** › *Systems & devices › Devices* › a device › **settings ⚙** › *Upload volume*:
 
 * **Upload volume alerts**: *alert* / *silent* (recorded, not shown as open) / *off* - e.g. off for the backup server;
 * its own **Alert at N times its normal upload**, **…but only above (MB)** and **Always alert above (MB)**.

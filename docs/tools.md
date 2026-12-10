@@ -69,7 +69,7 @@ is connected, risk score with its history, open and past alerts, what it talked 
 buttons for *Events*, *Timeline*, *Snooze its alerts*, *Device settings ⚙*, *Report…*, *Quarantine…* and *Ask the AI
 analyst*.
 
-**Tags** group devices: *Network & servers › Devices* › **edit** on a device › *Tags* (comma separated: `kids, iot,
+**Tags** group devices: *Systems & devices › Devices* › **edit** on a device › *Tags* (comma separated: `kids, iot,
 servers`). Click a tag above the table to filter. Tags work in:
 
 * **alert filters** and **notification rules** (*Tags* condition) - e.g. mail only alerts about `servers`;
@@ -80,7 +80,7 @@ servers`). Click a tag above the table to filter. Tags work in:
 ## Export to CSV / JSON
 
 **Export CSV** / **Export JSON** on *General › Event search* (the current search), *General › Alerts* (the current
-filter, or only the ticked alerts) and *Network & servers › Devices*. **Settings › Export & PDF**: **Export at most this
+filter, or only the ticked alerts) and *Systems & devices › Devices*. **Settings › Export & PDF**: **Export at most this
 many rows**, **CSV separator** (Excel in most European languages wants a semicolon), **CSV: mark as UTF-8 for Excel**,
 **Times in exports** (your time zone or UTC) and **Events: include the raw data column**.
 

@@ -2,7 +2,7 @@
 
 Two kinds of settings live on the same object:
 
-* **Network & servers**: how the container runs - listen ports, reverse proxy, log level. These come from environment
+* **Infrastructure**: how the container runs - listen ports, reverse proxy, log level. These come from environment
   variables (or ``<NAME>_FILE`` for Docker secrets) and need a restart. The database connection and the first
   account can be given here too, but normally the first-start wizard in the web UI asks for them.
 * **Application** (everything in ``app_config.FIELDS``): OPNsense / AI credentials, retention, detection
@@ -330,7 +330,7 @@ class Settings(FeatureSettings):
 
     @property
     def backups_enabled(self) -> bool:
-        """Any backup tool connected (Network & servers › Backups, the reports' Backups part)."""
+        """Any backup tool connected (Systems & devices › Backups, the reports' Backups part)."""
         return self.backrest_enabled or self.bichon_enabled
 
     @property

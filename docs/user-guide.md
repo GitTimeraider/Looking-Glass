@@ -49,10 +49,11 @@ plain-language search, cost).
     unhealthy** now, **notifications**, **container log errors**;
   * *Backups* - **backup jobs** of every tool (Backrest, Bichon) with their state.
   The UniFi, Unraid and Backups widgets hide themselves while that part is not set up.
-* **Menu**: *General* (overview, alerts, event search over all sources, timeline, world map), *OPNsense* (everything that
-  comes from the firewall: system status, firewall, DNS, threats, authentication, VPN), *Detection & response*
-  (ATT&CK matrix, custom rules, blocked addresses, snooze & maintenance), *Network & servers* (the other systems, each
-  under its own name: UniFi, Unraid, SWAG & CrowdSec, backups - and the devices on the network), *Tools* (system logs, reports, statistics, speed test, AI analyst) and *Admin*.
+* **Menu**: *General* (overview, alerts, event search over all sources, timeline, world map), *Network security*
+  (what the network's defences see - under the heading *OPNsense*: firewall, DNS, threats, authentication, VPN; under
+  *Reverse proxy*: SWAG & CrowdSec), *Detection & response* (ATT&CK matrix, custom rules, blocked addresses, snooze &
+  maintenance), *Systems & devices* (the state of each system under its own name: OPNsense, UniFi, Unraid, backups -
+  and the devices on the network), *Tools* (system logs, reports, statistics, speed test, AI analyst) and *Admin*.
 * **Dashboards** (one per function, each with KPIs, charts over time, breakdowns, top-N tables and a live log).
   Each live log has a **Local / Non-local** switch for its *From* address: turn one off and the log shows the newest
   events from the other kind (not the same rows with some hidden). Local = private (10/8, 172.16/12, 192.168/16,
@@ -73,10 +74,10 @@ plain-language search, cost).
   *Authentication* (failed/successful logins, IPs with failed logins, usernames tried, config changes),
   *VPN* (live WireGuard peers, OpenVPN sessions and IPsec tunnels, connects/disconnects, VPN logins) and
   *System logs* (OPNsense and Unraid, per host and program).
-* **OPNsense › System status** – tab *Overview* (hardware & performance): CPU, load, memory/swap/ARC, temperatures, disk usage, states,
+* **Systems & devices › OPNsense** – tab *Overview* (hardware & performance): CPU, load, memory/swap/ARC, temperatures, disk usage, states,
   interface throughput/errors, gateway latency/loss, services, ARP/DHCP devices, top processes; tab *System & network*:
   system, firmware, disks & temperature, gateways, interfaces; tab *WAN quality* (below).
-* **OPNsense › System status › WAN quality** (tab; the old `/wan` address opens it) – every OPNsense gateway over 30 days to 2 years: median / 95th percentile / worst
+* **Systems & devices › OPNsense › WAN quality** (tab; the old `/wan` address opens it) – every OPNsense gateway over 30 days to 2 years: median / 95th percentile / worst
   latency, jitter, packet loss and availability per day (how often the gateway monitor said *down*), with key figures
   for the last 24 hours, the 7 days before (its "normal") and 30 days. Two alerts watch for slow degradation that
   "gateway down / degraded right now" misses - see [Detections](detections.md#built-in-detections). The day values
@@ -91,7 +92,7 @@ plain-language search, cost).
   To measure it, in the OPNsense web UI: *System › Gateways › Configuration* › edit the gateway › untick *Disable
   Gateway Monitoring* and set *Monitor IP* to a public address that answers ping (e.g. `9.9.9.10`). OPNsense then
   routes that address through this gateway, so pick one nothing else needs to reach another way.
-* **Network & servers › UniFi** – tabs *Overview* (APs / switches online, clients over time per SSID and AP, Wi-Fi
+* **Systems & devices › UniFi** – tabs *Overview* (APs / switches online, clients over time per SSID and AP, Wi-Fi
   experience, device load and uplink throughput, health), *Devices* (firmware/updates, uptime, clients, radios, uplink;
   click a switch for its ports with PoE, traffic and errors), *Clients* (filter and sort by name, AP / switch port,
   SSID, signal, traffic and OPNsense security findings of the last 24 hours) and *Neighbouring Wi-Fi* (foreign APs,

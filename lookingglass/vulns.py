@@ -373,7 +373,7 @@ class VulnScanner:
 
         want: dict[str, tuple[str, str, str, dict[str, Any], int]] = {}
         how = ("Update the container (Unraid › Docker › the container › Update / force update) once its maintainer "
-               "released a fixed image. All vulnerabilities and why others do not count: Network & servers › Unraid › "
+               "released a fixed image. All vulnerabilities and why others do not count: Systems & devices › Unraid › "
                "Vulnerabilities. To silence one: Settings › Container vulnerabilities › Vulnerabilities to ignore.")
         mode = s.vuln_alert_mode
         if mode == "per image":

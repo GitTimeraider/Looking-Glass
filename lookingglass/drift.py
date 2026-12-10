@@ -184,7 +184,7 @@ class DriftWatch:
                         "container_drift", worst(changes), f"Container {where} changed: " + ", ".join(dict.fromkeys(c["what"] for c in changes)),
                         f"{srv['id']}:{name}:{sig}", "\n".join(f"• {c['text']}" for c in changes) +
                         "\n\nYou changed it yourself (Unraid › Docker › the container › Edit, or an update)? Accept it under "
-                        "Network & servers › Unraid › Container changes. Otherwise find out who did: a privileged container, the "
+                        "Systems & devices › Unraid › Container changes. Otherwise find out who did: a privileged container, the "
                         "Docker socket or a host folder gives the container control over the server.",
                         data={"server": srv["name"], "container": name, "changes": changes}, mode="max")
                 auto = s.drift_auto_accept_hours

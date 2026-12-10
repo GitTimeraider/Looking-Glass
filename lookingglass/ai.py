@@ -103,12 +103,12 @@ vuln_findings(image_key /*image_packages.key*/, vuln_id /*CVE-... / GHSA-...*/, 
        cvss, epss /*percent*/, kev bool /*on CISA's list of actively exploited vulnerabilities*/, fix_state,
        fix_versions, match_type, namespace, locations, description, url, counts bool, why_not, first_seen, last_seen,
        fixed_at /*no longer found*/, detail jsonb)
-       -- what Grype found in each container image (Network & servers › Unraid › Vulnerabilities). counts = true: it passes
+       -- what Grype found in each container image (Systems & devices › Unraid › Vulnerabilities). counts = true: it passes
        -- the user's filters (image in use, operating system matches, severity / CVSS / EPSS limits, not ignored) -
        -- report only those unless asked; why_not says which setting left a finding out. Open = fixed_at IS NULL
 container_baseline(server_id, name, accepted jsonb, current jsonb, changes jsonb [{what, text, severity}], changed_at,
        first_seen, seen_at)  -- how each container is set up (privileged, capabilities, mounts, ports, network ...): the
-       -- setup the user accepted and, while it differs, what changed (Network & servers › Unraid › Container changes)
+       -- setup the user accepted and, while it differs, what changed (Systems & devices › Unraid › Container changes)
 device_traffic(key /*MAC*/, hour, up, down /*bytes*/)  -- upload / download per device and hour, from UniFi's counters
 speedtest_results(id, ts, method /*http | command*/, server, down_mbps, up_mbps, ping_ms, jitter_ms, bytes_used, manual,
        error /*set = the test failed*/, detail jsonb)  -- internet speed tests (Tools › Speed test)
@@ -700,10 +700,10 @@ SETTINGS_PAGES = [
      "search…' fills one in. Switch for all of them: Settings › Custom rules & ATT&CK."},
     {"path": "Detection & response › ATT&CK matrix (/mitre)", "what": "The open alerts per MITRE ATT&CK tactic and "
      "technique. The mapping of a rule can be replaced under Settings › Custom rules & ATT&CK."},
-    {"path": "Network & servers › Unraid › Vulnerabilities (/consec#vulns)", "what": "Vulnerable packages per container "
+    {"path": "Systems & devices › Unraid › Vulnerabilities (/consec#vulns)", "what": "Vulnerable packages per container "
      "image (Grype). Views Counting / Left out / Solved / All; 'Ignore…' leaves one vulnerability or package out; "
      "'Compare all now' (uses the package lists of the Packages tab), 'Update database'. What counts: Settings › Container vulnerabilities."},
-    {"path": "Network & servers › Unraid › Container changes (/consec#changes)", "what": "Containers whose setup differs "
+    {"path": "Systems & devices › Unraid › Container changes (/consec#changes)", "what": "Containers whose setup differs "
      "from what was accepted; 'Accept' makes the current setup the normal one. Settings › Container changes."},
     {"path": "Tools › Speed test (/speedtest)", "what": "Internet speed over time, 'Test now'. Schedule, the "
      "addresses or command used, data limits and the slow / failing alerts: Settings › Speed test."},

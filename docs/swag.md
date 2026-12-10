@@ -14,7 +14,7 @@ server). Read only: nothing is changed in SWAG or CrowdSec.
 | Honeypot | paths, host names, jails or log files you mark as traps | every hit, who it was, what they tried |
 | CrowdSec (Docker) | its Local API (machine login and/or bouncer key) + metrics | alerts with scenario, AS, country, target site / URI, AppSec rule, decisions; active decisions incl. the community blocklist; which logs CrowdSec reads, AppSec counters, which bouncers are alive |
 
-Everything shows up under **Network & servers › SWAG & CrowdSec** (tabs *Web*, *CrowdSec*, *fail2ban*, *Honeypot*).
+Everything shows up under **Network security › SWAG & CrowdSec** (tabs *Web*, *CrowdSec*, *fail2ban*, *Honeypot*).
 SWAG's requests and Docker-CrowdSec's alerts and decisions are also part of the Overview's *SWAG & CrowdSec*
 widgets, the reports, the AI analyst and the web attack / scanner / CrowdSec detections (SWAG's events have program
 `swag`, Docker-CrowdSec's `crowdsec-lapi`). They are kept apart from the OPNsense CrowdSec plugin: *Security ›
@@ -39,7 +39,7 @@ Shared, every alert and decision is stored and counted **once**:
 * the plugin's copies are not stored (Looking Glass keeps the copy it reads from the Local API directly - it has more:
   target site, URI, AppSec rule); the ones stored before are removed once, and open *CrowdSec (OPNsense)* alerts that
   have a *CrowdSec (SWAG)* twin are closed;
-* *OPNsense › Threats › CrowdSec* and the Threats tiles show the same alerts and decisions;
+* *Network security › Threats › CrowdSec* and the Threats tiles show the same alerts and decisions;
 * one alert per address and scenario, titled *CrowdSec (SWAG + OPNsense)*, at the level of *Settings › SWAG &
   CrowdSec › CrowdSec (SWAG) ban of an internet address: alert*;
 * both *Active bans* lists show the same decisions, but only the list of the CrowdSec that **is** the Local API has

@@ -187,7 +187,7 @@ The package lists are kept in `/data/packages` (one small file per image).
 
 ## Container security (Unraid › Vulnerabilities, Container changes)
 
-Two more tabs on the Unraid page (**Looking Glass web UI** › *Network & servers › Unraid*):
+Two more tabs on the Unraid page (**Looking Glass web UI** › *Systems & devices › Unraid*):
 
 * **Vulnerabilities** - known vulnerabilities (CVEs) in the packages listed above, only those that match the image's
   own operating system and are really in the running image;
