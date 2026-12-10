@@ -66,7 +66,8 @@ devices(mac, ip, hostname, name_source, vendor, interface, sources text[], lease
         conn_type /*wifi|wired, from UniFi*/, conn_where /*'AP Living room · Home (5 GHz)' / 'Switch Office port 5'*/,
         conn_signal /*dBm*/, conn_seen, first_seen, last_seen,
         limits jsonb /*per-device overrides (volume_factor, ml_sensitivity, risk_threshold, new_country..., alert modes alert|silent|off;
-        risky_services alert|silent|off, coordination alert|off = never counted in the coordinated attack checks); missing = device type default, else global*/, device_type text /*computer|phone|server|iot|network|other*/)   -- network inventory: ARP, DHCP leases, UniFi clients
+        risky_services alert|silent|off, coordination alert|off = never counted in the coordinated attack checks); missing = device type default, else global*/, device_type text /*computer|phone|server|iot|network|other*/,
+        tags text[] /*the user's own labels, e.g. {iot,kids,servers}: 'kids' = ANY(tags)*/)   -- network inventory: ARP, DHCP leases, UniFi clients
 device_profile(key /*MAC or IP*/, kind /*country|port|domain|tls|hour*/, value, first_seen, last_seen, hits)
        -- what is NORMAL for each device (learned); device_hourly(key, hour, ip, features jsonb: connections, destinations,
        ports, countries, dns, failed_lookups, blocked) -- per device and hour
@@ -88,7 +89,39 @@ metrics also: cpu_used_pct, swap_used_pct, unraid_cpu_pct / unraid_mem_pct / unr
 
 blocks(id, ip inet, created_at, expires_at /*NULL = until removed*/, created_by /*user, or 'auto'*/, reason, alert_id,
        auto bool, status /*active|removed|expired*/, removed_at, removed_by, in_alias bool, last_error)
-       -- addresses blocked in OPNsense from Looking Glass (one alias it fills)
+       kind /*block | quarantine = an INTERNAL device cut off through a second OPNsense alias*/, mac,
+       targets jsonb /*the other places the block was put: {crowdsec: {ok, error, at}, unifi: {...}}*/)
+       -- addresses blocked from Looking Glass: in an OPNsense alias and, when ticked under Settings › Blocking, also as
+       -- a CrowdSec decision and / or a UniFi client block
+custom_rules(id, name, enabled, description, filter jsonb /*Event search fields*/, tags, group_by, count_of, threshold,
+       window_min, severity, title, mitre, cooldown_min, hits, last_hit, last_run, last_error)
+       -- the user's own detections (Detection & response › Custom rules); their alerts: rule 'custom_rule',
+       -- data.custom_rule = custom_rules.id, data.rule_name
+image_packages(key, image, repo, digest, containers jsonb [{server, name, state}], status, packages int, distro,
+       distro_id, distro_version, vuln_at /*last vulnerability check*/, vuln_error)  -- one row per container image
+vuln_findings(image_key /*image_packages.key*/, vuln_id /*CVE-... / GHSA-...*/, package, version, pkg_type, severity,
+       cvss, epss /*percent*/, kev bool /*on CISA's list of actively exploited vulnerabilities*/, fix_state,
+       fix_versions, match_type, namespace, locations, description, url, counts bool, why_not, first_seen, last_seen,
+       fixed_at /*no longer found*/, detail jsonb)
+       -- what Grype found in each container image (Infrastructure › Unraid › Vulnerabilities). counts = true: it passes
+       -- the user's filters (image in use, operating system matches, severity / CVSS / EPSS limits, not ignored) -
+       -- report only those unless asked; why_not says which setting left a finding out. Open = fixed_at IS NULL
+container_baseline(server_id, name, accepted jsonb, current jsonb, changes jsonb [{what, text, severity}], changed_at,
+       first_seen, seen_at)  -- how each container is set up (privileged, capabilities, mounts, ports, network ...): the
+       -- setup the user accepted and, while it differs, what changed (Infrastructure › Unraid › Container changes)
+device_traffic(key /*MAC*/, hour, up, down /*bytes*/)  -- upload / download per device and hour, from UniFi's counters
+speedtest_results(id, ts, method /*http | command*/, server, down_mbps, up_mbps, ping_ms, jitter_ms, bytes_used, manual,
+       error /*set = the test failed*/, detail jsonb)  -- internet speed tests (Tools › Speed test)
+risk_history(entity /*IP*/, day, score)  -- the highest risk score per device and day (risk_scores = only now)
+stats_monthly(month date, key /*'summary'*/, value jsonb {events, by_source, fw_block, fw_pass, dns_queries, dns_blocked,
+       web_requests, ids_alerts, alerts {severity: n}, alerts_new, alerts_high, ...}, updated)
+       -- key figures per month, kept for years (they outlive the events): use it for "compared with last month / year"
+ai_usage(id, ts, kind /*chat|report|triage|search|other*/, ref, model, tokens_in, tokens_out, estimated, cost)
+       -- your own token use, one row per request (Tools › AI usage & cost)
+reports(id, created_at, period_h, title, kind /*NULL = standard | scope = one device / network / tag | year*/, scope jsonb,
+       ai_state, ai_error)  -- data jsonb is large: do not select it whole
+alerts.data also: triage {verdict, summary, ...} = the automatic AI triage of that alert (written by an earlier run of
+       you; the user sees it on the alert), mitre (ATT&CK technique ids)
 snoozes(id, name, starts_at, ends_at, networks /*IPs / CIDRs, NULL = all*/, rules text[] /*empty = all*/, hits, created_by)
        -- maintenance windows: matching alerts were stored closed (close_reason muted, data.snoozed) and not mailed
 wan_daily(gateway, day date, samples, delay_avg, delay_p50, delay_p95, delay_max /*ms*/, stddev_avg /*jitter ms*/,
@@ -125,7 +158,8 @@ How to work:
   explain how to enable it in OPNsense.
 - Look for: intrusion attempts, successful compromises, brute force, port scans, web attacks, malware / C2 beaconing,
   DNS tunneling / DGA, data exfiltration (unusual volumes or destinations), new or rogue devices, policy weaknesses
-  (overly permissive rules, exposed services), vulnerable or outdated components and misconfigurations.
+  (overly permissive rules, exposed services), vulnerable or outdated components (for containers: vuln_findings) and
+  misconfigurations.
 - Several devices together say more than one: alerts of the rules shared_destination, coordinated_activity,
   coordinated_beaconing (devices calling the same destination / doing the same thing at once: a botnet or worm),
   infection_spread and internal_pivot (an intruder moving from device to device), compromised_login and
@@ -142,6 +176,18 @@ How to work:
   host did afterwards. canary_user = a login attempt with a decoy account name that nobody uses (Settings › Threat
   intel & traps › Canary usernames): from inside it means something is trying account names; a SUCCESSFUL one is
   a break-in (critical) - treat the source device and the system logged in to as compromised.
+- Container and line rules: container_vuln = Grype found vulnerable packages in the image of a container that passed the
+  user's filters (vuln_findings with counts = true; data lists the worst). Judge them by kev (actively exploited)
+  first, then epss and cvss, and by whether the container is reachable from the internet (a port forward, SWAG) -
+  the fix is nearly always "update the image". container_drift = a running container's setup changed towards more
+  power (privileged, added capabilities, a sensitive host folder such as /var/run/docker.sock or /boot, host
+  network, a new published port; container_baseline.changes): expected right after the user edited the template,
+  otherwise a sign that something else changed it - ask. container_new = a container that was not there before.
+  upload_volume = a device uploaded far more than is normal for it (device_traffic): a backup or a cloud sync, or
+  data leaving - look at its destinations in that period. speedtest_slow / speedtest_failed = the internet line
+  measured slower than expected / the measurement keeps failing: a line problem, not an attack; compare with
+  wan_daily (latency, loss) for the same time. custom_rule = one of the user's own rules matched (data.rule_name;
+  the rule's filter is in custom_rules) - explain it in the rule's own terms.
 - When something happened: an alert's created_at / last_seen are when the detection ran (rules that look back
   over hours, such as beaconing, slow_scan or the coordinated rules, can match hours after the traffic ended). The
   tools give activity_from / activity_to (alerts.data events_from / events_to) when the real time span is known:
@@ -267,8 +313,10 @@ TOOLS: list[dict[str, Any]] = [
         "name": "setup_status",
         "description": "Looking Glass's own Setup & status page: per data source and feature whether it works (ok), needs "
                        "something done (action, with the steps), arrives twice (duplicate), is not set up (optional) or "
-                       "has a tip (info) - including the reverse proxy / FORWARDED_ALLOW_IPS check and the analyst's "
-                       "read-only database login - plus the infrastructure settings that come from the container's "
+                       "has a tip (info) - including the reverse proxy / FORWARDED_ALLOW_IPS check, the analyst's "
+                       "read-only database login, container vulnerabilities and changes, upload volume, custom rules, "
+                       "speed test, blocking targets and quarantine, AI triage, subscription usage, scheduled reports "
+                       "and PDF - plus the infrastructure settings that come from the container's "
                        "environment instead of the Settings page.",
         "parameters": {"type": "object", "properties": {}}}},
     {"type": "function", "function": {
@@ -634,7 +682,7 @@ SETTINGS_PAGES = [
      "severity (this and below), rules / sources, text in the alert's title or description, IP address / network, "
      "source / destination ports; combined with all (AND) or any (OR). Actions: Don't create, Create as closed, or "
      "Change severity. Only alerts are affected, not logs. The Alerts page's 'Mute similar…' fills one in."},
-    {"path": "Alerts page › Snooze & maintenance (/snooze)", "what": "For a time window, store alerts matching rules "
+    {"path": "Detection & response › Snooze & maintenance (/snooze)", "what": "For a time window, store alerts matching rules "
      "and / or addresses silently (not shown or mailed)."},
     {"path": "Alerts page › an alert › Close (with a reason, e.g. false positive), Comment, Mute similar…, Block…",
      "what": "Per alert. Comments are first-hand knowledge you get with the alerts."},
@@ -643,7 +691,37 @@ SETTINGS_PAGES = [
     {"path": "Settings › Threat intel & traps › Threat feeds", "what": "Downloaded known-bad lists; update now."},
     {"path": "Settings › Data & detection › Backup / Delete collected data", "what": "Backup of Looking Glass, "
      "deleting collected data."},
-    {"path": "Blocked addresses page (/blocks)", "what": "Addresses blocked in OPNsense through the alias."},
+    {"path": "Detection & response › Blocked addresses (/blocks)", "what": "Addresses blocked from Looking Glass: in "
+     "the OPNsense alias and, when ticked under Settings › Blocking › Where a block is put, also as a CrowdSec decision "
+     "and / or a UniFi client block. Quarantine cuts an internal device off through a second alias."},
+    {"path": "Detection & response › Custom rules (/rules)", "what": "The user's own detections, built from Event "
+     "search fields: 'when more than N events (or different values) match within M minutes per source / destination "
+     "/ user / domain'. Preview against the last day, pause, ATT&CK technique. Event search › 'Make a rule from this "
+     "search…' fills one in. Switch for all of them: Settings › Custom rules & ATT&CK."},
+    {"path": "Detection & response › ATT&CK matrix (/mitre)", "what": "The open alerts per MITRE ATT&CK tactic and "
+     "technique. The mapping of a rule can be replaced under Settings › Custom rules & ATT&CK."},
+    {"path": "Infrastructure › Unraid › Vulnerabilities (/consec#vulns)", "what": "Vulnerable packages per container "
+     "image (Grype). Views Counting / Left out / Solved / All; 'Ignore…' leaves one vulnerability or package out; "
+     "'Check all now', 'Update database'. What counts: Settings › Container vulnerabilities."},
+    {"path": "Infrastructure › Unraid › Container changes (/consec#changes)", "what": "Containers whose setup differs "
+     "from what was accepted; 'Accept' makes the current setup the normal one. Settings › Container changes."},
+    {"path": "Tools › Speed test (/speedtest)", "what": "Internet speed over time, 'Test now'. Schedule, the "
+     "addresses or command used, data limits and the slow / failing alerts: Settings › Speed test."},
+    {"path": "Tools › AI usage & cost (/usage)", "what": "Your tokens and cost per day and per kind of work; with a "
+     "subscription (no prices set) the 5-hour and weekly window instead. Settings › AI analyst: prices, monthly "
+     "budget, Subscription: pause automatic AI work at this percentage."},
+    {"path": "General › Timeline (/timeline)", "what": "Everything about one device or address in one list."},
+    {"path": "General › World map (/geomap)", "what": "Traffic per country (blocked, allowed, web, alerts). "
+     "Settings › Maps & search."},
+    {"path": "General › Event search (/events)", "what": "Search all logs; 'Ask' turns a question in plain language "
+     "into the search fields (Settings › AI analyst); Export CSV / JSON; 'Make a rule from this search…'."},
+    {"path": "Devices › a device's name (/device)", "what": "The device page: risk score over time, alerts, traffic, "
+     "what it normally does, its tags (free labels such as iot, kids - usable as tag:name in alert filters, "
+     "notification rules, custom rules, reports and the 'devices to leave out' lists) and 'Report…' (a report about this device alone)."},
+    {"path": "Alerts page › AI triage", "what": "With Settings › AI analyst › Automatic triage on, new alerts get a "
+     "verdict and summary from you (alerts.data.triage); the 'AI triage' button on an alert. Actions you propose in a "
+     "conversation (block, close, mute) are only carried out after the user confirms them."},
+    {"path": "Ctrl+K / the Search field in the menu", "what": "Search pages, devices, alerts and settings."},
     {"path": "Devices page › a device › settings", "what": "Per device (devices.limits; a missing one = the device "
      "type's default, else the global setting): device type, alert limits (traffic volume factor, ML sensitivity, risk "
      "threshold), the 'new country / port / domain / TLS program / odd hours' alerts (alert, silent = stored muted but "

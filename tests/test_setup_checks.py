@@ -145,3 +145,64 @@ def test_dropped_data_turns_a_check_to_info():
     assert nginx["status"] == "ok" and "⚠" not in nginx["summary"]
     assert unraid_c["status"] == "info" and "syslog rotated" in unraid_c["summary"] and "stdout" not in unraid_c["summary"]
     assert unifi["status"] == "ok"
+
+
+@pytest.mark.skipif(not DSN, reason="TEST_DATABASE_URL not set")
+def test_newer_features_are_checked():
+    """Container vulnerabilities / changes, upload volume, custom rules, speed test, blocking, AI triage and
+    subscription, scheduled reports and PDF each have their own line under Setup & status."""
+    async def main():
+        await db.connect(DSN)
+        pool = db.pool()
+        try:
+            await pool.execute("TRUNCATE custom_rules, speedtest_results, unraid_servers CASCADE")
+            await pool.execute("DELETE FROM kv WHERE key IN ('vulns:status', 'drift:status', 'checks:status', 'ai:subscription')")
+
+            async def by(**kw):
+                return {c["id"]: c for c in (await setup_checks.run(Settings(**kw)))["checks"]}
+            c = await by()
+            for cid in ("vulns", "upload", "custom", "speedtest", "blocking", "pdf"):
+                assert cid in c, cid
+            assert c["vulns"]["status"] == "optional" and c["speedtest"]["status"] == "optional"
+            assert c["custom"]["status"] == "optional" and c["blocking"]["status"] == "optional"
+            assert "ai_triage" not in c and "ai_sub" not in c and "scoped_reports" not in c and "drift" not in c
+            # switched on, with what is missing
+            c = await by(vuln_enabled=True, speedtest_enabled=True, block_targets="opnsense, crowdsec, unifi",
+                         quarantine_auto=True, ai_api_key="k", ai_triage=True, pdf_font_path="/nonexistent/font.ttf",
+                         report_scopes="broken line")
+            assert c["vulns"]["status"] == "action" and "Unraid" in c["vulns"]["summary"]
+            assert c["speedtest"]["status"] == "info"
+            assert c["blocking"]["status"] == "action"
+            for word in ("OPNsense", "CrowdSec", "UniFi", "quarantine"):
+                assert word in c["blocking"]["summary"], word
+            assert c["ai_triage"]["status"] in ("ok", "info") and c["ai_sub"]["status"] == "info"
+            assert c["pdf"]["status"] == "action" and c["scoped_reports"]["status"] == "action"
+            # with data
+            await pool.execute("INSERT INTO unraid_servers (name, url, api_key) VALUES ('Tower', 'http://t', 'k')")
+            await pool.execute("INSERT INTO custom_rules (name, enabled, last_error) VALUES ('good', true, NULL), ('bad one', true, 'boom')")
+            await pool.execute("INSERT INTO speedtest_results (error) VALUES ('no answer')")
+            await db.kv_set("vulns:status", {"db_error": "download failed"})
+            await db.kv_set("drift:status", {"Tower": "no Docker API set up (Settings › Unraid servers)"})
+            await db.kv_set("ai:subscription", {"source": "answers", "at": "2026-01-01T00:00:00+00:00", "windows": [
+                {"name": "5-hour window", "pct": 91.0, "resets_at": "2999-01-01T00:00:00+00:00"}]})
+            c = await by(vuln_enabled=True, speedtest_enabled=True, ai_api_key="k", ai_sub_pause_pct="90",
+                         report_scopes="Kids | 7 | tag:kids | a@example.com")
+            assert c["vulns"]["status"] == "action" and "download failed" in c["vulns"]["summary"]
+            assert c["drift"]["status"] == "action" and "Tower" in c["drift"]["summary"]
+            assert c["custom"]["status"] == "action" and "bad one" in c["custom"]["summary"]
+            assert c["speedtest"]["status"] == "action" and "no answer" in c["speedtest"]["summary"]
+            assert c["ai_sub"]["status"] == "info" and "91% used" in c["ai_sub"]["summary"] and "paused" in c["ai_sub"]["summary"]
+            assert c["scoped_reports"]["status"] == "action" and "mail" in c["scoped_reports"]["summary"]
+            await db.kv_set("vulns:status", {"last_run": 1796911119.2, "images": 4, "counting": 3})
+            await db.kv_set("drift:status", {"Tower": "ok"})
+            await pool.execute("UPDATE custom_rules SET last_error = NULL")
+            await pool.execute("INSERT INTO speedtest_results (down_mbps, up_mbps) VALUES (940, 95)")
+            c = await by(vuln_enabled=True, speedtest_enabled=True)
+            assert c["vulns"]["status"] == "ok" and "4 images" in c["vulns"]["summary"]
+            assert c["drift"]["status"] == "ok" and c["custom"]["status"] == "ok" and "2 of 2" in c["custom"]["summary"]
+            assert c["speedtest"]["status"] == "ok" and "940 Mbit/s down" in c["speedtest"]["summary"]
+        finally:
+            await pool.execute("TRUNCATE custom_rules, speedtest_results, unraid_servers CASCADE")
+            await pool.execute("DELETE FROM kv WHERE key IN ('vulns:status', 'drift:status', 'checks:status', 'ai:subscription')")
+            await db.close()
+    asyncio.run(main())

@@ -75,7 +75,7 @@ async def run_one(name: str, s: Settings, status: dict[str, Any]) -> None:
 
 
 async def loop(settings: Settings) -> None:
-    status: dict[str, Any] = dict(await db.kv_get("checks:status", {}) or {})
+    status: dict[str, Any] = {k: v for k, v in dict(await db.kv_get("checks:status", {}) or {}).items() if k in CHECKS}
     await asyncio.sleep(20)  # let the pollers fill their snapshots first
     while True:
         wanted = list(await db.kv_get("checks:request", []) or [])

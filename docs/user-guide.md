@@ -8,7 +8,7 @@ A tour of the pages: overview, alerts, dashboards, infrastructure, devices, even
 
 Newer pages have their own chapters: [security checks](security-checks.md) (container vulnerabilities and changes,
 upload volume, custom rules, ATT&CK),
-[tools](tools.md) (speed test, network and world map, Ctrl+K search, device page and tags, export, PDF and scoped
+[tools](tools.md) (speed test, world map, Ctrl+K search, device page and tags, export, PDF and scoped
 reports, statistics, configuration export / import) and the [AI analyst](ai-analyst.md) (triage, proposed actions,
 plain-language search, cost).
 
