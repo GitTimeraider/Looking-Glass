@@ -211,7 +211,7 @@ All of the above go through [privacy mode](#ai-privacy-mode-pseudonyms):
 
 ## Usage and cost
 
-*Tools › AI usage & cost* shows the tokens and the cost per day, per kind of work (conversations, report analysis,
+*Tools › AI Analyst › Usage & cost* shows the tokens and the cost per day, per kind of work (conversations, report analysis,
 alert triage, plain-language search) and per model, and the latest runs. Set under *Settings › AI analyst*:
 
 * **Price per million input / output tokens** and **Currency sign** - what your provider charges; without prices only
@@ -225,7 +225,7 @@ alert triage, plain-language search) and per model, and the latest runs. Set und
 
 A Claude subscription (Pro / Max - the login Claude Code uses, usually reached through a gateway that offers it as an
 OpenAI-compatible endpoint) has no price per token. What counts there is how much of the **5-hour window** and of the
-**week** is used. When no prices are set, *Tools › AI usage & cost* shows a **Subscription** card with both: the
+**week** is used. When no prices are set, *Tools › AI Analyst › Usage & cost* shows a **Subscription** card with both: the
 percentage used and when the window starts again. Tokens and runs are still counted below it.
 
 Where the numbers come from:

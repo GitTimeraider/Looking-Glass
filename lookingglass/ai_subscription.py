@@ -1,4 +1,4 @@
-"""The 5-hour and weekly window of a Claude subscription (Tools › AI usage & cost, Settings › AI analyst).
+"""The 5-hour and weekly window of a Claude subscription (Tools › AI Analyst › Usage & cost, Settings › AI analyst).
 
 With a subscription (Claude Pro / Max, the login Claude Code uses) there is no price per token: what counts is how
 much of the 5-hour window and of the week is used. When no prices are set, the usage page and the pause of automatic

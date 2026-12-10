@@ -77,7 +77,7 @@ PAGES = {
     "/stats": ("stats.html", "Statistics"),
     "/transfer": ("transfer.html", "Export / import"),
     "/ai": ("ai.html", "AI Analyst"),
-    "/usage": ("usage.html", "AI usage & cost"),
+    "/usage": ("usage.html", "AI Analyst › Usage & cost"),
     "/setup": ("setup.html", "Setup"),
     "/settings": ("settings.html", "Settings"),
 }

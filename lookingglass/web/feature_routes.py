@@ -34,7 +34,7 @@ PAGES = [
     ("/speedtest", "Speed test", "internet line bandwidth"), ("/system", "OPNsense", "system status firewall gateway hardware wan"),
     ("/unifi", "UniFi", "wifi switch"), ("/unraid", "Unraid", "docker containers disks"), ("/backups", "Backups", "backrest"),
     ("/reports", "Reports", "pdf weekly"), ("/stats", "Statistics & year in review", "month trend"),
-    ("/ai", "AI Analyst", "chat"), ("/usage", "AI usage & cost", "tokens"), ("/settings", "Settings", "configuration"),
+    ("/ai", "AI Analyst", "chat"), ("/usage", "AI Analyst › Usage & cost", "tokens subscription"), ("/settings", "Settings", "configuration"),
     ("/transfer", "Configuration export / import", "backup settings migrate"), ("/setup", "Setup & status", "health"),
     ("/audit", "Audit log", ""), ("/account", "Account & MFA", "password passkey"),
 ]

@@ -519,7 +519,7 @@ FIELDS: list[dict[str, Any]] = [
     _f("ai_nl_devices", "ai", "Plain-language search: send the device list", "bool",
        "The names and addresses of your devices go along with the question, so 'the TV' can be turned into its "
        "address (pseudonymized in privacy mode). Off = only the question is sent; name devices by address then."),
-    _f("ai_price_in", "ai", "Price per million input tokens", "str", "For the cost counter (Tools › AI usage & cost). 0 = "
+    _f("ai_price_in", "ai", "Price per million input tokens", "str", "For the cost counter (Tools › AI Analyst › Usage & cost). 0 = "
        "count tokens only.", placeholder="3"),
     _f("ai_price_out", "ai", "Price per million output tokens", "str", "", placeholder="15"),
     _f("ai_currency", "ai", "Currency sign", "str", "", placeholder="$"),
@@ -529,7 +529,7 @@ FIELDS: list[dict[str, Any]] = [
     _f("ai_usage_keep_days", "ai", "Keep the usage log (days)", "int", "", min=30, max=3650),
     _f("ai_sub_usage", "ai", "Subscription: show the 5-hour and weekly window", "choice",
        "For a Claude subscription (Pro / Max, the login of Claude Code) instead of an API key with a price per token. "
-       "auto = when no prices are set above. Tools › AI usage & cost then shows how much of the 5-hour window and of "
+       "auto = when no prices are set above. Tools › AI Analyst › Usage & cost then shows how much of the 5-hour window and of "
        "the week is used. The numbers come from the answers to Looking Glass's own AI requests (when your gateway "
        "passes Anthropic's response headers on) and from the usage address below when a token is entered.",
        choices=("auto", "on", "off")),

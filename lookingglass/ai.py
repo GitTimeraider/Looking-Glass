@@ -117,7 +117,7 @@ stats_monthly(month date, key /*'summary'*/, value jsonb {events, by_source, fw_
        web_requests, ids_alerts, alerts {severity: n}, alerts_new, alerts_high, ...}, updated)
        -- key figures per month, kept for years (they outlive the events): use it for "compared with last month / year"
 ai_usage(id, ts, kind /*chat|report|triage|search|other*/, ref, model, tokens_in, tokens_out, estimated, cost)
-       -- your own token use, one row per request (Tools › AI usage & cost)
+       -- your own token use, one row per request (Tools › AI Analyst › Usage & cost)
 reports(id, created_at, period_h, title, kind /*NULL = standard | scope = one device / network / tag | year*/, scope jsonb,
        ai_state, ai_error)  -- data jsonb is large: do not select it whole
 alerts.data also: triage {verdict, summary, ...} = the automatic AI triage of that alert (written by an earlier run of
@@ -707,7 +707,7 @@ SETTINGS_PAGES = [
      "from what was accepted; 'Accept' makes the current setup the normal one. Settings › Container changes."},
     {"path": "Tools › Speed test (/speedtest)", "what": "Internet speed over time, 'Test now'. Schedule, the "
      "addresses or command used, data limits and the slow / failing alerts: Settings › Speed test."},
-    {"path": "Tools › AI usage & cost (/usage)", "what": "Your tokens and cost per day and per kind of work; with a "
+    {"path": "Tools › AI Analyst › Usage & cost (/usage)", "what": "Your tokens and cost per day and per kind of work; with a "
      "subscription (no prices set) the 5-hour and weekly window instead. Settings › AI analyst: prices, monthly "
      "budget, Subscription: pause automatic AI work at this percentage."},
     {"path": "General › Timeline (/timeline)", "what": "Everything about one device or address in one list."},

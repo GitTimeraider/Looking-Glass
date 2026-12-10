@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block body %}
-<header class="top"><h1>AI usage &amp; cost</h1><span class="muted small" id="info"></span></header>
+<header class="top"><h1>AI security analyst <span class="muted">› Usage &amp; cost</span></h1><span class="muted small" id="info"></span></header>
+<div class="tabs"><a class="btn tab" href="/ai">Analyst</a><button class="on">Usage &amp; cost</button></div>
 <div class="card warn-box" id="noai" hidden>The AI analyst is not set up: <a href="/settings#ai">Settings › AI analyst</a>.</div>
 <div class="card warn-box" id="noprice" hidden>No prices are set, so only tokens are counted. Enter what your provider charges
   per million tokens under <a href="/settings#ai">Settings › AI analyst › Price per million input / output tokens</a> to see costs
