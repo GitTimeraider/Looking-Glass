@@ -223,7 +223,7 @@ FIELDS: list[dict[str, Any]] = [
        "opnsense = the alias above. crowdsec = also a CrowdSec decision through the Local API of Settings › SWAG & "
        "CrowdSec (needs its machine login), so SWAG's bouncer and every other bouncer refuse the address too. unifi = "
        "an internal device is also blocked in UniFi by its MAC address (needs a UniFi local account or an API key "
-       "that may change clients). Every block and unblock goes to all ticked targets; General › Blocked addresses "
+       "that may change clients). Every block and unblock goes to all ticked targets; Detection & response › Blocked addresses "
        "shows per target whether it worked.", choices=("opnsense", "crowdsec", "unifi")),
     _f("block_crowdsec_type", "blocking", "CrowdSec decision type", "choice",
        "ban refuses the address; captcha lets a person through after a puzzle (only bouncers that support it).",
@@ -372,11 +372,11 @@ FIELDS: list[dict[str, Any]] = [
     _f("exfil_keep_days", "exfil", "Keep the hourly volumes (days)", "int", "", min=30, max=730),
     # ------------------------------------------- custom rules and ATT&CK ---
     _f("custom_rules_enabled", "custom", "Run your own rules", "bool",
-       "The rules you build under General › Custom rules. Off pauses all of them at once."),
+       "The rules you build under Detection & response › Custom rules. Off pauses all of them at once."),
     _f("custom_rules_max_alerts", "custom", "At most this many alerts per rule and run", "int",
        "A rule that matches too widely then cannot flood the alert list.", min=1, max=500),
     _f("mitre_overrides", "custom", "ATT&CK: your own mapping", "text",
-       "One per line: rule = technique ids. Replaces the built-in mapping of that rule on General › ATT&CK; 'rule =' "
+       "One per line: rule = technique ids. Replaces the built-in mapping of that rule on Detection & response › ATT&CK; 'rule =' "
        "(nothing) takes a rule off the matrix. A technique Looking Glass does not know yet is placed under Command and "
        "Control unless you add the tactic: T1552@credential-access.", placeholder="beaconing = T1071.001, T1573\nnew_device ="),
     # --------------------------------------------------------- speed test ---

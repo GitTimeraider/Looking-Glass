@@ -12,8 +12,8 @@ its own tab under **Looking Glass web UI › Settings**, a **Check now** button 
 | [Container vulnerabilities](#container-vulnerabilities-cves) | Infrastructure › Unraid › Vulnerabilities | Container vulnerabilities |
 | [Container changes](#container-changes-drift) | Infrastructure › Unraid › Container changes | Container changes |
 | [Upload volume](#upload-volume-per-device) | a device's page | Upload volume (+ per device) |
-| [Custom rules](#custom-rules) | General › Custom rules | Custom rules & ATT&CK |
-| [ATT&CK matrix](#attck-matrix) | General › ATT&CK matrix | Custom rules & ATT&CK |
+| [Custom rules](#custom-rules) | Detection & response › Custom rules | Custom rules & ATT&CK |
+| [ATT&CK matrix](#attck-matrix) | Detection & response › ATT&CK matrix | Custom rules & ATT&CK |
 
 ## Container vulnerabilities (CVEs)
 
@@ -96,7 +96,7 @@ Whole groups can be left out with **Devices to leave out** in the settings tab: 
 
 ## Custom rules
 
-Your own detections, built in the web UI without code: **Looking Glass web UI** › *General › Custom rules* › **New
+Your own detections, built in the web UI without code: **Looking Glass web UI** › *Detection & response › Custom rules* › **New
 rule**.
 
 A rule is an Event search plus a count: *"more than N matching events (or N different ports / destinations / users …)
@@ -114,7 +114,7 @@ Custom rules & ATT&CK* › **Run your own rules** and **At most this many alerts
 
 ## ATT&CK matrix
 
-**General › ATT&CK matrix** shows which MITRE ATT&CK tactic / technique your alerts point at, with the number of
+**Detection & response › ATT&CK matrix** shows which MITRE ATT&CK tactic / technique your alerts point at, with the number of
 alerts per technique in the chosen period; click a technique for its alerts. The mapping is coarse and hand-made: an
 alert says "this looks like technique X". Change it under *Settings › Custom rules & ATT&CK › ATT&CK: your own
 mapping*, one line per rule:

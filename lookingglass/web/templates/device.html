@@ -60,7 +60,7 @@ async function load() {
     ips && `<a class="btn secondary" href="/snooze?${new URLSearchParams({ ip: (d.ips || []).join(", "), name: "Maintenance " + name })}">Snooze its alerts</a>`,
     d.mac && `<a class="btn secondary" href="/devices?settings=${enc(d.mac)}" title="This device's own alert settings: type, limits, upload volume">Device settings ⚙</a>`,
     (d.mac || ip) && `<a class="btn secondary" href="/reports?scope=${enc("device:" + (d.mac || ip))}" title="A report about this device alone: Tools › Reports › Report for">Report…</a>`,
-    ip && `<a class="btn secondary" href="/blocks?ip=${enc(ip)}&kind=quarantine" title="Cut this device off: General › Blocked addresses, with Quarantine chosen (needs the quarantine alias of Settings › Blocking)">Quarantine…</a>`,
+    ip && `<a class="btn secondary" href="/blocks?ip=${enc(ip)}&kind=quarantine" title="Cut this device off: Detection &amp; response › Blocked addresses, with Quarantine chosen (needs the quarantine alias of Settings › Blocking)">Quarantine…</a>`,
     ip && {{ 'true' if ai_enabled else 'false' }} && `<a class="btn secondary" href="/ai?q=${enc("What do you know about the device " + name + " (" + ip + ")? Anything suspicious in the last " + days + " days?")}">Ask the AI analyst</a>`,
   ].filter(Boolean).join(" ");
   const c = x.counts || {}, open = x.alerts.filter(a => a.status === "open").length, r = x.risk;

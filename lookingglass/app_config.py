@@ -73,7 +73,7 @@ FIELDS: list[Field] = [
           "rule on that device's interface too)."),
     Field("block_auto", "blocking", "Block automatically", "bool",
           "Block the internet source of every new open alert of the severity below (or worse). Internal devices are "
-          "never blocked automatically. Every automatic block is listed under General › Blocked addresses."),
+          "never blocked automatically. Every automatic block is listed under Detection & response › Blocked addresses."),
     Field("block_auto_severity", "blocking", "Automatically block from severity", "choice",
           "critical = only the worst alerts (an attacker who got in); high also blocks e.g. brute force that "
           "succeeded and confirmed attacks.", choices=("critical", "high")),

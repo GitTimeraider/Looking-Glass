@@ -92,7 +92,7 @@ RULES: dict[str, list[tuple[str, str]]] = {
     "Traffic & line": [("upload_volume", "Device uploads far more than normal"),
                        ("speedtest_slow", "Speed test: line slower than expected"),
                        ("speedtest_failed", "Speed test keeps failing")],
-    "Custom rules": [("custom_rule", "Your own rules (General › Custom rules)")],
+    "Custom rules": [("custom_rule", "Your own rules (Detection & response › Custom rules)")],
 }
 RULE_NAMES = {r for group in RULES.values() for r, _ in group}
 RULE_LABELS = {r: label for group in RULES.values() for r, label in group}

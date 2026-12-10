@@ -23,7 +23,7 @@ when the median latency of a gateway over the last 24 hours is at least 200 % of
 *and* at least 15 ms above it (needs 3 days of history), and **WAN packet loss** when its average loss over 24 hours
 is 2 % or more (medium from 10 %). Both close by themselves when the line is fine again.
 
-**Snoozed alerts** (*General › Snooze & maintenance*) are stored closed and not mailed while the snooze lasts; see
+**Snoozed alerts** (*Detection & response › Snooze & maintenance*) are stored closed and not mailed while the snooze lasts; see
 [Snooze and maintenance windows](user-guide.md#snooze-and-maintenance-windows).
 
 **Logins on all systems**: OPNsense (web GUI, SSH, API, VPN), **Unraid** (web GUI and SSH, from its syslog) and the

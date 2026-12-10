@@ -1,4 +1,4 @@
-"""Blocking addresses in OPNsense: from an alert (Alerts › Block…), by hand (General › Blocked addresses) or
+"""Blocking addresses in OPNsense: from an alert (Alerts › Block…), by hand (Detection & response › Blocked addresses) or
 automatically for the worst alerts (Settings › Blocking).
 
 Looking Glass fills one OPNsense alias of type "External (advanced)" through the alias_util API (add / delete /

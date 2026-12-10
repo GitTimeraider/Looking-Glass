@@ -49,9 +49,10 @@ plain-language search, cost).
     unhealthy** now, **notifications**, **container log errors**;
   * *Backups* - **backup jobs** of every tool (Backrest, Bichon) with their state.
   The UniFi, Unraid and Backups widgets hide themselves while that part is not set up.
-* **Menu**: *General* (overview, alerts, event search over all sources), *OPNsense security* (the OPNsense security
-  dashboards; other security products get their own group), *Infrastructure* (OPNsense and Unraid hardware & status,
-  devices), *Tools* (system logs, reports, AI analyst) and *Admin*.
+* **Menu**: *General* (overview, alerts, event search over all sources, timeline, world map), *Security* (the
+  dashboards: firewall, DNS, threats, authentication, VPN, SWAG & CrowdSec), *Detection & response* (ATT&CK matrix,
+  custom rules, blocked addresses, snooze & maintenance), *Infrastructure* (OPNsense, UniFi, Unraid, backups,
+  devices), *Tools* (system logs, reports, statistics, speed test, AI analyst) and *Admin*.
 * **Dashboards** (one per function, each with KPIs, charts over time, breakdowns, top-N tables and a live log).
   Each live log has a **Local / Non-local** switch for its *From* address: turn one off and the log shows the newest
   events from the other kind (not the same rows with some hidden). Local = private (10/8, 172.16/12, 192.168/16,
@@ -159,7 +160,7 @@ touches your firewall rules: you decide what the alias blocks. Set it up once:
    **Firewall: Alias: Edit**, Save.
 4. **Looking Glass web UI** › *Settings › Blocking*: enter the alias name, Save.
 
-Then block from an alert (**Block…**, asks how many hours; 0 = until you remove it) or on **General › Blocked
+Then block from an alert (**Block…**, asks how many hours; 0 = until you remove it) or on **Detection & response › Blocked
 addresses**, which also lists every active and ended block, whether it is in OPNsense, and unblocks. Every minute
 Looking Glass compares the alias with its list: blocks that ended are taken out, missing ones (OPNsense empties
 External aliases on a reboot) are put back. Addresses someone else put in the alias are left alone.
@@ -173,7 +174,7 @@ Never blocked: the address of the browser you are using, OPNsense itself, loopba
 ### More places to block: CrowdSec and UniFi
 
 *Settings › Blocking › Where a block is put* - tick one or more; every block and unblock goes to all of them, and
-*General › Blocked addresses* shows per block where it is in force (column **Where**) and what failed:
+*Detection & response › Blocked addresses* shows per block where it is in force (column **Where**) and what failed:
 
 * **opnsense** - the alias above (default).
 * **crowdsec** - also a CrowdSec decision through the Local API of *Settings › SWAG & CrowdSec*, so SWAG's bouncer and
@@ -194,7 +195,7 @@ For a device *inside* your network (a compromised camera, an unknown laptop). Se
 3. **Looking Glass web UI** › *Settings › Blocking › OPNsense alias for quarantined devices*: `LookingGlass_quarantine`,
    Save.
 
-Then: an alert › **Block… › Quarantine**, a device's page › **Quarantine…**, or *General › Blocked addresses* with
+Then: an alert › **Block… › Quarantine**, a device's page › **Quarantine…**, or *Detection & response › Blocked addresses* with
 *Quarantine (internal device)* chosen. **Release** ends it. The device keeps its address but nothing from it passes
 the firewall (traffic inside the same VLAN does not pass the firewall - tick the *unifi* target above to cut that
 too). Settings: **Default quarantine duration (hours)**, **Never quarantine** (addresses, networks, MACs, `tag:name` -
@@ -203,7 +204,7 @@ alert rules** - off by default, because a false alarm then cuts off one of your 
 
 ## Snooze and maintenance windows
 
-**General › Snooze & maintenance** (or **Snooze…** on an alert, **snooze** on the Devices page): for a while, store
+**Detection & response › Snooze & maintenance** (or **Snooze…** on an alert, **snooze** on the Devices page): for a while, store
 alerts that match silently - not shown as open and not mailed. They still count for attack chains, corroboration and
 the risk score, so a real attack during the maintenance is not lost. A snooze has a start (now, or later for a
 planned window), an end (a duration or a time, at most 31 days) and optionally IP addresses / networks (source or

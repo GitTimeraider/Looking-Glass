@@ -1,4 +1,4 @@
-"""Custom rules: your own detections, built in the web UI (General › Custom rules) without writing code.
+"""Custom rules: your own detections, built in the web UI (Detection & response › Custom rules) without writing code.
 
 A rule is an Event search (the same fields and syntax as the Event search page - event_filter.build) plus a count:
 "more than N matching events (or N different ports / destinations / users …) within M minutes, per source address
@@ -135,7 +135,7 @@ async def run_rule(rule: dict[str, Any], s: Settings) -> int:
             "custom_rule", rule["severity"], title_of(rule, key, int(h["n"])), f"{rule['id']}:{key}:{bucket}",
             (rule.get("description") + "\n\n" if rule.get("description") else "") +
             f"Your rule “{rule['name']}” matched: {int(h['n']):,} {COUNTS[rule['count_of']][1]} ({int(h['events']):,} events) within "
-            f"{rule['window_min']} minutes; the limit is {rule['threshold']:,}. Change or pause it under General › Custom rules.",
+            f"{rule['window_min']} minutes; the limit is {rule['threshold']:,}. Change or pause it under Detection & response › Custom rules.",
             src_ip=key if is_ip and rule["group_by"] == "src_ip" else None,
             dst_ip=key if is_ip and rule["group_by"] == "dst_ip" else None,
             data={"custom_rule": rule["id"], "rule_name": rule["name"], "key": key, **({"mitre": rule["mitre"]} if rule.get("mitre") else {})},

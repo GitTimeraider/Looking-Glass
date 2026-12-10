@@ -31,16 +31,16 @@
       <a href="/events" class="{{ 'active' if path == '/events' }}">Event search</a>
       <a href="/timeline" class="{{ 'active' if path == '/timeline' }}">Timeline</a>
       <a href="/geomap" class="{{ 'active' if path == '/geomap' }}">World map</a>
+    </div></div>
+    <div class="ngrp"><div class="grp" tabindex="-1">Security</div><div class="nlinks">
+      {{ dash_links("opnsense") }}
+      {{ dash_links("swag") }}
+    </div></div>
+    <div class="ngrp"><div class="grp" tabindex="-1">Detection &amp; response</div><div class="nlinks">
       <a href="/mitre" class="{{ 'active' if path == '/mitre' }}">ATT&amp;CK matrix</a>
       <a href="/rules" class="{{ 'active' if path == '/rules' }}">Custom rules</a>
       <a href="/blocks" class="{{ 'active' if path == '/blocks' }}">Blocked addresses</a>
       <a href="/snooze" class="{{ 'active' if path == '/snooze' }}">Snooze &amp; maintenance</a>
-    </div></div>
-    <div class="ngrp"><div class="grp" tabindex="-1">OPNsense security</div><div class="nlinks">
-      {{ dash_links("opnsense") }}
-    </div></div>
-    <div class="ngrp"><div class="grp" tabindex="-1">Proxy &amp; web security</div><div class="nlinks">
-      {{ dash_links("swag") }}
     </div></div>
     <div class="ngrp"><div class="grp" tabindex="-1">Infrastructure</div><div class="nlinks">
       <a href="/system" class="{{ 'active' if path == '/system' }}">OPNsense</a>
