@@ -193,7 +193,7 @@ def test_opnsense_and_docker_crowdsec_stay_apart():
 
 
 def test_opnsense_pages_only_count_opnsense():
-    """Security › Authentication leaves UniFi's (or any other product's) logins out; Threats' alert panels
+    """OPNsense › Authentication leaves UniFi's (or any other product's) logins out; Threats' alert panels
     leave out the alerts of other products and of CrowdSec in Docker."""
     from datetime import datetime, timezone
 

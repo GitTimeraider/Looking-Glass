@@ -32,9 +32,9 @@
       <a href="/timeline" class="{{ 'active' if path == '/timeline' }}">Timeline</a>
       <a href="/geomap" class="{{ 'active' if path == '/geomap' }}">World map</a>
     </div></div>
-    <div class="ngrp"><div class="grp" tabindex="-1">Security</div><div class="nlinks">
+    <div class="ngrp"><div class="grp" tabindex="-1">OPNsense</div><div class="nlinks">
+      <a href="/system" class="{{ 'active' if path == '/system' }}">System status</a>
       {{ dash_links("opnsense") }}
-      {{ dash_links("swag") }}
     </div></div>
     <div class="ngrp"><div class="grp" tabindex="-1">Detection &amp; response</div><div class="nlinks">
       <a href="/mitre" class="{{ 'active' if path == '/mitre' }}">ATT&amp;CK matrix</a>
@@ -43,9 +43,9 @@
       <a href="/snooze" class="{{ 'active' if path == '/snooze' }}">Snooze &amp; maintenance</a>
     </div></div>
     <div class="ngrp"><div class="grp" tabindex="-1">Infrastructure</div><div class="nlinks">
-      <a href="/system" class="{{ 'active' if path == '/system' }}">OPNsense</a>
       <a href="/unifi" class="{{ 'active' if path == '/unifi' }}">UniFi</a>
       <a href="/unraid" class="{{ 'active' if path in ('/unraid', '/consec') }}">Unraid</a>
+      {{ dash_links("swag") }}
       <a href="/backups" class="{{ 'active' if path == '/backups' }}">Backups</a>
       <a href="/devices" class="{{ 'active' if path in ('/devices', '/device') }}">Devices</a>
     </div></div>

@@ -116,6 +116,7 @@ def test_container_changes():
     assert [c["severity"] for c in drift.compare(old, drift.setup_of(insp3), s)] == ["info"]
     assert drift.compare(old, drift.setup_of(insp3), Settings(drift_image="off")) == []
     assert drift.compare(old, drift.setup_of(insp2), Settings(drift_watch="ports")) == []
+    assert Settings().drift_alerts is True and Settings().vuln_alert_mode == "per image"
 
 
 def test_custom_rule_validation():

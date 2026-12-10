@@ -57,7 +57,7 @@ async function vsummary() {
   off.innerHTML = !d.packages_enabled ? `Container packages are off. First switch on <a href="/settings#unraid">Settings › Unraid servers › Container packages</a> - the vulnerability check uses its package lists.`
     : `The vulnerability check is off. Switch it on under <a href="/settings#vulns">Settings › Container vulnerabilities</a>.`;
   const t = (k) => d.images.reduce((a, i) => a + Number(i[k] || 0), 0), st = d.status || {};
-  document.getElementById("v-kpis").innerHTML = LG.kpi("Images checked", d.images.filter(i => i.vuln_at).length + " / " + d.images.length) +
+  document.getElementById("v-kpis").innerHTML = LG.kpi("Images compared", d.images.filter(i => i.vuln_at).length + " / " + d.images.length) +
     LG.kpi("Counting", LG.num(t("counting")), t("counting") ? "warn" : "ok") + LG.kpi("Critical", LG.num(t("critical")), t("critical") ? "bad" : "") +
     LG.kpi("High", LG.num(t("high")), t("high") ? "warn" : "") + LG.kpi("Known exploited", LG.num(t("kev")), t("kev") ? "bad" : "") +
     LG.kpi("Found in total", LG.num(t("found")));
@@ -66,8 +66,9 @@ async function vsummary() {
     <span>${st.running ? `<b>Working:</b> ${LG.esc(st.phase || "…")}` : st.last_run ? `Last check ${LG.ago(new Date(st.last_run * 1000).toISOString())}` : "Not checked yet"}
     · database ${st.db_updated ? `updated ${LG.ago(new Date(st.db_updated * 1000).toISOString())}${dbBuilt ? ` (built ${LG.esc(String(dbBuilt).slice(0, 10))})` : ""}` : "not downloaded yet"}</span>
     <span style="margin-left:auto"></span>
-    <button class="secondary small" id="v-run" ${d.enabled ? "" : "disabled"}>Check all now</button>
+    <button class="secondary small" id="v-run" ${d.enabled ? "" : "disabled"} title="Compare the stored package lists with the vulnerability database again. The images are not read again: that is done once, by the Packages tab.">Compare all now</button>
     <button class="secondary small" id="v-db" ${d.enabled ? "" : "disabled"} title="Download the newest vulnerability database">Update database</button></div>` +
+    `<div class="small muted" style="margin-top:6px">The packages are not searched for again: this tab takes the package list the <a href="/unraid#packages">Packages</a> tab already made of every image and compares it with the vulnerability database.</div>` +
     (st.error ? `<div class="err" style="margin-top:6px">${LG.esc(st.error)}</div>` : "") + (st.db_error ? `<div class="err" style="margin-top:6px">Database: ${LG.esc(st.db_error)}</div>` : "");
   document.getElementById("v-run").onclick = async () => { await LG.api("/api/vulns/update", { method: "POST", body: { all: true } }); setTimeout(vsummary, 1500); };
   document.getElementById("v-db").onclick = async () => { await LG.api("/api/vulns/update", { method: "POST", body: { db: true } }); setTimeout(vsummary, 1500); };

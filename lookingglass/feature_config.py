@@ -80,6 +80,7 @@ class FeatureSettings(BaseSettings):
 
     # -------------------------------------------------- container changes ---
     drift_enabled: bool = True
+    drift_alerts: bool = True
     drift_interval_min: int = 10
     drift_watch: str = "privileged, capabilities, ports, mounts, network, user, security options"
     drift_image: str = "info"
@@ -249,8 +250,12 @@ FIELDS: list[dict[str, Any]] = [
     # ---------------------------------------------------- vulnerabilities ---
     _f("vuln_enabled", "vulns", "Check container packages for known vulnerabilities", "bool",
        "Matches the package list of every image (Settings › Unraid servers › Container packages must be on) against "
-       "the Grype vulnerability database (included in the image, like Syft). Results: Infrastructure › Container "
-       "security. Needs outbound HTTPS to grype.anchore.io for the database."),
+       "the Grype vulnerability database (included in the image, like Syft). Results: Infrastructure › Unraid › "
+       "Vulnerabilities. Needs outbound HTTPS to grype.anchore.io for the database."),
+    _f("vuln_alert_mode", "vulns", "Make alerts", "choice",
+       "off = no alerts at all: vulnerabilities are only listed under Infrastructure › Unraid › Vulnerabilities and in "
+       "the reports. per image = one alert per image listing what counts; per container = one per container; "
+       "summary = one alert for everything.", choices=("per image", "per container", "summary", "off")),
     _f("vuln_in_use", "vulns", "Which containers count", "choice",
        "running = only images with at least one running container; all = also images whose containers are all "
        "stopped. Images no container uses are never checked.", choices=("running", "all")),
@@ -304,9 +309,6 @@ FIELDS: list[dict[str, Any]] = [
        "was first seen in the image this many days ago. It is listed on the page right away. 0 = at once.", min=0, max=365),
     _f("vuln_baseline_first", "vulns", "No alert for what is found the first time", "bool",
        "What the first check of an image finds is only listed; alerts are for vulnerabilities that turn up later."),
-    _f("vuln_alert_mode", "vulns", "Alerts", "choice",
-       "per image = one alert per image listing what counts; per container = one per container; summary = one alert "
-       "for everything; off = only the page and the reports.", choices=("per image", "per container", "summary", "off")),
     _f("vuln_alert_min_count", "vulns", "Alert from this many vulnerabilities", "int", "Per alert.", min=1, max=1000),
     _f("vuln_alert_critical", "vulns", "Alert severity for Critical vulnerabilities", "choice", "", choices=SEVERITIES[:4]),
     _f("vuln_alert_high", "vulns", "Alert severity for High vulnerabilities", "choice", "", choices=SEVERITIES[:4]),
@@ -328,7 +330,10 @@ FIELDS: list[dict[str, Any]] = [
     _f("drift_enabled", "drift", "Watch containers for risky changes", "bool",
        "Remembers how every container is set up and alerts when that changes. Needs the Docker API of the Unraid "
        "server (Settings › Unraid servers; the docker-socket-proxy with CONTAINERS=1). Shown under Infrastructure › "
-       "Container security › Changes."),
+       "Unraid › Container changes."),
+    _f("drift_alerts", "drift", "Make alerts", "bool",
+       "Off = no alerts at all: changes are only listed under Infrastructure › Unraid › Container changes, where they "
+       "stay until you press Accept (or until 'Accept a change by itself after' has passed, when that is above 0)."),
     _f("drift_watch", "drift", "What to watch", "multi",
        "privileged = the container got full access to the host. capabilities = added Linux capabilities. ports = "
        "published ports. mounts = host folders it can reach. network = network mode (host …). user = the user it "

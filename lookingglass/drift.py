@@ -159,7 +159,7 @@ class DriftWatch:
                 if row is None:
                     await pool.execute("INSERT INTO container_baseline (server_id, name, accepted, current) VALUES ($1, $2, $3, $3) "
                                        "ON CONFLICT DO NOTHING", srv["id"], name, cur)
-                    if not first_run and s.drift_new_container != "off":
+                    if not first_run and s.drift_new_container != "off" and s.drift_alerts:
                         risky = compare({"privileged": False, "capabilities": [], "ports": [], "mounts": [], "network": cur["network"],
                                          "user": cur["user"], "security options": cur["security options"], "environment": cur["environment"],
                                          "image": cur["image"], "image_id": cur["image_id"]}, cur, s)
@@ -179,15 +179,17 @@ class DriftWatch:
                     continue
                 changed += 1
                 sig = hashlib.sha256(repr(sorted(c["text"] for c in changes)).encode()).hexdigest()[:16]
-                await raise_alert(
-                    "container_drift", worst(changes), f"Container {where} changed: " + ", ".join(dict.fromkeys(c["what"] for c in changes)),
-                    f"{srv['id']}:{name}:{sig}", "\n".join(f"• {c['text']}" for c in changes) +
-                    "\n\nYou changed it yourself (Unraid › Docker › the container › Edit, or an update)? Accept it under "
-                    "Infrastructure › Unraid › Container changes. Otherwise find out who did: a privileged container, the "
-                    "Docker socket or a host folder gives the container control over the server.",
-                    data={"server": srv["name"], "container": name, "changes": changes}, mode="max")
+                if s.drift_alerts:
+                    await raise_alert(
+                        "container_drift", worst(changes), f"Container {where} changed: " + ", ".join(dict.fromkeys(c["what"] for c in changes)),
+                        f"{srv['id']}:{name}:{sig}", "\n".join(f"• {c['text']}" for c in changes) +
+                        "\n\nYou changed it yourself (Unraid › Docker › the container › Edit, or an update)? Accept it under "
+                        "Infrastructure › Unraid › Container changes. Otherwise find out who did: a privileged container, the "
+                        "Docker socket or a host folder gives the container control over the server.",
+                        data={"server": srv["name"], "container": name, "changes": changes}, mode="max")
                 auto = s.drift_auto_accept_hours
-                due = auto == 0 or (row.get("changed_at") and (await pool.fetchval(
+                # without alerts the page is the only place a change shows: it stays there until accepted
+                due = (auto == 0 and s.drift_alerts) or (auto > 0 and row.get("changed_at") and (await pool.fetchval(
                     "SELECT now() - $1::timestamptz > make_interval(hours => $2)", row["changed_at"], auto)))
                 if due:
                     await pool.execute("UPDATE container_baseline SET accepted = $3, current = $3, changes = NULL, changed_at = NULL, "

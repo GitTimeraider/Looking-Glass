@@ -30,7 +30,7 @@ also included in the Looking Glass image, compares that list with its vulnerabil
 3. The first run downloads Grype's database (a few hundred MB) to `/data/grype`: the container needs outbound HTTPS
    to `grype.anchore.io` (and the hosts it redirects to). Nothing about your images is sent anywhere - the database
    is downloaded and compared locally.
-4. **Infrastructure › Unraid** › tab **Vulnerabilities** shows the result; **Check now** starts a check at once.
+4. **Infrastructure › Unraid** › tab **Vulnerabilities** shows the result; **Compare all now** compares again at once.
 
 **What counts - and why the list stays short.** Everything Grype reports is stored, but only what passes the settings
 *counts* (alerts, goes into reports). The page has three views: **Counting**, **Left out** (found by Grype but
@@ -49,7 +49,7 @@ left out by a setting - with the reason for every row) and **Solved**. Changing 
 | **Only / Never these package types** | e.g. only `deb, apk, rpm`, or never `npm`. |
 | **Vulnerabilities / Packages / Images / File locations to ignore** | Your own lists, `*` as wildcard. A vulnerability can be limited to one image: `CVE-2024-1234 nextcloud*`. The page's **Ignore…** button on a row fills these in. |
 | **Days before a new vulnerability alerts**, **No alert for what is found the first time** | Time for the maintainer and your update routine; with the second one ticked, the first scan of an existing setup does not flood you (both off by default). |
-| **Alerts** | *per image* (default), *per container*, *summary* (one alert for everything) or *off* (page and reports only). With **Alert from this many vulnerabilities** and a severity per vulnerability level. |
+| **Make alerts** (near the top) | *off* = no alerts at all, only the page and the reports. Otherwise *per image* (default), *per container*, or *summary* (one alert for everything). With **Alert from this many vulnerabilities** and a severity per vulnerability level. |
 | **Check every image again every (hours)**, **Update the database every (hours)**, **Keep solved vulnerabilities listed (days)** | The schedule. |
 | **Grype program**, **Extra Grype arguments**, **Extra environment for Grype**, **Time limit per image** | For another Grype version, a proxy (`HTTPS_PROXY=…`) or a mirror of the database. |
 
@@ -70,7 +70,7 @@ the **Docker socket** or a sensitive host folder, publishes a **new port**, move
 
 The first time a container is seen, its setup is accepted as it is. A later change raises an alert that lists what
 differs; **Infrastructure › Unraid › Container changes › Accept** makes the new setup the normal one (or it is
-accepted by itself after *Accept a change by itself after (hours)*). Settings: **What to watch** (tick boxes),
+accepted by itself after *Accept a change by itself after (hours)*). Settings: **Make alerts** (off = changes are only listed on the page, no alerts), **What to watch** (tick boxes),
 separate levels for **A container runs a new image** and **A new container appears** (info by default - normal after
 an update), **Sensitive host folders**, **Containers to ignore**, **Check every (minutes)**. Environment variables are
 compared by name and a hash of the value: values are never stored.

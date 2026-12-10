@@ -18,7 +18,7 @@ Suricata …) with no new events for 3 hours (Settings › Data › *Alert when 
 pull, a stopped plugin, a removed syslog target. Counted by event time, so a pull that runs hours behind counts too.
 Closes by itself when events come back. Sources switched off in Settings never raise it.
 
-**WAN quality** (*Settings › OPNsense › WAN …*, page *Infrastructure › OPNsense › WAN quality*): **WAN much slower than normal**
+**WAN quality** (*Settings › OPNsense › WAN …*, page *OPNsense › System status › WAN quality*): **WAN much slower than normal**
 when the median latency of a gateway over the last 24 hours is at least 200 % of the median of the 7 days before
 *and* at least 15 ms above it (needs 3 days of history), and **WAN packet loss** when its average loss over 24 hours
 is 2 % or more (medium from 10 %). Both close by themselves when the line is fine again.

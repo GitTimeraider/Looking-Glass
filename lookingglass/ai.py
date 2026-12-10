@@ -702,7 +702,7 @@ SETTINGS_PAGES = [
      "technique. The mapping of a rule can be replaced under Settings › Custom rules & ATT&CK."},
     {"path": "Infrastructure › Unraid › Vulnerabilities (/consec#vulns)", "what": "Vulnerable packages per container "
      "image (Grype). Views Counting / Left out / Solved / All; 'Ignore…' leaves one vulnerability or package out; "
-     "'Check all now', 'Update database'. What counts: Settings › Container vulnerabilities."},
+     "'Compare all now' (uses the package lists of the Packages tab), 'Update database'. What counts: Settings › Container vulnerabilities."},
     {"path": "Infrastructure › Unraid › Container changes (/consec#changes)", "what": "Containers whose setup differs "
      "from what was accepted; 'Accept' makes the current setup the normal one. Settings › Container changes."},
     {"path": "Tools › Speed test (/speedtest)", "what": "Internet speed over time, 'Test now'. Schedule, the "

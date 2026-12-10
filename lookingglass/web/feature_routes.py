@@ -31,7 +31,7 @@ PAGES = [
     ("/mitre", "ATT&CK matrix", "mitre tactics techniques"), ("/devices", "Devices", "clients hosts"),
     ("/geomap", "World map", "geo countries"),
     ("/consec", "Unraid › Container security", "vulnerabilities cve grype drift changes"),
-    ("/speedtest", "Speed test", "internet line bandwidth"), ("/system", "OPNsense", "firewall gateway"),
+    ("/speedtest", "Speed test", "internet line bandwidth"), ("/system", "OPNsense system status", "firewall gateway hardware wan"),
     ("/unifi", "UniFi", "wifi switch"), ("/unraid", "Unraid", "docker containers disks"), ("/backups", "Backups", "backrest"),
     ("/reports", "Reports", "pdf weekly"), ("/stats", "Statistics & year in review", "month trend"),
     ("/ai", "AI Analyst", "chat"), ("/usage", "AI usage & cost", "tokens"), ("/settings", "Settings", "configuration"),
