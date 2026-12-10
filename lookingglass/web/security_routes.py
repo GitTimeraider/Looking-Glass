@@ -55,6 +55,16 @@ def register(app: FastAPI, settings: Settings) -> None:
         why = db.records(await pool.fetch(
             "SELECT regexp_replace(coalesce(why_not, ''), ' \\(.*$| [0-9].*$', '') reason, count(*) n FROM vuln_findings "
             "WHERE fixed_at IS NULL AND NOT counts GROUP BY 1 ORDER BY n DESC LIMIT 30"))
+        # which images are on the ignore list (Settings › Container vulnerabilities › Images / containers to ignore), and
+        # by which entry - shown in the list and taken off again with one click
+        import fnmatch
+
+        from ..feature_config import lines
+        from ..vulns import image_context
+        patterns = lines(settings.vuln_ignore_images)
+        for img in images:
+            names = [n.lower() for n in image_context(img)["names"] if n]
+            img["ignored_by"] = next((p for p in patterns if any(fnmatch.fnmatch(n, p.lower()) for n in names)), None)
         return {"enabled": settings.vuln_enabled, "packages_enabled": settings.pkg_enabled,
                 "status": await db.kv_get("vulns:status", {}) or {}, "queued": await db.kv_get("vulns:request"),
                 "images": images, "left_out": why, "now": time.time()}
@@ -106,28 +116,44 @@ def register(app: FastAPI, settings: Settings) -> None:
 
     @app.post("/api/vulns/ignore")
     async def vulns_ignore(request: Request, payload: dict = Body(...)):
-        """Add a vulnerability (optionally only for one image) or a package to the ignore lists of the settings."""
+        """Add to (or with "remove": true take from) the ignore lists of the settings. One entry {kind, value, scope}
+        or several in "items". kind: cve (optionally only for the image / container pattern in scope), package
+        (the same) or image (an image or container name pattern: nothing of it counts)."""
         from .. import app_config
-        kind = payload.get("kind")
-        value = str(payload.get("value") or "").strip()
-        scope = str(payload.get("scope") or "").strip()
-        if kind not in ("cve", "package") or not value or " " in value or " " in scope:
-            raise HTTPException(400, "kind: cve or package; value without spaces")
-        key = "vuln_ignore_cves" if kind == "cve" else "vuln_ignore_packages"
-        current = [x.strip() for x in str(getattr(settings, key) or "").replace(",", "\n").splitlines() if x.strip()]
-        entry = f"{value} {scope}".strip()
-        if entry not in current:
-            current.append(entry)
+        keys = {"cve": "vuln_ignore_cves", "package": "vuln_ignore_packages", "image": "vuln_ignore_images"}
+        items = payload.get("items") if isinstance(payload.get("items"), list) else [payload]
+        if not items or len(items) > 2000:
+            raise HTTPException(400, "nothing to ignore")
+        remove = bool(payload.get("remove"))
+        lists: dict[str, list[str]] = {}
+        done: list[str] = []
+        for it in items:
+            kind = it.get("kind") if isinstance(it, dict) else None
+            value = str((it or {}).get("value") or "").strip() if isinstance(it, dict) else ""
+            scope = str(it.get("scope") or "").strip() if isinstance(it, dict) else ""
+            if kind not in keys or not value or " " in value or " " in scope or (kind == "image" and scope):
+                raise HTTPException(400, "kind: cve, package or image; value without spaces")
+            key = keys[kind]
+            current = lists.setdefault(key, [x.strip() for x in str(getattr(settings, key) or "").replace(",", "\n").splitlines()
+                                             if x.strip()])
+            entry = f"{value} {scope}".strip()
+            if remove and entry in current:
+                current.remove(entry)
+                done.append(entry)
+            elif not remove and entry not in current:
+                current.append(entry)
+                done.append(entry)
+        if done:
             try:
-                await app_config.save(settings, {key: "\n".join(current)})
+                await app_config.save(settings, {k: "\n".join(v) for k, v in lists.items()})
             except app_config.SettingsError as exc:
                 raise HTTPException(400, str(exc)) from exc
-        request.state.audit = {"ignore": entry}
-        await db.kv_set("vulns:request", {"evaluate": True})
-        scanner = getattr(request.app.state, "vulns", None)
-        if scanner:
-            scanner.wake.set()
-        return {"ok": True, "entry": entry}
+            await db.kv_set("vulns:request", {"evaluate": True})
+            scanner = getattr(request.app.state, "vulns", None)
+            if scanner:
+                scanner.wake.set()
+        request.state.audit = {"unignore" if remove else "ignore": done[:50], "count": len(done)}
+        return {"ok": True, "entries": done}
 
     # ---------------------------------------------------- container changes ---
     @app.get("/api/drift")

@@ -24,6 +24,12 @@
     <div class="chips" id="v-chip"></div>
     <div id="v-list"></div>
     <div style="margin-top:10px"><button class="secondary" id="v-more" hidden>Load more</button></div>
+    <div class="bulk" id="v-bulk" hidden>
+      <span class="bulk-n" id="v-bulk-n"></span>
+      <button type="button" id="v-ign" title="Never count the selected vulnerabilities again (added to Settings › Container vulnerabilities › Vulnerabilities to ignore)">Ignore…</button>
+      {% if ai_enabled %}<button type="button" class="secondary" id="v-ask" title="Open the AI analyst with a question about the selected vulnerabilities">Ask the AI analyst</button>{% endif %}
+      <button type="button" class="secondary" id="v-none">Clear selection</button>
+    </div>
   </div>
   <div class="card small" id="v-why" style="margin-top:14px" hidden></div>
   <p class="small muted">Found with Grype on the package list Syft made of each image (Unraid › Packages). <b>Counting</b> is what is
@@ -73,13 +79,30 @@ async function vsummary() {
   document.getElementById("v-run").onclick = async () => { await LG.api("/api/vulns/update", { method: "POST", body: { all: true } }); setTimeout(vsummary, 1500); };
   document.getElementById("v-db").onclick = async () => { await LG.api("/api/vulns/update", { method: "POST", body: { db: true } }); setTimeout(vsummary, 1500); };
   LG.table("#v-images", [
-    { k: "image", l: "Image", s: true, f: (v, r) => `<b>${LG.esc(v)}</b><div class="small muted">${LG.esc(names(r.containers))}${r.distro ? " · " + LG.esc(r.distro) : ""}</div>` },
+    { k: "image", l: "Image", s: true, f: (v, r) => `<b${r.ignored_by ? ` class="muted"` : ""}>${LG.esc(v)}</b>${r.ignored_by ? ` <span class="badge warn" title="On the ignore list (entry: ${LG.esc(r.ignored_by)}): nothing of this image counts or alerts">IGNORED</span>` : ""}<div class="small muted">${LG.esc(names(r.containers))}${r.distro ? " · " + LG.esc(r.distro) : ""}${r.ignored_by ? ` · ignored by the entry <code>${LG.esc(r.ignored_by)}</code>` : ""}</div>` },
     { k: "counting", l: "Counting", num: true, s: true, f: v => v ? `<b>${LG.num(v)}</b>` : "0" },
     { k: "critical", l: "Critical", num: true, s: true }, { k: "high", l: "High", num: true, s: true },
     { k: "kev", l: "KEV", num: true, s: true, f: v => v ? `<span class="badge critical">${v}</span>` : "" },
     { k: "found", l: "Found", num: true, s: true },
+    { k: "key", l: "", f: (v, r) => r.ignored_by
+      ? `<button class="secondary small" data-unimg="${LG.esc(r.ignored_by)}" title="Take the entry ${LG.esc(r.ignored_by)} off the ignore list: this image counts again">Stop ignoring</button>`
+      : `<button class="secondary small" data-img="${LG.esc(v)}" title="Ignore this whole image: none of its vulnerabilities count or alert">Ignore image</button>` },
     { k: "vuln_at", l: "Checked", s: true, f: (v, r) => r.vuln_error ? `<span class="err small" title="${LG.esc(r.vuln_error)}">failed: ${LG.esc(r.vuln_error.slice(0, 90))}</span>` : v ? LG.ago(v) : r.status !== "ok" ? `<span class="muted small">no package list</span>` : `<span class="muted small">waiting</span>` },
   ], d.images, "No images yet - they appear once Unraid › Packages has read them.", r => { vimage = r; vload(false); });
+  const again = () => setTimeout(() => { vsummary(); vload(false); }, 2500);
+  document.querySelectorAll("[data-img]").forEach(b => b.onclick = async e => {
+    e.stopPropagation();
+    const r = d.images.find(x => x.key === b.dataset.img), first = names(r.containers).split(", ")[0];
+    const value = (first || r.image.split("@")[0]).replace(/\s+/g, "");
+    if (!confirm(`Ignore ${first ? "the container " + first : "the image " + r.image}?\n\nNone of its vulnerabilities count or alert any more. It stays in this list, marked IGNORED, with a button to stop ignoring it.`)) return;
+    try { await LG.api("/api/vulns/ignore", { method: "POST", body: { kind: "image", value } }); } catch (err) { alert(err.message); return; }
+    again();
+  });
+  document.querySelectorAll("[data-unimg]").forEach(b => b.onclick = async e => {
+    e.stopPropagation();
+    try { await LG.api("/api/vulns/ignore", { method: "POST", body: { kind: "image", value: b.dataset.unimg, remove: true } }); } catch (err) { alert(err.message); return; }
+    again();
+  });
   const why = document.getElementById("v-why");
   why.hidden = !d.left_out.length;
   why.innerHTML = `<b>Why vulnerabilities are left out</b> (found: ${LG.num(d.left_out.reduce((a, x) => a + Number(x.n), 0))}) - ` +
@@ -98,23 +121,62 @@ async function vload(append) {
   vrows = vrows.concat(d.rows); voff = vrows.length;
   document.getElementById("v-more").hidden = vrows.length >= d.total;
   document.getElementById("info").textContent = `${LG.num(d.total)} in this list`;
+  const keyOf = r => `${r.image_key}|${r.vuln_id}|${r.package}|${r.version}`;
   LG.table("#v-list", [
+    { k: "image_key", raw: true, l: `<input type="checkbox" id="v-all" title="Select every vulnerability shown">`,
+      f: (v, r) => `<input type="checkbox" class="v-sel" data-k="${LG.esc(keyOf(r))}" ${vsel.has(keyOf(r)) ? "checked" : ""} aria-label="Select ${LG.esc(r.vuln_id)}">` },
     { k: "vuln_id", l: "Vulnerability", f: (v, r) => `${r.url ? `<a href="${LG.esc(r.url)}" target="_blank" rel="noopener">${LG.esc(v)}</a>` : LG.esc(v)}${r.kev ? ` <span class="badge critical" title="On CISA's Known Exploited Vulnerabilities list">KEV</span>` : ""}<div class="small muted cell-clip" title="${LG.esc(r.description || "")}">${LG.esc((r.description || "").slice(0, 110))}</div>` },
     { k: "severity", l: "Severity", f: (v, r) => `${sevBadge(v)}<div class="small muted">${r.cvss != null ? "CVSS " + r.cvss : ""}${r.epss != null ? ` · EPSS ${r.epss}%` : ""}</div>` },
     { k: "package", l: "Package", f: (v, r) => `<b>${LG.esc(v)}</b> ${LG.esc(r.version)}<div class="small muted">${LG.esc(r.pkg_type || "")} · ${LG.esc(r.match_type || "")}${r.locations ? ` · ${LG.esc(r.locations.split(", ")[0])}` : ""}</div>` },
     { k: "fix_state", l: "Fix", f: (v, r) => r.fix_versions ? `<span class="ok-msg">${LG.esc(r.fix_versions)}</span>` : `<span class="muted">${LG.esc((v || "").replace("-", " "))}</span>` },
     { k: "image", l: "Image", f: (v, r) => `${LG.esc(v)}<div class="small muted">${LG.esc(names(r.containers))}</div>` },
     { k: "first_seen", l: vshow === "fixed" ? "Solved" : "First seen", f: (v, r) => LG.ago(vshow === "fixed" ? r.fixed_at : v) },
-    { k: "why_not", l: vshow === "counting" ? "" : "Why it does not count", f: (v, r) => r.counts ? `<button class="secondary small" data-ign="${LG.esc(r.vuln_id)}" title="Never count this vulnerability again (added to Settings › Container vulnerabilities › Vulnerabilities to ignore)">Ignore…</button>` : `<span class="small">${LG.esc(v || (r.fixed_at ? "solved" : ""))}</span>` },
+    ...(vshow === "counting" ? [] : [{ k: "why_not", l: "Why it does not count", f: (v, r) => r.counts ? "" : `<span class="small">${LG.esc(v || (r.fixed_at ? "solved" : ""))}</span>` }]),
   ], vrows, vshow === "counting" ? "Nothing counts right now." : "Nothing.");
-  document.querySelectorAll("[data-ign]").forEach(b => b.onclick = async () => {
-    const r = vrows.find(x => x.vuln_id === b.dataset.ign && x.counts);
-    const scope = prompt(`Ignore ${b.dataset.ign}.\n\nLeave empty to ignore it everywhere, or type an image / container name pattern to ignore it only there (e.g. ${(names(r.containers).split(", ")[0] || "nextcloud")}*):`, "");
-    if (scope === null) return;
-    try { await LG.api("/api/vulns/ignore", { method: "POST", body: { kind: "cve", value: b.dataset.ign, scope: scope.trim() } }); } catch (e) { alert(e.message); return; }
-    setTimeout(() => { vsummary(); vload(false); }, 2500);
-  });
+  const shown = new Set(vrows.map(keyOf));
+  for (const k of [...vsel]) if (!shown.has(k)) vsel.delete(k);
+  document.querySelectorAll(".v-sel").forEach(c => c.onchange = () => { c.checked ? vsel.add(c.dataset.k) : vsel.delete(c.dataset.k); vbar(); });
+  const all = document.getElementById("v-all");
+  if (all) all.onchange = () => { document.querySelectorAll(".v-sel").forEach(c => { c.checked = all.checked; all.checked ? vsel.add(c.dataset.k) : vsel.delete(c.dataset.k); }); vbar(); };
+  vbar();
 }
+const vsel = new Set();
+const vpicked = () => vrows.filter(r => vsel.has(`${r.image_key}|${r.vuln_id}|${r.package}|${r.version}`));
+function vbar() {
+  const n = vsel.size, boxes = [...document.querySelectorAll(".v-sel")], all = document.getElementById("v-all");
+  if (all) { all.checked = n > 0 && boxes.every(c => c.checked); all.indeterminate = n > 0 && !all.checked; }
+  document.getElementById("v-bulk").hidden = !n;
+  const ids = new Set(vpicked().map(r => r.vuln_id));
+  document.getElementById("v-bulk-n").textContent = `${n} selected${ids.size !== n ? ` (${ids.size} different vulnerabilities)` : ""}`;
+  document.getElementById("v-ign").hidden = !vpicked().some(r => r.counts);
+}
+document.getElementById("v-none").onclick = () => { vsel.clear(); document.querySelectorAll(".v-sel").forEach(c => c.checked = false); vbar(); };
+document.getElementById("v-ign").onclick = async () => {
+  const rows = vpicked().filter(r => r.counts), ids = [...new Set(rows.map(r => r.vuln_id))];
+  if (!rows.length) return;
+  const where = prompt(`Ignore ${ids.length} vulnerabilit${ids.length === 1 ? "y" : "ies"}: ${ids.slice(0, 6).join(", ")}${ids.length > 6 ? " …" : ""}\n\n` +
+    `Type  all  to ignore ${ids.length === 1 ? "it" : "them"} in every image,\nor  here  to ignore ${ids.length === 1 ? "it" : "each"} only in the image${rows.length === 1 ? "" : "s"} selected.`, "all");
+  if (where === null) return;
+  const mode = where.trim().toLowerCase();
+  if (mode !== "all" && mode !== "here") { alert("Type all or here."); return; }
+  const items = mode === "all" ? ids.map(value => ({ kind: "cve", value }))
+    : [...new Map(rows.map(r => { const scope = (names(r.containers).split(", ")[0] || r.image.split("@")[0]).replace(/\s+/g, "");
+        return [r.vuln_id + " " + scope, { kind: "cve", value: r.vuln_id, scope }]; })).values()];
+  try { await LG.api("/api/vulns/ignore", { method: "POST", body: { items } }); } catch (e) { alert(e.message); return; }
+  vsel.clear(); vbar();
+  setTimeout(() => { vsummary(); vload(false); }, 2500);
+};
+{% if ai_enabled %}
+document.getElementById("v-ask").onclick = () => {
+  const rows = vpicked().slice(0, 25);
+  const lines = rows.map(r => `- ${r.vuln_id}: ${r.package} ${r.version} (${r.pkg_type || "?"}) in image ${r.image}${names(r.containers) ? " (container " + names(r.containers) + ")" : ""}, ` +
+    `severity ${r.severity || "?"}${r.cvss != null ? ", CVSS " + r.cvss : ""}${r.epss != null ? ", EPSS " + r.epss + "%" : ""}${r.kev ? ", on the KEV list" : ""}, fix: ${r.fix_versions || (r.fix_state || "unknown")}`);
+  const q = `Look at ${rows.length === 1 ? "this vulnerability" : "these " + rows.length + " vulnerabilities"} that Looking Glass found in my Unraid containers (table vuln_findings):\n` + lines.join("\n") +
+    `${vsel.size > rows.length ? `\n(and ${vsel.size - rows.length} more that I selected)` : ""}\n\nFor each: what is it, can it really be reached or exploited the way this container is set up and exposed on my network, ` +
+    `how urgent is it, and what should I do - update the image, change the container, or is it safe to ignore?`;
+  location.href = "/ai?q=" + encodeURIComponent(q);
+};
+{% endif %}
 LG.seg(document.getElementById("v-show"), vshow, v => { vshow = v; vload(false); });
 let vt; document.getElementById("v-q").oninput = () => { clearTimeout(vt); vt = setTimeout(() => vload(false), 300); };
 document.getElementById("v-sev").onchange = document.getElementById("v-sort").onchange = () => vload(false);

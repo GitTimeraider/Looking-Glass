@@ -697,7 +697,7 @@ SETTINGS_PAGES = [
     {"path": "Detection & response › ATT&CK matrix (/mitre)", "what": "The open alerts per MITRE ATT&CK tactic and "
      "technique. The mapping of a rule can be replaced under Settings › Custom rules & ATT&CK."},
     {"path": "Systems & devices › Unraid › Vulnerabilities (/consec#vulns)", "what": "Vulnerable packages per container "
-     "image (Grype). Views Counting / Left out / Solved / All; 'Ignore…' leaves one vulnerability or package out; "
+     "image (Grype). Views Counting / Left out / Solved / All; tick rows (header box = all) then 'Ignore…' leaves them out everywhere or only in that image, 'Ask the AI analyst' asks about the ticked ones; the image list has 'Ignore image' / 'Stop ignoring' and marks ignored images IGNORED; "
      "'Compare all now' (uses the package lists of the Packages tab), 'Update database'. What counts: Settings › Container vulnerabilities."},
     {"path": "Systems & devices › Unraid › Container changes (/consec#changes)", "what": "Containers whose setup differs "
      "from what was accepted; 'Accept' makes the current setup the normal one. Settings › Container changes."},
