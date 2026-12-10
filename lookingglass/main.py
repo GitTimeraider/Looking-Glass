@@ -252,6 +252,8 @@ async def daily_ai_report(settings, analyst: Analyst) -> None:
                 continue
             await db.kv_set("daily_report", key)
             data = await build_report(24 * every, cats)
+            from . import stats
+            await stats.add_comparison(data, 24 * every, settings)
             rid = await db.pool().fetchval("INSERT INTO reports (period_h, title, data) VALUES ($1, $2, $3) RETURNING id",
                                            24 * every, title, data)
             from . import ai_usage
@@ -271,7 +273,9 @@ async def daily_ai_report(settings, analyst: Analyst) -> None:
         if settings.report_mail_to and settings.smtp_enabled:
             try:
                 subject, text, body = await report_mail(rid, settings.mail_link_url or settings.public_url)
-                await notify.send(settings, notify.recipients(settings.report_mail_to), subject, text, body)
+                from . import scoped_reports
+                await notify.send(settings, notify.recipients(settings.report_mail_to), subject, text, body,
+                                  attachments=await scoped_reports.attachment(rid, settings))
                 log.info("scheduled report %s mailed", key)
             except Exception:  # noqa: BLE001
                 log.exception("mailing the scheduled report failed")
@@ -368,6 +372,9 @@ async def amain() -> None:
     background("bichon", lambda: backrest_supervisor(settings, "bichon"))
     background("swag", lambda: swag_supervisor(settings, writer))
     background("daily_report", lambda: daily_ai_report(settings, analyst))
+    from . import scoped_reports, stats
+    background("scoped_reports", lambda: scoped_reports.loop(settings, analyst))  # reports per device / network / tag
+    background("monthly_stats", lambda: stats.loop(settings, analyst))  # figures per month, year in review
     from . import ai_triage
     background("ai_triage", lambda: ai_triage.loop(analyst, settings))  # automatic first look at new alerts
     background("notifier", lambda: notify.notifier(settings))

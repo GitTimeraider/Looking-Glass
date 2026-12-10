@@ -7,9 +7,10 @@
 <header class="top">
   <h1 id="title">Report</h1>
   <span id="covers" class="muted small"></span>
+  <a class="btn secondary noprint" href="/api/reports/{{ report_id }}/pdf" title="Paper size, rows per table and more: Settings › Search, maps & export">Download PDF</a>
   <a class="btn secondary noprint" href="/api/reports/{{ report_id }}/download">Download JSON</a>
   <button class="secondary noprint" id="mail-report">Email</button>
-  <button onclick="window.print()">Print / PDF</button>
+  <button class="secondary noprint" onclick="window.print()">Print</button>
 </header>
 <div id="ai-card" class="card" hidden style="margin-bottom:14px"><h3>AI analysis</h3>
   <div id="ai-state" class="small"></div><div id="ai" class="msg assistant" style="border:0"></div></div>
@@ -52,6 +53,30 @@ const SECTIONS = [
   ["unraid_resources", "unraid", "Unraid CPU / memory", [{k: "server", l: "Server"}, {k: "cpu_avg", l: "CPU avg %", num: true}, {k: "cpu_max", l: "CPU max %", num: true}, {k: "mem_avg", l: "Mem avg %", num: true}, {k: "mem_max", l: "Mem max %", num: true}]],
   ["backups", "backups", "Backups", [{k: "job", l: "Job"}, {k: "source", l: "Tool"}, {k: "ok", l: "Successful", num: true}, {k: "warnings", l: "Warnings", num: true}, {k: "failed", l: "Failed", num: true}, {k: "added", l: "Data added", num: true, f: LG.bytes}, {k: "last_good", l: "Last good", f: LG.time}]],
 ];
+/* change against the period before: "+12 %" under a number */
+function delta(now, before) {
+  if (before == null || now == null) return "";
+  let text;
+  if (!before) text = now ? "new" : "";
+  else { const p = (now - before) / before * 100; text = Math.abs(p) < 0.5 ? "±0%" : (p > 0 ? "+" : "") + p.toFixed(0) + "%"; }
+  return text ? `<div class="delta muted small" title="The same number of days before: ${LG.num(before)}">${text} vs before</div>` : "";
+}
+/* reports for a device / network / tag and the year in review: their own numbers and tables (report_layout.py) */
+const FMT = { bytes: LG.bytes, time: LG.time, country: LG.flag, pct: v => v == null ? "" : Math.round(v) + "%" };
+function renderSections(d) {
+  document.getElementById("covers").textContent = d.subtitle || "";
+  document.getElementById("kpis").innerHTML = (d.kpis || []).map(k => `<div class="card kpi"><div class="v">${
+    k.fmt === "bytes" ? LG.bytes(k.v) : typeof k.v === "number" ? LG.num(k.v) : LG.esc(k.v == null ? "" : k.v)}</div><div class="l">${LG.esc(k.l)}</div>${k.prev != null ? delta(k.v, k.prev) : ""}</div>`).join("");
+  const box = document.getElementById("sections");
+  for (const s of d.sections || []) {
+    const c = document.createElement("div"); c.className = "card";
+    c.innerHTML = `<h3>${LG.esc(s.title)}</h3>${s.text ? `<p>${LG.esc(s.text)}</p>` : ""}<div></div>${s.note ? `<div class="muted small">${LG.esc(s.note)}</div>` : ""}`;
+    box.appendChild(c);
+    if ((s.cols || []).length) LG.table(c.querySelector("div"), s.cols.map(col => ({k: col.k, l: col.l, num: col.num,
+      f: col.k === "severity" ? LG.sev : FMT[col.fmt] || (Array.isArray((s.rows[0] || {})[col.k]) ? v => LG.esc((v || []).join(", ")) : undefined)})), s.rows || []);
+  }
+  document.querySelectorAll(".table-wrap").forEach(w => w.classList.add("tall"));
+}
 /* the AI analysis runs in the background: show progress, then the result - or why it failed, with Retry */
 let aiStarted = Date.now();
 function showAI(r) {
@@ -85,6 +110,7 @@ function showAI(r) {
   document.getElementById("title").textContent = `${r.title} — ${LG.time(r.created_at)}`;
   document.title = r.title;
   showAI(r);
+  if (d.layout === "sections") { renderSections(d); return; }
   const tot = d.totals || {}, fa = Object.fromEntries((d.firewall_actions || []).map(x => [x.action, x.n]));
   const sev = Object.fromEntries((d.alerts_by_severity || []).map(x => [x.severity, x.n]));
   // what the report covers (reports from before this choice: everything)
@@ -92,14 +118,18 @@ function showAI(r) {
   const cats = d.categories && d.categories.length ? d.categories : ALL, has = c => cats.includes(c);
   document.getElementById("covers").textContent = cats.length < ALL.length ? "covers " + cats.map(c => NAMES[c]).join(" + ") : "";
   const sum = (rows, key) => (rows || []).reduce((a, r) => a + (r[key] || 0), 0);
-  const k = (l, v) => `<div class="card kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`;
-  document.getElementById("kpis").innerHTML = (has("opnsense") || has("unifi") || has("unraid") ? k("Events", LG.num(Object.values(tot).reduce((a, b) => a + b, 0))) : "") +
-    k("Critical/high alerts", LG.num((sev.critical || 0) + (sev.high || 0))) + k("Medium alerts", LG.num(sev.medium || 0)) +
-    (has("opnsense") ? k("FW blocked", LG.num(fa.block || 0)) + k("FW passed (logged)", LG.num(fa.pass || 0)) +
-      k("DNS queries", LG.num(tot.unbound || 0)) + k("Web requests", LG.num(tot.nginx || 0)) : "") +
-    (has("unifi") ? k("UniFi events", LG.num(tot.unifi || 0)) + k("AP / switch offline", LG.num(sum(d.unifi_devices, "offline"))) : "") +
-    (has("unraid") ? k("Unraid notifications", LG.num(sum(d.unraid_notifications, "n"))) + k("Container log errors", LG.num(sum(d.unraid_container_logs, "errors"))) : "") +
-    (has("backups") ? k("Successful backups", LG.num(sum(d.backups, "ok"))) + k("Failed backups", LG.num(sum(d.backups, "failed"))) : "");
+  // Settings › Reports › Compare with the period before: reports of 7 days and longer carry the figures before
+  const P = d.previous || null, pt = P ? (P.totals || {}) : {}, pf = P ? (P.firewall_actions || {}) : {};
+  const all = o => Object.values(o).reduce((a, b) => a + b, 0);
+  const k = (l, v, before) => `<div class="card kpi"><div class="v">${LG.num(v)}</div><div class="l">${l}</div>${P && before != null ? delta(v, before) : ""}</div>`;
+  document.getElementById("kpis").innerHTML = (has("opnsense") || has("unifi") || has("unraid") ? k("Events", all(tot), all(pt)) : "") +
+    k("Critical/high alerts", (sev.critical || 0) + (sev.high || 0)) + k("Medium alerts", sev.medium || 0) +
+    (P && d.alerts_new != null ? k("New alerts", d.alerts_new, P.alerts_new || 0) : "") +
+    (has("opnsense") ? k("FW blocked", fa.block || 0, pf.block || 0) + k("FW passed (logged)", fa.pass || 0, pf.pass || 0) +
+      k("DNS queries", tot.unbound || 0, pt.unbound || 0) + k("Web requests", tot.nginx || 0, pt.nginx || 0) : "") +
+    (has("unifi") ? k("UniFi events", tot.unifi || 0, pt.unifi || 0) + k("AP / switch offline", sum(d.unifi_devices, "offline")) : "") +
+    (has("unraid") ? k("Unraid notifications", sum(d.unraid_notifications, "n")) + k("Container log errors", sum(d.unraid_container_logs, "errors")) : "") +
+    (has("backups") ? k("Successful backups", sum(d.backups, "ok")) + k("Failed backups", sum(d.backups, "failed")) : "");
   const box = document.getElementById("sections");
   for (const [key, tag, title, cols] of SECTIONS) {
     if (tag !== "*" && !tag.split(" ").some(has)) continue;

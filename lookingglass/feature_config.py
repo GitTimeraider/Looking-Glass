@@ -220,6 +220,7 @@ class FeatureSettings(BaseSettings):
     pdf_orientation: str = "portrait"
     pdf_max_rows: int = 15
     pdf_include_ai: bool = True
+    pdf_skip_empty: bool = True
     pdf_font_path: str = ""
     pdf_footer: str = ""
     pdf_attach_mail: bool = False
@@ -253,6 +254,8 @@ class FeatureSettings(BaseSettings):
 
     # ------------------------------------------------------------ reports ---
     report_scopes: str = ""
+    report_scopes_ai: bool = False
+    report_scopes_keep: int = 0
     report_compare: bool = True
     report_year_review: bool = True
     report_stats_keep_years: int = 5
@@ -598,6 +601,8 @@ FIELDS: list[dict[str, Any]] = [
     _f("pdf_orientation", "export", "PDF: orientation", "choice", "", choices=("portrait", "landscape")),
     _f("pdf_max_rows", "export", "PDF: rows per table", "int", "", min=3, max=200),
     _f("pdf_include_ai", "export", "PDF: include the AI analysis", "bool", ""),
+    _f("pdf_skip_empty", "export", "PDF: leave out empty tables", "bool",
+       "Tables with nothing in the period are named in one line at the end instead of taking a heading each."),
     _f("pdf_footer", "export", "PDF: footer text", "str", "", placeholder="Confidential"),
     _f("pdf_font_path", "export", "PDF: font file", "str",
        "A .ttf file inside the container. Empty = DejaVu Sans (in the image); without it only Latin characters are "
@@ -662,6 +667,10 @@ FIELDS: list[dict[str, Any]] = [
        "One per line: name | every N days | what | mail addresses (optional). What is device:<MAC or IP>, "
        "net:<CIDR or interface name> or tag:<tag>. Written at the hour of the scheduled report.",
        placeholder="IoT weekly | 7 | tag:iot\nKids VLAN | 7 | net:192.168.30.0/24 | me@example.org"),
+    _f("report_scopes_ai", "reports", "AI analysis for these extra reports", "bool",
+       "Off: the figures only (no AI cost). Reports you make by hand have their own tick box."),
+    _f("report_scopes_keep", "reports", "Keep extra reports (days)", "int",
+       "Scheduled reports for a device, network or tag older than this are removed. 0 = keep them.", min=0, max=3650),
     _f("report_compare", "reports", "Compare with the period before", "bool",
        "Reports of 7 days and longer show the change against the same number of days before."),
     _f("report_year_review", "reports", "Write a year in review in January", "bool",

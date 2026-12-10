@@ -42,13 +42,17 @@ def recipients(value: Any) -> list[str]:
     return out
 
 
-def _send_sync(s: Settings, to: list[str], subject: str, text: str, html_body: str | None) -> None:
+def _send_sync(s: Settings, to: list[str], subject: str, text: str, html_body: str | None,
+               attachments: list[tuple[str, bytes, str]] | None = None) -> None:
     msg = EmailMessage()
     msg["From"], msg["To"], msg["Subject"] = s.smtp_from, ", ".join(to), subject
     msg["Date"], msg["Message-ID"] = formatdate(localtime=True), make_msgid(domain="looking-glass")
     msg.set_content(text)
     if html_body:
         msg.add_alternative(html_body, subtype="html")
+    for name, content, mime in attachments or []:  # (file name, bytes, "application/pdf")
+        main, _, sub = mime.partition("/")
+        msg.add_attachment(content, maintype=main or "application", subtype=sub or "octet-stream", filename=name)
     ctx = ssl.create_default_context()
     try:
         if s.smtp_security == "ssl":
@@ -72,10 +76,11 @@ def _send_sync(s: Settings, to: list[str], subject: str, text: str, html_body: s
         raise MailError(f"{type(exc).__name__}: {exc}") from exc
 
 
-async def send(s: Settings, to: list[str], subject: str, text: str, html_body: str | None = None) -> None:
+async def send(s: Settings, to: list[str], subject: str, text: str, html_body: str | None = None,
+               attachments: list[tuple[str, bytes, str]] | None = None) -> None:
     if not s.smtp_enabled:
         raise MailError("SMTP is not configured (Settings › Email)")
-    await asyncio.to_thread(_send_sync, s, to, subject, text, html_body)
+    await asyncio.to_thread(_send_sync, s, to, subject, text, html_body, attachments)
 
 
 # ------------------------------------------------------------------ rules ---

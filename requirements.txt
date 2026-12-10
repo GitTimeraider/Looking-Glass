@@ -12,3 +12,4 @@ pyotp==2.12.4
 segno==1.6.6
 webauthn==3.0.1
 cryptography==51.0.1
+fpdf2==2.9.0

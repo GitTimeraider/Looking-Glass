@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block body %}
+<header class="top"><h1>Export / import</h1><span class="muted small">your configuration as one file</span></header>
+<div class="grid g2">
+  <div class="card"><h3>Export</h3>
+    <p class="small muted">Tick what goes into the file, then download it. Keep it somewhere safe - with <b>Secrets</b> ticked it holds
+      your passwords and API keys in readable form.</p>
+    <div id="ex-sections" class="stack"></div>
+    <div style="margin-top:10px"><button id="ex-go">Download configuration</button> <span id="ex-state" class="small muted"></span></div>
+    <p class="small muted" style="margin-top:10px">Never in the file: users and their passwords, passkeys, events, alerts and reports.
+      For a copy of everything use the database backup under <a href="/setup">Setup &amp; status</a>.</p>
+  </div>
+  <div class="card"><h3>Import</h3>
+    <p class="small muted">Choose a file made with Export. Nothing changes until you have seen the preview and pressed Import.</p>
+    <input type="file" id="im-file" accept=".json,application/json">
+    <div id="im-options" hidden style="margin-top:10px">
+      <div id="im-sections" class="stack"></div>
+      <div style="margin-top:8px"><label title="Rules with the same name are updated, new ones are added, yours stay"><input type="radio" name="mode" value="merge" checked> Merge <span class="muted small">add and update (rules are matched by name)</span></label><br>
+        <label title="The rule lists that are in the file are emptied first"><input type="radio" name="mode" value="replace"> Replace <span class="muted small">empty the rule lists in the file first, then add its rules</span></label></div>
+      <div class="small muted">Settings are always merged: a setting that is not in the file keeps its value.</div>
+      <div style="margin-top:10px"><button class="secondary" id="im-preview">Preview</button> <button id="im-go" disabled>Import</button> <span id="im-state" class="small muted"></span></div>
+    </div>
+  </div>
+</div>
+<div class="card" id="pv-card" hidden style="margin-top:14px"><h3 id="pv-title">Preview</h3><div id="pv"></div></div>
+{% endblock %}
+{% block scripts %}
+<script>
+let DOC = null, LABELS = {};
+const checked = id => [...document.querySelectorAll(`#${id} input:checked`)].map(x => x.value);
+(async () => {
+  const s = (await LG.api("/api/transfer/sections")).sections;
+  LABELS = Object.fromEntries(s.map(x => [x.key, x.label]));
+  document.getElementById("ex-sections").innerHTML = s.map(x => `<label><input type="checkbox" value="${x.key}" ${x.default ? "checked" : ""}> ${LG.esc(x.label)}${x.count != null ? ` <span class="muted small">(${x.count})</span>` : ""}</label>`).join("<br>");
+})();
+document.getElementById("ex-go").onclick = async () => {
+  const st = document.getElementById("ex-state"), sections = checked("ex-sections");
+  if (!sections.length) { st.textContent = "Tick at least one part."; return; }
+  if (sections.includes("secrets") && !confirm("The file will contain your passwords, API keys and tokens in readable form. Continue?")) return;
+  st.textContent = "";
+  try {
+    const res = await fetch("/api/transfer/export", { method: "POST", headers: { "Content-Type": "application/json", "X-Looking-Glass": "1" }, body: JSON.stringify({ sections }) });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || res.statusText);
+    const name = (/filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "") || [])[1] || "looking-glass-config.json";
+    const a = document.createElement("a"); a.href = URL.createObjectURL(await res.blob()); a.download = name; a.click(); URL.revokeObjectURL(a.href);
+    st.textContent = "downloaded " + name;
+  } catch (e) { st.textContent = e.message; }
+};
+document.getElementById("im-file").onchange = async e => {
+  const st = document.getElementById("im-state"), f = e.target.files[0];
+  document.getElementById("pv-card").hidden = true; document.getElementById("im-go").disabled = true; DOC = null;
+  if (!f) { document.getElementById("im-options").hidden = true; return; }
+  try {
+    DOC = JSON.parse(await f.text());
+    const have = Object.keys(DOC.sections || {});
+    if (DOC.app !== "looking-glass" || !have.length) throw new Error("not a Looking Glass configuration file");
+    document.getElementById("im-sections").innerHTML = have.map(k => `<label><input type="checkbox" value="${LG.esc(k)}" checked> ${LG.esc(LABELS[k] || k)}</label>`).join("<br>");
+    document.getElementById("im-options").hidden = false;
+    st.textContent = `from version ${DOC.version || "?"}, exported ${DOC.exported_at ? LG.time(DOC.exported_at) : "?"}`;
+  } catch (err) { document.getElementById("im-options").hidden = false; document.getElementById("im-sections").innerHTML = ""; st.textContent = "This file cannot be read: " + err.message; }
+};
+const body = () => ({ doc: DOC, sections: checked("im-sections"), mode: document.querySelector("input[name=mode]:checked").value });
+function show(p, done) {
+  const parts = Object.entries(p.sections).map(([k, s]) => {
+    const counts = "change" in s ? `${s.change} of ${s.in_file} settings ${done ? "changed" : "would change"}` :
+      `${s.add} to add, ${s.update} to update, ${s.same} already the same${s.remove ? `, <b class="bad">${s.remove} of yours removed first</b>` : ""}`;
+    const items = (s.items || []).map(i => "key" in i ? `<tr><td>${LG.esc(i.group)}</td><td>${LG.esc(i.label)}</td><td class="muted">${LG.esc(i.old)}</td><td>${LG.esc(i.new)}</td></tr>` :
+      `<tr><td>${LG.esc(i.what)}</td><td colspan="3">${LG.esc(i.name)}</td></tr>`).join("");
+    const errs = (s.errors || []).map(e => `<li class="bad">${LG.esc(e)}</li>`).join("");
+    const unknown = (s.unknown || []).length ? `<div class="small muted">Not known to this version (ignored): ${LG.esc(s.unknown.join(", "))}</div>` : "";
+    return `<h4 style="margin:14px 0 4px">${LG.esc(s.label)} <span class="muted small">${counts}</span></h4>${errs ? `<div class="small">Skipped because not valid:<ul>${errs}</ul></div>` : ""}${unknown}` +
+      (items ? `<div class="table-wrap tall"><table><tbody>${items}</tbody></table></div>` : "");
+  }).join("");
+  document.getElementById("pv-title").textContent = done ? "Imported" : `Preview (${p.mode})`;
+  document.getElementById("pv").innerHTML = parts || `<div class="empty">Nothing selected.</div>`;
+  document.getElementById("pv-card").hidden = false;
+}
+document.getElementById("im-preview").onclick = async () => {
+  const st = document.getElementById("im-state");
+  try { const p = await LG.api("/api/transfer/preview", { method: "POST", body: body() }); show(p, false); document.getElementById("im-go").disabled = false;
+    st.textContent = p.errors ? `${p.errors} item(s) are not valid and will be skipped` : "looks good"; } catch (e) { st.textContent = e.message; }
+};
+document.getElementById("im-go").onclick = async () => {
+  const st = document.getElementById("im-state"), b = body();
+  if (!confirm(b.mode === "replace" ? "Replace: the rule lists in the file are emptied first. Import now?" : "Import now?")) return;
+  try { const p = await LG.api("/api/transfer/import", { method: "POST", body: b }); show(p, true); document.getElementById("im-go").disabled = true;
+    st.textContent = "done: " + (Object.entries(p.written).map(([k, n]) => `${n} ${k.replace(/_/g, " ")}`).join(", ") || "nothing needed changing"); } catch (e) { st.textContent = e.message; }
+};
+document.querySelectorAll("input[name=mode]").forEach(r => r.onchange = () => { document.getElementById("im-go").disabled = true; });
+</script>
+{% endblock %}

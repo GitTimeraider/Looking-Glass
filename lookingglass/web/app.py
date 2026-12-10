@@ -76,6 +76,8 @@ PAGES = {
     "/unifi": ("unifi.html", "UniFi"),
     "/backups": ("backups.html", "Backups"),
     "/reports": ("reports.html", "Reports"),
+    "/stats": ("stats.html", "Statistics"),
+    "/transfer": ("transfer.html", "Export / import"),
     "/ai": ("ai.html", "AI Analyst"),
     "/usage": ("usage.html", "AI usage & cost"),
     "/setup": ("setup.html", "Setup"),
@@ -222,6 +224,8 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
     register_infra(app, settings)
     from .ai_routes import register as register_ai
     register_ai(app, settings, analyst)
+    from .report_routes import register as register_reports
+    register_reports(app, settings, analyst, _background)
 
     @app.get("/brand/{key}")
     async def brand_image(key: str):
@@ -1091,7 +1095,7 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
     @app.get("/api/reports")
     async def list_reports():
         rows = await db.pool().fetch("SELECT id, created_at, period_h, title, ai_summary IS NOT NULL has_ai, ai_state, "
-                                     "data->'categories' categories FROM reports ORDER BY id DESC LIMIT 200")
+                                     "kind, scope, data->'categories' categories FROM reports ORDER BY id DESC LIMIT 200")
         # reports from before the categories cover everything
         return [{**r, "categories": parse_categories(r["categories"])} for r in db.records(rows)]
 
@@ -1115,6 +1119,8 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
             raise HTTPException(400, f"categories: pick one or more of {', '.join(CATEGORIES)}")
         cats = parse_categories(raw)  # missing = all
         data = await build_report(hours, cats)
+        from .. import stats
+        await stats.add_comparison(data, hours, settings)  # Settings › Reports › Compare with the period before
         ai = bool(payload.get("ai") and settings.ai_enabled)
         label = {24: "Daily", 168: "Weekly", 720: "Monthly"}.get(hours, f"{hours}h")
         rid = await db.pool().fetchval(
@@ -1149,10 +1155,12 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
         if not mail:
             raise HTTPException(404, "no such report")
         try:
-            await notify.send(settings, to, *mail)
+            from .. import scoped_reports
+            files = await scoped_reports.attachment(report_id, settings)  # Settings › PDF › Attach the PDF
+            await notify.send(settings, to, *mail, **({"attachments": files} if files else {}))
         except notify.MailError as exc:
             raise HTTPException(502, f"Sending failed: {exc}") from exc
-        return {"ok": True, "to": to}
+        return {"ok": True, "to": to, "pdf": bool(files)}
 
     @app.get("/api/reports/{report_id}")
     async def get_report(report_id: int):
