@@ -103,6 +103,10 @@ infect other devices on the internet (telnet 2323, TR-069 7547, 37215, 52869, Wi
 (Domain Generation Algorithm) to find its control server. Some CDNs and latency probes use random names too: list
 those under *Settings › Data & detection › DNS: domains to ignore* (subdomains included) and the DNS checks skip them.
 
+Checks that run on a schedule (container vulnerabilities and changes, certificates, external exposure, upload
+volume, firewall rule hygiene, speed test) and **your own rules** are described in
+[Security checks](security-checks.md) and [Tools](tools.md).
+
 ## Muting alerts (alert filters)
 
 *Settings › Alert filters* (or **Mute similar…** on any alert, which pre-fills one) stops alerts you don't want:

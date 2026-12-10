@@ -275,7 +275,7 @@ async def run_scheduled(settings: Any, analyst: Any, today: Any) -> list[int]:
 
 
 async def attachment(report_id: int, settings: Any) -> list[tuple[str, bytes, str]]:
-    """The report's PDF as a mail attachment when Settings › PDF › Attach the PDF to mailed reports is on."""
+    """The report's PDF as a mail attachment when Settings › Export & PDF › Attach the PDF to mailed reports is on."""
     if not getattr(settings, "pdf_attach_mail", False):
         return []
     try:

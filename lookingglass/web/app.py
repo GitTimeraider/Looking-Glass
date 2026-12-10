@@ -1156,7 +1156,7 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
             raise HTTPException(404, "no such report")
         try:
             from .. import scoped_reports
-            files = await scoped_reports.attachment(report_id, settings)  # Settings › PDF › Attach the PDF
+            files = await scoped_reports.attachment(report_id, settings)  # Settings › Export & PDF › Attach the PDF
             await notify.send(settings, to, *mail, **({"attachments": files} if files else {}))
         except notify.MailError as exc:
             raise HTTPException(502, f"Sending failed: {exc}") from exc

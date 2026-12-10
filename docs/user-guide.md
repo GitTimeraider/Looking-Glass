@@ -6,6 +6,12 @@ A tour of the pages: overview, alerts, dashboards, infrastructure, devices, even
 
 ## Pages
 
+Newer pages have their own chapters: [security checks](security-checks.md) (container vulnerabilities and changes,
+certificates, external exposure, upload volume, firewall rules, custom rules, ATT&CK),
+[tools](tools.md) (speed test, network and world map, Ctrl+K search, device page and tags, export, PDF and scoped
+reports, statistics, configuration export / import) and the [AI analyst](ai-analyst.md) (triage, proposed actions,
+plain-language search, cost).
+
 * **Overview** – KPIs and the most important tables of every source in one page.
 * **Alerts** – detections ranked by severity, naming the device behind an IP (from the device list) and the evidence
   (e.g. the non-existent domains looked up); **Events** opens exactly the events behind an alert; acknowledge / close;
@@ -163,6 +169,37 @@ every new open alert of the chosen severity (critical, or high and above) for *A
 
 Never blocked: the address of the browser you are using, OPNsense itself, loopback / link-local addresses and the
 *Never block* list. Internal addresses only by hand, after a warning - never automatically.
+
+### More places to block: CrowdSec and UniFi
+
+*Settings › Blocking › Where a block is put* - tick one or more; every block and unblock goes to all of them, and
+*General › Blocked addresses* shows per block where it is in force (column **Where**) and what failed:
+
+* **opnsense** - the alias above (default).
+* **crowdsec** - also a CrowdSec decision through the Local API of *Settings › SWAG & CrowdSec*, so SWAG's bouncer and
+  every other bouncer refuse the address too. Needs the **machine login** there (a bouncer key can only read).
+  **CrowdSec decision type** is `ban` by default (`captcha` works for bouncers that support it). The decisions carry
+  the origin `lookingglass`; only those are removed again.
+* **unifi** - an internal device is also blocked in UniFi by its MAC address (it loses Wi-Fi / its switch port stops
+  passing traffic). Needs a UniFi **local account**, or an API key that may change clients (the classic controller API is used).
+
+### Quarantine: cutting off one of your own devices
+
+For a device *inside* your network (a compromised camera, an unknown laptop). Set it up once:
+
+1. **OPNsense web UI** › *Firewall › Aliases* › **+**: Type **External (advanced)**, Name `LookingGlass_quarantine`,
+   Save, **Apply**.
+2. **OPNsense web UI** › *Firewall › Rules* › each internal interface (LAN, IoT, …) › **+**: Action **Block**,
+   Source **LookingGlass_quarantine**, Destination *any*, Save, drag it **to the top**, **Apply**.
+3. **Looking Glass web UI** › *Settings › Blocking › OPNsense alias for quarantined devices*: `LookingGlass_quarantine`,
+   Save.
+
+Then: an alert › **Block… › Quarantine**, a device's page › **Quarantine…**, or *General › Blocked addresses* with
+*Quarantine (internal device)* chosen. **Release** ends it. The device keeps its address but nothing from it passes
+the firewall (traffic inside the same VLAN does not pass the firewall - tick the *unifi* target above to cut that
+too). Settings: **Default quarantine duration (hours)**, **Never quarantine** (addresses, networks, MACs, `tag:name` -
+put your servers and your own PC here), and **Quarantine automatically** with **from severity** and **Only for these
+alert rules** - off by default, because a false alarm then cuts off one of your own devices.
 
 ## Snooze and maintenance windows
 

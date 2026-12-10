@@ -623,6 +623,13 @@ SETTINGS_TABS = {**{g: label for g, label in GROUPS.items()}, "ingest": "Ingesti
                  "mute": "Alert filters › Recurring mute windows"}
 # settings pages that are not plain fields (managed in their own lists / pages)
 SETTINGS_PAGES = [
+    {"path": "Admin › Export / import (/transfer)", "what": "The configuration as one JSON file: settings (secrets only "
+     "when ticked), alert filters, notification rules, custom rules, container log rules and device names / notes / "
+     "tags. Import shows a preview first; merge (rules matched by name) or replace."},
+    {"path": "Tools › Statistics (/stats)", "what": "Key figures per month, kept for years; month over month, the same "
+     "month a year earlier, and the year in review (written by itself in January, or by hand)."},
+    {"path": "Tools › Reports (/reports)", "what": "Reports: standard, or for one device / network / tag (Report for). "
+     "Every report downloads as PDF (Settings › Export & PDF); scheduled extra reports: Settings › Reports."},
     {"path": "Settings › Alert filters", "what": "Stop alerts you don't want or change their severity. Conditions: "
      "severity (this and below), rules / sources, text in the alert's title or description, IP address / network, "
      "source / destination ports; combined with all (AND) or any (OR). Actions: Don't create, Create as closed, or "

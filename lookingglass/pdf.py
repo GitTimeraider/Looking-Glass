@@ -1,7 +1,7 @@
 """A stored report as a PDF file (Reports › a report › Download PDF; attached to mailed reports when set).
 
 Made with fpdf2 - no browser, no external program. Everything that shapes the file is a setting under
-Settings › Search, maps & export: paper size, orientation, rows per table, whether the AI analysis is printed, a
+Settings › Export & PDF: paper size, orientation, rows per table, whether the AI analysis is printed, a
 footer text and the font. The default font is DejaVu Sans (installed in the image) so names in any script print;
 when no font file is found the built-in Helvetica is used and characters outside Latin-1 become "?".
 """
