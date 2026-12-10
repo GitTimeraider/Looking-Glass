@@ -97,16 +97,18 @@ def clean(payload: dict[str, Any]) -> dict[str, Any]:
         interval = max(0, min(1440, int(payload.get("min_interval") or 0)))
     except (TypeError, ValueError) as exc:
         raise ValueError("the interval must be a number of minutes") from exc
-    if not (min_sev or rules or contains or nets):
+    tags = ", ".join(af.clean_tags(payload.get("tags"))) or None
+    if not (min_sev or rules or contains or nets or tags):
         raise ValueError("Fill in at least one condition (e.g. a minimum severity) - otherwise every alert is mailed.")
     return {"name": str(payload.get("name") or "").strip()[:100] or None, "enabled": bool(payload.get("enabled", True)),
             "recipients": ", ".join(to), "min_severity": min_sev, "rules": rules, "contains": contains,
             "networks": ", ".join(str(n) for n in nets) or None, "match_mode": match_mode, "text_mode": text_mode,
-            "on_escalation": bool(payload.get("on_escalation", True)), "min_interval": interval}
+            "on_escalation": bool(payload.get("on_escalation", True)), "min_interval": interval, "tags": tags}
 
 
 def _matches(rule: dict[str, Any], a: dict[str, Any]) -> bool:
-    return af.matches(rule, a["rule"], a["severity"], a["title"], a.get("description") or "", a.get("src_ip"), a.get("dst_ip"))
+    return af.matches(rule, a["rule"], a["severity"], a["title"], a.get("description") or "", a.get("src_ip"), a.get("dst_ip"),
+                      tags=af.alert_tags(a.get("data")))
 
 
 def _due(rule: dict[str, Any], a: dict[str, Any]) -> bool:

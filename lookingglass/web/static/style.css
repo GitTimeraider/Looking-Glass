@@ -670,3 +670,36 @@ h3 .hcount { margin-left: 6px; padding: 2px 10px; border-radius: 999px; font-siz
              background: color-mix(in srgb, var(--accent) 18%, var(--panel2)); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); }
 h3 .hcount b { font-size: 14px; font-weight: 700; color: var(--accent2, var(--accent)); margin-right: 2px; }
 @media (max-width: 640px) { h3 .tsearch { max-width: 60%; } }
+
+/* command palette (Ctrl+K) */
+.pal-open { width: calc(100% - 16px); margin: 0 8px 8px; text-align: left; background: var(--panel2); border-color: var(--border); color: var(--muted); font-weight: 400; display: flex; justify-content: space-between; align-items: center; }
+kbd { font: 11px ui-monospace, monospace; border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; background: var(--panel); color: var(--muted); }
+dialog.pal { width: min(640px, calc(100vw - 24px)); max-height: 70vh; margin-top: 12vh; padding: 0; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); color: var(--text); overflow: hidden; }
+dialog.pal[open] { display: flex; flex-direction: column; }
+dialog.pal::backdrop { background: rgba(0, 0, 0, .45); }
+#pal-q { border: 0; border-bottom: 1px solid var(--border); border-radius: 0; padding: 14px; font-size: 16px; width: 100%; background: transparent; }
+#pal-list { overflow-y: auto; padding: 4px 0; }
+.pal-g { font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); padding: 8px 14px 2px; }
+.pal-i { display: flex; justify-content: space-between; gap: 12px; padding: 7px 14px; color: var(--text); text-decoration: none; }
+.pal-i.on, .pal-i:hover { background: var(--panel2); text-decoration: none; }
+.pal-foot { display: flex; gap: 14px; padding: 6px 14px; border-top: 1px solid var(--border); }
+/* tags, the device page, the ATT&CK matrix and the newer pages */
+.pill.tag { color: var(--accent); text-decoration: none; }
+.dev-edit { display: grid; gap: 8px; margin-top: 12px; }
+.dev-edit label { display: grid; gap: 3px; font-size: 12px; color: var(--muted); }
+.dev-edit label.chk { display: flex; align-items: center; gap: 6px; color: var(--text); }
+.mitre { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(118px, 1fr); gap: 6px; overflow-x: auto; padding-bottom: 6px; }
+.mitre-col h4 { font-size: 12px; margin: 0 0 6px; padding: 6px; background: var(--panel2); border-radius: 6px; text-align: center; }
+.mitre-col h4 span { display: block; font-weight: 400; color: var(--muted); }
+.mitre-t { display: block; border: 1px solid var(--border); border-left-width: 4px; border-radius: 6px; padding: 5px 7px; margin-bottom: 5px; font-size: 12px; cursor: pointer; background: var(--panel); }
+.mitre-t.quiet { opacity: .5; }
+.mitre-t.critical { border-left-color: #b91c1c; } .mitre-t.high { border-left-color: var(--bad); } .mitre-t.medium { border-left-color: var(--warn); }
+.mitre-t.low { border-left-color: var(--accent); } .mitre-t.info { border-left-color: var(--muted); }
+.mitre-t b { float: right; }
+.mitre-t.sel { outline: 2px solid var(--accent); }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.form-grid label { display: grid; gap: 3px; font-size: 12px; color: var(--muted); }
+.form-grid .wide { grid-column: 1 / -1; }
+.map-wrap { position: relative; width: 100%; overflow: hidden; }
+.map-wrap svg { width: 100%; height: auto; display: block; }
+.map-tip { position: absolute; pointer-events: none; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; font-size: 12px; white-space: nowrap; }

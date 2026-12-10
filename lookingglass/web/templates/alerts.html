@@ -19,6 +19,10 @@
       <a href="/settings#filters" id="filters-link" title="Mute filters and severity rules: see, adjust, pause or remove them">Mute &amp; severity rules</a>
       <a href="/snooze" id="snooze-link" title="Snooze alerts for a while (maintenance windows)">Snooze &amp; maintenance</a>
       <a href="/blocks" title="Addresses blocked in OPNsense from Looking Glass">Blocked addresses</a>
+      <a href="/rules" title="Your own detection rules">Custom rules</a>
+      <a href="/mitre" title="The alerts on the MITRE ATT&amp;CK matrix">ATT&amp;CK matrix</a>
+      <a href="#" id="exp-csv" title="The alerts of this category as a CSV file">Export CSV</a>
+      <a href="#" id="exp-json">Export JSON</a>
       <button type="button" class="danger" id="del-closed" hidden title="Permanently delete every closed alert">Delete all closed…</button>
     </div>
   </details>
@@ -32,6 +36,10 @@
   <button type="button" class="secondary" id="close">Close</button>
   <button type="button" class="secondary" id="close-fp" title="Close and remember it was a false positive - repeated ones become a suggestion to mute or lower them">False positive</button>
   <button type="button" class="secondary" id="reopen">Re-open</button>
+  <button type="button" class="secondary" id="bulk-comment" title="Add the same comment to every selected alert">Comment…</button>
+  <button type="button" class="secondary" id="bulk-sev" title="Change the severity of the selected alerts">Severity…</button>
+  <button type="button" class="secondary" id="bulk-snooze" title="Snooze what the selected alerts are about (their rules and source addresses) for a while">Snooze…</button>
+  <button type="button" class="secondary" id="bulk-export" title="Download the selected alerts as CSV">Export</button>
   <button type="button" class="danger" id="del-sel" title="Permanently delete the selected closed alerts">Delete</button>
   <button type="button" class="secondary" id="sel-clear" title="Clear the selection" aria-label="Clear the selection">✕</button>
 </div>
@@ -39,6 +47,8 @@
 {% block scripts %}
 <script>
 let status = "open", alerts = [], seq = 0, sort = "priority";
+{ const q0 = new URLSearchParams(location.search); if (["open", "acknowledged", "closed", "all"].includes(q0.get("status"))) status = q0.get("status");
+  if (q0.get("q")) document.addEventListener("DOMContentLoaded", () => { document.getElementById("filter").value = q0.get("q"); }); }
 // sort order: the same in every category, remembered in this browser
 const sortSel = document.getElementById("sort");
 try { sort = localStorage.getItem("lg-alert-sort") || sort; } catch (e) {}
@@ -410,6 +420,30 @@ document.getElementById("ack").onclick = () => setStatus("acknowledged");
 document.getElementById("close").onclick = () => setStatus("closed", "resolved");
 document.getElementById("close-fp").onclick = () => setStatus("closed", "false_positive");
 document.getElementById("reopen").onclick = () => setStatus("open");
+/* more bulk actions (/api/alerts/bulk) */
+async function bulk(body, done) {
+  const ids = selected(); if (!ids.length) return;
+  try { const r = await LG.api("/api/alerts/bulk", { method: "POST", body: { ids, ...body } }); if (done) done(r); }
+  catch (e) { alert(e.message); return; }
+  load();
+}
+document.getElementById("bulk-comment").onclick = () => {
+  const comment = prompt(`Comment for the ${selected().length} selected alert(s):`); if (!comment || !comment.trim()) return;
+  bulk({ action: "comment", comment });
+};
+document.getElementById("bulk-sev").onclick = () => {
+  const severity = (prompt("New severity for the selected alerts: info, low, medium, high or critical") || "").trim().toLowerCase();
+  if (!severity) return;
+  bulk({ action: "severity", severity });
+};
+document.getElementById("bulk-snooze").onclick = () => {
+  const h = prompt("Snooze the rules and source addresses of the selected alerts for how many hours? (e.g. 4, 24, 168)\n\nNew alerts of these rules from these addresses are then stored silently. End it early on Snooze & maintenance.", "24");
+  if (h === null) return;
+  bulk({ action: "snooze", hours: Number(h) }, r => alert(`Snoozed: ${r.rules.length} rule(s)${r.networks.length ? ` for ${r.networks.length} address(es)` : " for every address"}.`));
+};
+document.getElementById("bulk-export").onclick = () => { location.href = "/api/export/alerts?format=csv&hours=87600&ids=" + selected().join(","); };
+document.getElementById("exp-csv").onclick = e => { e.preventDefault(); location.href = `/api/export/alerts?format=csv&status=${status}`; };
+document.getElementById("exp-json").onclick = e => { e.preventDefault(); location.href = `/api/export/alerts?format=json&status=${status}`; };
 document.getElementById("sel-all").onchange = e => {
   const on = e.target.checked;
   boxes().forEach(i => { i.checked = on; on ? picked.add(Number(i.value)) : picked.delete(Number(i.value)); });

@@ -308,6 +308,40 @@ const LG = {
     return LG.charts[id];
   },
   qs() { return Object.fromEntries(new URLSearchParams(location.search)); },
+  /** Command palette (Ctrl+K, or "/" outside a text field): /api/search groups, arrow keys + Enter. */
+  palette_init() {
+    const dlg = document.getElementById("pal"), inp = document.getElementById("pal-q"), list = document.getElementById("pal-list");
+    if (!dlg) return;
+    let items = [], at = 0, seq = 0, timer = null;
+    const draw = groups => {
+      items = []; at = 0;
+      list.innerHTML = groups.map(g => `<div class="pal-g">${LG.esc(g.label)}</div>` + g.items.map(i => {
+        items.push(i);
+        return `<a class="pal-i" href="${LG.esc(i.href)}" data-i="${items.length - 1}"><span>${LG.esc(i.title)}</span>${i.sub ? `<span class="muted small">${LG.esc(i.sub)}</span>` : ""}</a>`;
+      }).join("")).join("") || `<div class="empty">Nothing found.</div>`;
+      mark();
+    };
+    const mark = () => list.querySelectorAll(".pal-i").forEach(a => { const on = Number(a.dataset.i) === at; a.classList.toggle("on", on); if (on) a.scrollIntoView({ block: "nearest" }); });
+    const ask = async () => {
+      const my = ++seq;
+      try { const r = await LG.api("/api/search?q=" + encodeURIComponent(inp.value)); if (my === seq) draw(r.groups); }
+      catch (e) { if (my === seq) list.innerHTML = `<div class="empty">${LG.esc(e.message)}</div>`; }
+    };
+    const open = () => { if (dlg.open) return; inp.value = ""; dlg.showModal(); ask(); inp.focus(); };
+    inp.oninput = () => { clearTimeout(timer); timer = setTimeout(ask, 120); };
+    inp.onkeydown = e => {
+      if (e.key === "ArrowDown") { at = Math.min(items.length - 1, at + 1); mark(); e.preventDefault(); }
+      else if (e.key === "ArrowUp") { at = Math.max(0, at - 1); mark(); e.preventDefault(); }
+      else if (e.key === "Enter" && items[at]) { location.href = items[at].href; e.preventDefault(); }
+    };
+    dlg.addEventListener("click", e => { if (e.target === dlg) dlg.close(); });
+    const btn = document.getElementById("pal-open"); if (btn) btn.onclick = open;
+    document.addEventListener("keydown", e => {
+      const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || "") || (e.target && e.target.isContentEditable);
+      if ((e.key === "k" || e.key === "K") && (e.ctrlKey || e.metaKey)) { e.preventDefault(); open(); }
+      else if (e.key === "/" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); open(); }
+    });
+  },
   seg(el, value, onChange) {
     el.querySelectorAll("button").forEach(b => {
       b.classList.toggle("on", b.dataset.v === String(value));

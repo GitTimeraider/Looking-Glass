@@ -528,3 +528,211 @@ CREATE TABLE IF NOT EXISTS audit_log (
     detail   JSONB
 );
 CREATE INDEX IF NOT EXISTS audit_log_ts_idx ON audit_log (ts DESC);
+
+-- ====================================================================================================================
+-- newer features (feature_config.py)
+-- ====================================================================================================================
+-- device tags (Devices › tags): free labels such as iot, kids, servers - usable in alert filters, notification rules,
+-- custom rules, reports, the maps and the "devices to leave out" lists (tag:name)
+ALTER TABLE devices ADD COLUMN IF NOT EXISTS tags TEXT[] NOT NULL DEFAULT '{}';
+CREATE INDEX IF NOT EXISTS devices_tags_idx ON devices USING GIN (tags);
+ALTER TABLE alert_filters ADD COLUMN IF NOT EXISTS tags TEXT;        -- comma separated: the alert's device has any of them
+ALTER TABLE notification_rules ADD COLUMN IF NOT EXISTS tags TEXT;
+
+-- risk score per device and day (device page: its history); risk_scores only holds the current one
+CREATE TABLE IF NOT EXISTS risk_history (
+    entity TEXT NOT NULL,
+    day    DATE NOT NULL,
+    score  DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (entity, day)
+);
+
+-- your own detection rules (custom_rules.py, General › Custom rules)
+CREATE TABLE IF NOT EXISTS custom_rules (
+    id           BIGSERIAL PRIMARY KEY,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    name         TEXT NOT NULL,
+    enabled      BOOLEAN NOT NULL DEFAULT true,
+    description  TEXT,
+    filter       JSONB NOT NULL DEFAULT '{}',     -- Event search fields (event_filter.build)
+    tags         TEXT,                            -- only events of devices with one of these tags
+    group_by     TEXT NOT NULL DEFAULT 'src_ip',  -- src_ip | dst_ip | username | domain | host | none
+    count_of     TEXT NOT NULL DEFAULT 'events',  -- events | a column: the number of different values counts
+    threshold    INTEGER NOT NULL DEFAULT 10,
+    window_min   INTEGER NOT NULL DEFAULT 10,
+    severity     TEXT NOT NULL DEFAULT 'medium',
+    title        TEXT,
+    mitre        TEXT,
+    cooldown_min INTEGER NOT NULL DEFAULT 60,
+    hits         BIGINT NOT NULL DEFAULT 0,
+    last_hit     TIMESTAMPTZ,
+    last_run     TIMESTAMPTZ,
+    last_error   TEXT
+);
+
+-- container vulnerabilities (vulns.py): what Grype finds in the image of every container, one row per
+-- image + vulnerability + package. "counts" = passes the filters of Settings › Container vulnerabilities right now
+CREATE TABLE IF NOT EXISTS vuln_findings (
+    image_key   TEXT NOT NULL,
+    vuln_id     TEXT NOT NULL,
+    package     TEXT NOT NULL,
+    version     TEXT NOT NULL DEFAULT '',
+    pkg_type    TEXT,
+    severity    TEXT,
+    cvss        DOUBLE PRECISION,
+    epss        DOUBLE PRECISION,                 -- percent
+    kev         BOOLEAN NOT NULL DEFAULT false,
+    fix_state   TEXT,
+    fix_versions TEXT,
+    match_type  TEXT,
+    namespace   TEXT,
+    locations   TEXT,
+    description TEXT,
+    url         TEXT,
+    counts      BOOLEAN NOT NULL DEFAULT false,
+    why_not     TEXT,                             -- why it does not count (which setting left it out)
+    first_seen  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_seen   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    fixed_at    TIMESTAMPTZ,                      -- no longer found (image updated)
+    PRIMARY KEY (image_key, vuln_id, package, version)
+);
+CREATE INDEX IF NOT EXISTS vuln_findings_counts_idx ON vuln_findings (counts) WHERE fixed_at IS NULL;
+ALTER TABLE image_packages ADD COLUMN IF NOT EXISTS vuln_at TIMESTAMPTZ;      -- last vulnerability check
+ALTER TABLE image_packages ADD COLUMN IF NOT EXISTS vuln_error TEXT;
+ALTER TABLE image_packages ADD COLUMN IF NOT EXISTS vuln_first BOOLEAN NOT NULL DEFAULT true;  -- not checked before
+ALTER TABLE image_packages ADD COLUMN IF NOT EXISTS distro_id TEXT;           -- debian / alpine ... (os match)
+ALTER TABLE image_packages ADD COLUMN IF NOT EXISTS distro_version TEXT;
+
+-- how every container is set up (drift.py): the accepted setup and, while a change is open, what differs
+CREATE TABLE IF NOT EXISTS container_baseline (
+    server_id  BIGINT NOT NULL,
+    name       TEXT NOT NULL,
+    accepted   JSONB NOT NULL,
+    current    JSONB,
+    changes    JSONB,                             -- [{what, text, severity}] while current differs from accepted
+    changed_at TIMESTAMPTZ,
+    first_seen TIMESTAMPTZ NOT NULL DEFAULT now(),
+    seen_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (server_id, name)
+);
+
+-- TLS certificates (certs.py)
+CREATE TABLE IF NOT EXISTS cert_checks (
+    target      TEXT PRIMARY KEY,                 -- name@host:port
+    name        TEXT NOT NULL,
+    host        TEXT NOT NULL,
+    port        INTEGER NOT NULL,
+    source      TEXT,                             -- swag | integration | manual
+    label       TEXT,
+    checked_at  TIMESTAMPTZ,
+    error       TEXT,
+    subject     TEXT,
+    issuer      TEXT,
+    sans        TEXT[],
+    not_before  TIMESTAMPTZ,
+    not_after   TIMESTAMPTZ,
+    fingerprint TEXT,
+    self_signed BOOLEAN,
+    name_ok     BOOLEAN,
+    prev_fingerprint TEXT,
+    changed_at  TIMESTAMPTZ,
+    seen_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- what the internet sees (exposure.py): the latest answer per public address
+CREATE TABLE IF NOT EXISTS exposure_scans (
+    ip         TEXT PRIMARY KEY,
+    checked_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    error      TEXT,
+    ports      INTEGER[] NOT NULL DEFAULT '{}',
+    probed     JSONB,                             -- {port: true|false} of the own connection test
+    vulns      TEXT[] NOT NULL DEFAULT '{}',
+    raw        JSONB,
+    first_ports JSONB NOT NULL DEFAULT '{}'       -- {port: first seen}
+);
+
+-- upload / download per device and hour (exfil.py), from traffic counters
+CREATE TABLE IF NOT EXISTS device_traffic (
+    key   TEXT NOT NULL,                          -- MAC
+    hour  TIMESTAMPTZ NOT NULL,
+    up    BIGINT NOT NULL DEFAULT 0,
+    down  BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (key, hour)
+);
+CREATE INDEX IF NOT EXISTS device_traffic_hour_idx ON device_traffic (hour);
+
+-- firewall rule use (fwrules.py)
+CREATE TABLE IF NOT EXISTS fw_rule_stats (
+    rule_key    TEXT PRIMARY KEY,                 -- rule id (label) or a hash of its text
+    rid         TEXT,
+    descr       TEXT,
+    rule_text   TEXT,
+    action      TEXT,
+    interface   TEXT,
+    direction   TEXT,
+    enabled     BOOLEAN NOT NULL DEFAULT true,
+    automatic   BOOLEAN NOT NULL DEFAULT false,
+    any_any     BOOLEAN NOT NULL DEFAULT false,
+    detail      JSONB,
+    first_seen  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    seen_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_hit    TIMESTAMPTZ,
+    evaluations BIGINT,
+    packets     BIGINT,
+    bytes       BIGINT,
+    states      BIGINT,
+    hits_total  BIGINT NOT NULL DEFAULT 0,        -- packets counted by Looking Glass (survives counter resets)
+    flagged_at  TIMESTAMPTZ                       -- when it was last reported as unused / too wide
+);
+
+-- speed test results (speedtest.py)
+CREATE TABLE IF NOT EXISTS speedtest_results (
+    id         BIGSERIAL PRIMARY KEY,
+    ts         TIMESTAMPTZ NOT NULL DEFAULT now(),
+    method     TEXT,
+    server     TEXT,
+    down_mbps  DOUBLE PRECISION,
+    up_mbps    DOUBLE PRECISION,
+    ping_ms    DOUBLE PRECISION,
+    jitter_ms  DOUBLE PRECISION,
+    bytes_used BIGINT NOT NULL DEFAULT 0,
+    manual     BOOLEAN NOT NULL DEFAULT false,
+    error      TEXT,
+    detail     JSONB
+);
+CREATE INDEX IF NOT EXISTS speedtest_ts_idx ON speedtest_results (ts DESC);
+
+-- AI token use (ai_usage.py): one row per model request
+CREATE TABLE IF NOT EXISTS ai_usage (
+    id         BIGSERIAL PRIMARY KEY,
+    ts         TIMESTAMPTZ NOT NULL DEFAULT now(),
+    kind       TEXT NOT NULL,                     -- chat | report | triage | search | other
+    ref        TEXT,                              -- chat id / report id / alert id
+    model      TEXT,
+    tokens_in  BIGINT NOT NULL DEFAULT 0,
+    tokens_out BIGINT NOT NULL DEFAULT 0,
+    estimated  BOOLEAN NOT NULL DEFAULT false,    -- the endpoint reported no usage: counted as characters / 4
+    cost       DOUBLE PRECISION NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS ai_usage_ts_idx ON ai_usage (ts DESC);
+CREATE INDEX IF NOT EXISTS ai_usage_ref_idx ON ai_usage (kind, ref);
+
+-- key figures per month (stats.py): they outlive the event retention - year in review, month over month
+CREATE TABLE IF NOT EXISTS stats_monthly (
+    month   DATE NOT NULL,
+    key     TEXT NOT NULL,
+    value   JSONB NOT NULL,
+    updated TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (month, key)
+);
+
+-- blocking: more targets (CrowdSec decision, UniFi block by MAC) and quarantine of internal devices
+ALTER TABLE blocks ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'block';   -- block | quarantine
+ALTER TABLE blocks ADD COLUMN IF NOT EXISTS mac TEXT;                             -- the device's MAC (UniFi block)
+ALTER TABLE blocks ADD COLUMN IF NOT EXISTS targets JSONB NOT NULL DEFAULT '{}';  -- {crowdsec: {ok, error, at}, unifi: {...}}
+DROP INDEX IF EXISTS blocks_active_ip_idx;
+CREATE UNIQUE INDEX IF NOT EXISTS blocks_active_ip_kind_idx ON blocks (ip, kind) WHERE status = 'active';
+
+-- reports of one device / network / tag, year in review
+ALTER TABLE reports ADD COLUMN IF NOT EXISTS kind TEXT;                           -- NULL = standard | scope | year
+ALTER TABLE reports ADD COLUMN IF NOT EXISTS scope JSONB;

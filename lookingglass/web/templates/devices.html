@@ -7,8 +7,17 @@
 <div class="grid kpis" id="kpis"></div>
 <div class="filters" style="margin-top:14px">
   <div class="seg" id="show"><button data-v="all">All</button><button data-v="online">Online</button><button data-v="new">New (7d)</button><button data-v="untrusted">Untrusted</button><button data-v="alerts">With alerts</button></div>
-  <input id="filter" placeholder="filter by name, IP, MAC, vendor, interface…" style="flex:1">
+  <input id="filter" placeholder="filter by name, IP, MAC, vendor, interface, #tag…" style="flex:1">
+  <details class="more">
+    <summary class="btn secondary" title="Export">⋯</summary>
+    <div class="more-menu">
+      <a href="/api/export/devices?format=csv" title="Every device as a CSV file (Settings › Export &amp; PDF)">Export CSV</a>
+      <a href="/api/export/devices?format=json">Export JSON</a>
+      <a href="/netmap">Network map</a>
+    </div>
+  </details>
 </div>
+<div class="filters small" id="tagbar" hidden></div>
 <details class="charts-fold" id="dev-charts" open>
   <summary>Charts <span class="muted small">(click to hide - the device list gets the room)</span></summary>
   <div class="grid g2">
@@ -80,12 +89,12 @@ const NAME_SRC = {manual: "Name set by you - never replaced automatically", "dns
   dhcp: "From the DHCP log", "unifi-alias": "Name given in UniFi", unifi: "Host name reported by UniFi", dns: "Name Unbound DNS shows for this IP", arp: "From the ARP table (reverse DNS)"};
 function render() {
   const f = document.getElementById("filter").value.toLowerCase(), week = Date.now() - 7 * 864e5;
-  const rows = devs.filter(d => (!f || [d.hostname, d.ip, d.mac, d.vendor, d.interface, d.notes, d.conn_where, d.device_type].join(" ").toLowerCase().includes(f)) &&
+  const rows = devs.filter(d => (!f || [d.hostname, d.ip, d.mac, d.vendor, d.interface, d.notes, d.conn_where, d.device_type, ...(d.tags || []).map(t => "#" + t)].join(" ").toLowerCase().includes(f)) &&
     (show === "all" || (show === "online" && d.online) || (show === "new" && new Date(d.first_seen) > week) || (show === "untrusted" && !d.trusted) || (show === "alerts" && d.alerts > 0)));
   document.getElementById("info").textContent = `${rows.length} shown`;
   LG.table("#list", [
     {k: "online", l: "", f: v => `<span class="dot ${v ? "ok" : ""}" title="${v ? "online" : "offline"}"></span>`},
-    {k: "hostname", l: "Name", f: (v, r) => `<b class="cell-clip" title="${LG.esc(v || "")}">${LG.esc(v || "–")}</b>${v && r.name_source ? ` <span class="small muted" title="${LG.esc(NAME_SRC[r.name_source] || r.name_source)}">${LG.esc(r.name_source === "manual" ? "✎" : r.name_source)}</span>` : ""}${r.device_type ? ` <span class="pill" title="Device type (settings)">${LG.esc(TYPE_SHORT[r.device_type] || r.device_type)}</span>` : ""}${r.notes ? `<div class="small muted cell-clip" title="${LG.esc(r.notes)}">${LG.esc(r.notes)}</div>` : ""}`},
+    {k: "hostname", l: "Name", f: (v, r) => `<a href="/device?mac=${encodeURIComponent(r.mac)}" title="Open this device's page"><b class="cell-clip">${LG.esc(v || "–")}</b></a>${v && r.name_source ? ` <span class="small muted" title="${LG.esc(NAME_SRC[r.name_source] || r.name_source)}">${LG.esc(r.name_source === "manual" ? "✎" : r.name_source)}</span>` : ""}${r.device_type ? ` <span class="pill" title="Device type (settings)">${LG.esc(TYPE_SHORT[r.device_type] || r.device_type)}</span>` : ""}${(r.tags || []).length ? `<div>${r.tags.map(t => `<a href="#" class="pill tag" data-tag="${LG.esc(t)}" title="Show devices with this tag">#${LG.esc(t)}</a>`).join("")}</div>` : ""}${r.notes ? `<div class="small muted cell-clip" title="${LG.esc(r.notes)}">${LG.esc(r.notes)}</div>` : ""}`},
     {k: "ip", l: "IP / MAC", f: (v, r) => `${LG.ip(v)}${(r.other_ips || []).map(x => `<div>${LG.ip(x)}</div>`).join("")}<div class="muted">${r.mac.startsWith("if:") ? LG.mac(r.hwaddr) : r.mac.startsWith("wg:") ? "WireGuard peer" : LG.mac(r.mac)}</div>`},
     {k: "vendor", l: "Vendor / interface", f: (v, r) => `${v ? `<span class="cell-clip" title="${LG.esc(v)}">${LG.esc(v)}</span>` : ""}${r.interface ? `<div class="small muted">${LG.esc(r.interface)}</div>` : ""}`},
     {k: "conn_where", l: "Connected to", f: (v, r) => v ? `<span class="cell-clip" title="${LG.esc(v)}">${LG.esc(v)}</span>${r.conn_signal ? `<div class="small muted">${r.conn_signal} dBm</div>` : ""}` : ""},
@@ -97,6 +106,11 @@ function render() {
     {k: "trusted", l: "Trusted", f: (v, r) => `<input type="checkbox" data-trust="${LG.esc(r.mac)}" ${v ? "checked" : ""}> <a href="#" data-edit="${LG.esc(r.mac)}">edit</a> <a href="/timeline?mac=${encodeURIComponent(r.mac)}&hours=24" title="Everything this device did: alerts, logins, DNS, connections">timeline</a> <a href="/snooze?${new URLSearchParams({ ip: [r.ip, ...(r.other_ips || [])].filter(Boolean).join(", "), name: "Maintenance " + (r.hostname || r.ip || r.mac) })}" title="Snooze this device's alerts for a while (maintenance)">snooze</a> <a href="#" data-lim="${LG.esc(r.mac)}" title="${LG.esc(limitsText(r.limits) || (r.device_type ? "Defaults of its device type" : "This device's own alert settings (now all global)"))}">${Object.keys(r.limits || {}).length || r.device_type ? "⚙ settings" : "settings"}</a> <a href="#" class="small muted" data-del="${LG.esc(r.mac)}" title="Remove from the list">delete</a>`},
   ], rows, "No devices yet - they appear from the ARP table / DHCP leases once the OPNsense API is connected.");
   fitList();
+  document.querySelectorAll("#list [data-tag]").forEach(a => a.onclick = e => { e.preventDefault(); document.getElementById("filter").value = "#" + a.dataset.tag; render(); });
+  const all = [...new Set(devs.flatMap(d => d.tags || []))].sort(), bar = document.getElementById("tagbar");
+  bar.hidden = !all.length;
+  bar.innerHTML = all.length ? `<span class="muted">Tags:</span> ` + all.map(t => `<a href="#" class="pill tag" data-tag="${LG.esc(t)}">#${LG.esc(t)} <span class="muted">${devs.filter(d => (d.tags || []).includes(t)).length}</span></a>`).join(" ") + ` <a href="#" data-tag="" class="small">clear</a>` : "";
+  bar.querySelectorAll("[data-tag]").forEach(a => a.onclick = e => { e.preventDefault(); document.getElementById("filter").value = a.dataset.tag ? "#" + a.dataset.tag : ""; render(); });
   document.querySelectorAll("[data-prof]").forEach(a => a.onclick = e => { e.preventDefault(); profile(a.dataset.prof); });
   document.querySelectorAll("[data-lim]").forEach(a => a.onclick = e => { e.preventDefault(); limits(a.dataset.lim); });
   document.querySelectorAll("[data-trust]").forEach(c => c.onchange = () => LG.api(`/api/devices/${c.dataset.trust}`, { method: "POST", body: { trusted: c.checked } }));
@@ -110,7 +124,9 @@ function render() {
     const name = prompt(`Your own name for this device - leave empty to use the automatic name${d.name_source !== "manual" && d.hostname ? ` (now: ${d.hostname})` : ""} from DHCP / DNS`,
       d.name_source === "manual" ? d.hostname : ""); if (name === null) return;
     const notes = prompt("Notes", d.notes || ""); if (notes === null) return;
-    await LG.api(`/api/devices/${d.mac}`, { method: "POST", body: { hostname: name, notes } }); load();
+    const tags = prompt("Tags (groups) - separated by commas, e.g. kids, iot, servers. Alert filters, notification rules, reports and exceptions can use them.", (d.tags || []).join(", ")); if (tags === null) return;
+    try { await LG.api(`/api/devices/${d.mac}`, { method: "POST", body: { hostname: name, notes, tags } }); } catch (x) { alert(x.message); }
+    load();
   });
 }
 function riskClass(v, limit) {
@@ -152,6 +168,15 @@ const LIM = [
   { k: "coordination", l: "Coordinated attack checks", t: "choice", opts: [["alert", "counted"], ["off", "off - never counted"]],
     fmt: v => v === "off" ? "never counted" : "counted",
     hint: "off for devices that act together with others on purpose: a network scanner, monitoring, a backup server." },
+  { group: "Upload volume", hint: "Settings › Upload volume - far more data sent than this device normally sends (possible data theft)" },
+  { k: "upload", l: "Upload volume alerts", t: "choice", opts: MODE, fmt: modeFmt,
+    hint: "off for a device that uploads a lot on purpose (the backup server, a camera recorder that syncs to the cloud)." },
+  { k: "upload_factor", l: "Alert at N times its normal upload", t: "int", min: 0, max: 1000, fmt: v => v ? v + "×" : "off",
+    hint: "Against the device's own normal amount for the same period. 0 = never compare with normal (only the fixed limit below)." },
+  { k: "upload_min_mb", l: "…but only above (MB)", t: "int", min: 0, max: 100000000, fmt: v => LG.num(v) + " MB",
+    hint: "Below this amount in the period nothing is reported, however unusual." },
+  { k: "upload_abs_mb", l: "Always alert above (MB)", t: "int", min: 0, max: 100000000, fmt: v => v ? LG.num(v) + " MB" : "off",
+    hint: "A fixed limit for the period, whatever is normal. 0 = no fixed limit." },
 ];
 const LIM_LABEL = Object.fromEntries(LIM.filter(x => x.k).map(x => [x.k, x]));
 function limitsText(l) {
@@ -291,6 +316,8 @@ async function profile(mac) {
 }
 document.getElementById("prof-close").onclick = () => document.getElementById("prof").close();
 document.getElementById("filter").oninput = render;
-load(); LG.autoRefresh(load, 120000);
+{ const q = LG.qs(); if (q.tag) document.getElementById("filter").value = "#" + q.tag; }
+load().then(() => { const q = LG.qs(); if (q.settings && devs.some(d => d.mac === q.settings)) limits(q.settings); });
+LG.autoRefresh(load, 120000);
 </script>
 {% endblock %}

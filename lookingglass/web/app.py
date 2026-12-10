@@ -64,6 +64,8 @@ PAGES = {
     "/audit": ("audit.html", "Audit log"),
     "/system": ("system.html", "OPNsense"),
     "/devices": ("devices.html", "Devices"),
+    "/device": ("device.html", "Device"),
+    "/mitre": ("mitre.html", "ATT&CK matrix"),
     "/unraid": ("unraid.html", "Unraid"),
     "/unifi": ("unifi.html", "UniFi"),
     "/backups": ("backups.html", "Backups"),
@@ -149,6 +151,7 @@ async def until_disconnected(request: Request, aw, poll: float = 0.5):
 
 def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, Any] | None = None) -> FastAPI:
     templates.env.globals["time_format"] = lambda: settings.time_format  # live setting, read per page
+    templates.env.globals["palette_on"] = lambda: settings.palette_enabled  # the Ctrl+K search (Settings › Maps & search)
     templates.env.globals["theme_attrs"] = lambda: Markup(  # <html> attributes for the theme (style.css), live as well
         f' data-theme="{escape(settings.theme)}" data-mode="{"light" if settings.theme == "light" else "dark"}" '
         f'data-accent="{escape(settings.accent)}" data-nav="{escape(settings.nav_position)}" '
@@ -203,6 +206,8 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
     register_auth(app, settings, templates)
     from .extra_routes import register as register_extra
     register_extra(app, settings)
+    from .feature_routes import register as register_features
+    register_features(app, settings)
 
     @app.get("/brand/{key}")
     async def brand_image(key: str):
@@ -563,7 +568,8 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
             try:
                 f = next((f for f in filters if alert_filters.matches(f, a["rule"], a["severity"], a["title"], a.get("description") or "",
                                                                      a.get("src_ip"), a.get("dst_ip"),
-                                                                     dict_or_empty(a.get("data")).get("ports"))), None)
+                                                                     dict_or_empty(a.get("data")).get("ports"),
+                                                                     alert_filters.alert_tags(a.get("data")))), None)
                 a["muted_by"] = {"id": f["id"], "name": f.get("name") or f"filter #{f['id']}", "action": f["action"]} if f else None
                 ov = dict_or_empty(a.get("data")).get("severity_override")
                 a["override_active"] = isinstance(ov, dict) and dict_or_empty(ov.get("filter")).get("id") in active_ids
@@ -635,7 +641,8 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
         f = _clean_filter(payload)
         row = await db.pool().fetchrow(
             "INSERT INTO alert_filters (name, enabled, max_severity, rules, contains, networks, action, match_mode, text_mode, "
-            "set_severity, src_ports, dst_ports) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING *", *f.values())
+            "set_severity, src_ports, dst_ports, tags) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) "
+            "RETURNING *", *f.values())
         af.invalidate()
         return _filter_out(row)
 
@@ -644,7 +651,7 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
         f = _clean_filter(payload)
         row = await db.pool().fetchrow(
             "UPDATE alert_filters SET name = $2, enabled = $3, max_severity = $4, rules = $5, contains = $6, networks = $7, "
-            "action = $8, match_mode = $9, text_mode = $10, set_severity = $11, src_ports = $12, dst_ports = $13 "
+            "action = $8, match_mode = $9, text_mode = $10, set_severity = $11, src_ports = $12, dst_ports = $13, tags = $14 "
             "WHERE id = $1 RETURNING *", fid, *f.values())
         if not row:
             raise HTTPException(404)
@@ -665,10 +672,10 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
     async def _matching_alerts(f: dict[str, Any], statuses: tuple[str, ...]) -> list[dict[str, Any]]:
         rows = await db.pool().fetch(
             "SELECT id, rule, severity, title, coalesce(description, '') description, host(src_ip) src_ip, host(dst_ip) dst_ip, "
-            "status, last_seen, data->'ports' AS ports FROM alerts WHERE last_seen > now() - interval '30 days' "
+            "status, last_seen, data->'ports' AS ports, data->'tags' AS tags FROM alerts WHERE last_seen > now() - interval '30 days' "
             "AND status = ANY($1::text[]) ORDER BY last_seen DESC LIMIT 20000", list(statuses))
         return [dict(r) for r in rows if af.matches(f, r["rule"], r["severity"], r["title"], r["description"], r["src_ip"],
-                                                    r["dst_ip"], r["ports"])]
+                                                    r["dst_ip"], r["ports"], r["tags"] if isinstance(r["tags"], list) else None)]
 
     @app.post("/api/alert-filters/preview")
     async def preview_filter(payload: dict = Body(...)):
@@ -683,7 +690,7 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
     from .. import notify
 
     _NR_COLS = ("name", "enabled", "recipients", "min_severity", "rules", "contains", "networks", "match_mode", "text_mode",
-                "on_escalation", "min_interval")
+                "on_escalation", "min_interval", "tags")
 
     def _clean_nrule(payload: dict) -> dict[str, Any]:
         try:
@@ -725,8 +732,9 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
         n = _clean_nrule(payload)
         rows = await db.pool().fetch(
             "SELECT id, rule, severity, title, coalesce(description, '') description, host(src_ip) src_ip, host(dst_ip) dst_ip, "
-            "last_seen FROM alerts WHERE last_seen > now() - interval '7 days' ORDER BY last_seen DESC LIMIT 20000")
-        hits = [r for r in rows if af.matches(n, r["rule"], r["severity"], r["title"], r["description"], r["src_ip"], r["dst_ip"])]
+            "last_seen, data FROM alerts WHERE last_seen > now() - interval '7 days' ORDER BY last_seen DESC LIMIT 20000")
+        hits = [r for r in rows if af.matches(n, r["rule"], r["severity"], r["title"], r["description"], r["src_ip"], r["dst_ip"],
+                                              tags=af.alert_tags(r["data"]))]
         return {"total": len(hits), "sample": db.jsonable([{k: h[k] for k in ("id", "severity", "rule", "title", "last_seen")}
                                                            for h in hits[:10]])}
 
@@ -741,7 +749,7 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
             "SELECT id, rule, severity, title, coalesce(description, '') description, host(src_ip) src_ip, host(dst_ip) dst_ip, "
             "data, last_seen FROM alerts ORDER BY last_seen DESC LIMIT 5000")
         hit = next((dict(r) for r in rows if af.matches(rule, r["rule"], r["severity"], r["title"], r["description"],
-                                                        r["src_ip"], r["dst_ip"])), None)
+                                                        r["src_ip"], r["dst_ip"], tags=af.alert_tags(r["data"]))), None)
         example = hit or {"id": 0, "rule": "example", "severity": rule.get("min_severity") or "high",
                           "title": "Example alert (no alert matched this rule yet)", "data": {}}
         subject, text, body = notify.compose(rule, [example], settings.mail_link_url or settings.public_url, settings)
@@ -1495,7 +1503,7 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
     async def devices(hours: float = Query(24, gt=0)):
         rows = await db.pool().fetch(
             "SELECT d.mac, d.hwaddr, host(d.ip) ip, d.hostname, d.name_source, d.vendor, d.interface, d.sources, d.lease_type, d.lease_expires, "
-            "d.online, d.trusted, d.notes, d.first_seen, d.last_seen, d.conn_type, d.conn_where, d.conn_signal, d.limits, d.device_type, "
+            "d.online, d.trusted, d.notes, d.first_seen, d.last_seen, d.conn_type, d.conn_where, d.conn_signal, d.limits, d.device_type, d.tags, "
             "coalesce((d.limits->>'risk_threshold')::int, $2) risk_threshold, "
             "(SELECT count(*) FROM events e WHERE e.src_ip = ANY(d.all_ips) AND e.ts > now() - make_interval(secs => $1)) events, "
             "(SELECT count(*) FROM events e WHERE e.src_ip = ANY(d.all_ips) AND e.action = 'block' AND e.ts > now() - make_interval(secs => $1)) blocked, "
@@ -1629,6 +1637,12 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
             except ValueError as exc:
                 raise HTTPException(400, str(exc)) from exc
             await pool.execute("UPDATE devices SET device_type = $2 WHERE mac = $1", mac.lower(), dtype)
+        if "tags" in payload:
+            try:
+                tags = af.clean_tags(payload["tags"])
+            except ValueError as exc:
+                raise HTTPException(400, str(exc)) from exc
+            await pool.execute("UPDATE devices SET tags = $2 WHERE mac = $1", mac.lower(), tags)
         await pool.execute("UPDATE devices SET trusted = COALESCE($2, trusted), notes = COALESCE($3, notes) WHERE mac = $1",
                            mac.lower(), payload.get("trusted"), payload.get("notes"))
         if "hostname" in payload:

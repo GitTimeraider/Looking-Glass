@@ -21,6 +21,8 @@ from zoneinfo import ZoneInfo
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from .feature_config import FeatureSettings
+
 log = logging.getLogger(__name__)
 
 
@@ -52,7 +54,7 @@ SHARED_ENDPOINTS = (
 )
 
 
-class Settings(BaseSettings):
+class Settings(FeatureSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore", validate_assignment=False)
 
     # ===================== infrastructure (environment) =====================

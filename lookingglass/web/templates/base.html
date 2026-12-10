@@ -24,11 +24,13 @@
   <nav class="side" id="side">
     <a href="/" class="brand" title="Overview">{% set b = brand() if brand is defined else none %}{% if b and b.logo %}<img class="brand-logo" src="{{ b.logo }}" alt="">{% endif %}{% if b and b.custom_name %}{{ b.name }}{% else %}Looking<span>Glass</span>{% endif %}</a>
     {% macro dash_links(group) %}{% for key, label, grp in dashboards if grp == group %}<a href="/dash/{{ key }}" class="{{ 'active' if path == '/dash/' ~ key }}">{{ label }}</a>{% endfor %}{% endmacro %}
+    {% if palette_on is not defined or palette_on() %}<button type="button" class="pal-open" id="pal-open" title="Search everything: pages, devices, alerts, settings (Ctrl+K or /)">Search… <kbd>Ctrl K</kbd></button>{% endif %}
     <div class="ngrp"><div class="grp" tabindex="-1">General</div><div class="nlinks">
       <a href="/" class="{{ 'active' if path == '/' }}">Overview</a>
       <a href="/alerts" class="{{ 'active' if path == '/alerts' }}">Alerts</a>
       <a href="/events" class="{{ 'active' if path == '/events' }}">Event search</a>
       <a href="/timeline" class="{{ 'active' if path == '/timeline' }}">Timeline</a>
+      <a href="/mitre" class="{{ 'active' if path == '/mitre' }}">ATT&amp;CK matrix</a>
       <a href="/blocks" class="{{ 'active' if path == '/blocks' }}">Blocked addresses</a>
       <a href="/snooze" class="{{ 'active' if path == '/snooze' }}">Snooze &amp; maintenance</a>
     </div></div>
@@ -43,7 +45,7 @@
       <a href="/unifi" class="{{ 'active' if path == '/unifi' }}">UniFi</a>
       <a href="/unraid" class="{{ 'active' if path == '/unraid' }}">Unraid</a>
       <a href="/backups" class="{{ 'active' if path == '/backups' }}">Backups</a>
-      <a href="/devices" class="{{ 'active' if path == '/devices' }}">Devices</a>
+      <a href="/devices" class="{{ 'active' if path in ('/devices', '/device') }}">Devices</a>
     </div></div>
     <div class="ngrp"><div class="grp" tabindex="-1">Tools</div><div class="nlinks">
       {{ dash_links("tools") }}
@@ -78,6 +80,9 @@
   document.addEventListener("keydown", e => { if (e.key === "Escape" && document.activeElement && document.activeElement.closest("#side")) document.activeElement.blur(); });
 })();
 </script>
+{% if palette_on is not defined or palette_on() %}<dialog id="pal" class="pal"><input id="pal-q" type="search" placeholder="Search pages, devices, alerts, settings, an IP address…" autocomplete="off" aria-label="Search"><div id="pal-list"></div>
+<div class="pal-foot small muted"><span><kbd>↑</kbd><kbd>↓</kbd> choose</span><span><kbd>Enter</kbd> open</span><span><kbd>Esc</kbd> close</span></div></dialog>
+<script>LG.palette_init();</script>{% endif %}
 {% block scripts %}{% endblock %}
 </body>
 </html>

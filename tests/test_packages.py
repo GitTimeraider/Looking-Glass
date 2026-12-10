@@ -61,7 +61,7 @@ def test_compact_list_and_names():
 def test_settings():
     f = app_config.BY_KEY
     assert all(f[k].group == "packages" for k in ("pkg_enabled", "pkg_image_source", "pkg_exclude", "pkg_syft_path"))
-    assert not [k for k in f if k.startswith("vuln_")]  # the vulnerability scanner's settings are gone
+    assert all(f[k].group == "vulns" for k in f if k.startswith("vuln_"))  # the Grype matcher has its own tab
     with pytest.raises(app_config.SettingsError, match="NAME=value"):
         app_config._coerce(f["pkg_tool_env"], "just text")
     with pytest.raises(app_config.SettingsError, match="Extra Syft arguments"):

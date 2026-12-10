@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from . import crypto, db
+from . import crypto, db, feature_config
 from .config import Settings
 
 log = logging.getLogger(__name__)
@@ -54,6 +54,7 @@ GROUPS = {
     "coord": "Coordinated attacks",
     "blocking": "Blocking",
     "mute": "Recurring mute windows",  # shown under Settings › Alert filters
+    **feature_config.GROUPS,
 }
 
 FIELDS: list[Field] = [
@@ -646,6 +647,9 @@ FIELDS: list[Field] = [
     Field("pkg_timeout", "packages", "Time limit per image (minutes)", "int", "Large images over a slow connection "
           "need longer.", min=2, max=240),
 ]
+# the newer features (feature_config.py): fields of an existing group follow that group's own
+FIELDS += [Field(d["key"], d["group"], d["label"], d["kind"], d.get("help", ""), tuple(d.get("choices", ())),
+                 d.get("min"), d.get("max"), d.get("placeholder", "")) for d in feature_config.FIELDS]
 BY_KEY = {f.key: f for f in FIELDS}
 SECRET_KEYS = {f.key for f in FIELDS if f.kind == "secret"}
 
@@ -834,6 +838,10 @@ def _coerce(f: Field, value: Any) -> Any:
             recipients(v)
         except ValueError as exc:
             raise SettingsError(f"{f.label}: {exc}") from exc
+    try:
+        feature_config.validate(f.key, v)
+    except ValueError as exc:
+        raise SettingsError(f"{f.label}: {exc}") from exc
     if f.key == "opnsense_ca_pem" and v and "BEGIN CERTIFICATE" not in v:
         raise SettingsError(f"{f.label}: paste a PEM certificate (-----BEGIN CERTIFICATE-----)")
     return v

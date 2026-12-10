@@ -78,6 +78,11 @@ LIMITS: dict[str, tuple[str, Any, str | None]] = {
     "risky_services": ("mode", MODES, None),
     # coordination.py: "off" = this device is never counted in the coordinated-attack checks (a scanner, a backup server)
     "coordination": ("choice", ("alert", "off"), None),
+    # exfil.py: far more upload than this device normally sends (Settings › Upload volume)
+    "upload": ("mode", MODES, None),
+    "upload_factor": ("int", (0, 1000), "exfil_factor"),
+    "upload_min_mb": ("int", (0, 100_000_000), "exfil_min_mb"),
+    "upload_abs_mb": ("int", (0, 100_000_000), "exfil_abs_mb"),
 }
 # device types (Devices page): defaults between a device's own settings and the global ones. Laptops / desktops and
 # phones / tablets reach new countries, domains and programs all the time (travel, apps, updates, a VPN): their "new ..."
@@ -914,7 +919,8 @@ class Behavior:
                 f = alert_filters.clean(payload)
                 await db.pool().execute(
                     "INSERT INTO alert_filters (name, enabled, max_severity, rules, contains, networks, action, match_mode, "
-                    "text_mode, set_severity, src_ports, dst_ports) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+                    "text_mode, set_severity, src_ports, dst_ports, tags) "
+                    "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
                     *f.values())
                 log.info("feedback: created rule %s", payload["name"])
             if out:

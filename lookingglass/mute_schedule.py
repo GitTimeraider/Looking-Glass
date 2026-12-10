@@ -41,6 +41,8 @@ GROUPS: dict[str, str] = {
     "correlation": "Correlation", "coordinated": "Coordinated attacks", "services": "Risky services",
     "behaviour": "Behaviour & ML", "intel": "Threat intel & traps",
     "devices": "Devices", "opnsense": "OPNsense system", "unifi": "UniFi", "backups": "Backups", "unraid": "Unraid",
+    "containers": "Container security", "exposure": "Exposure & hygiene", "line": "Traffic & line",
+    "custom": "Custom rules",
 }
 GROUP_RULES: dict[str, frozenset[str]] = {k: frozenset(r for r, _ in af.RULES[g]) for k, g in GROUPS.items()}
 
