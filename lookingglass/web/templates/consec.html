@@ -48,9 +48,30 @@
     <b>Accept</b> makes the current setup the new normal. What is watched and how long a change stays open:
     <a href="/settings#drift">Settings › Container changes</a>.</p>
 </section>
+<dialog id="ask" class="dlg" style="width:min(560px, calc(100vw - 32px))">
+  <div class="dlg-head"><h3 id="ask-title"></h3></div>
+  <div id="ask-body" class="small" style="margin:10px 0 16px"></div>
+  <div id="ask-btns" style="display:flex;flex-direction:column;gap:8px"></div>
+</dialog>
 {% endblock %}
 {% block scripts %}
 <script>
+/** A popup with buttons instead of the browser's own prompt: resolves with the value of the button pressed, or null
+ *  (Cancel, Esc). options: [{v, label, hint, primary}] */
+function choose(title, html, options) {
+  const dlg = document.getElementById("ask");
+  document.getElementById("ask-title").textContent = title;
+  document.getElementById("ask-body").innerHTML = html;
+  document.getElementById("ask-btns").innerHTML = options.map((o, i) =>
+    `<button type="button" data-i="${i}" class="${o.primary ? "" : "secondary"}" style="text-align:left;padding:10px 12px"><b>${LG.esc(o.label)}</b>${o.hint ? `<div class="small" style="font-weight:400;opacity:.85;margin-top:2px">${LG.esc(o.hint)}</div>` : ""}</button>`).join("") +
+    `<button type="button" class="secondary" data-i="-1" style="align-self:flex-end;margin-top:6px">Cancel</button>`;
+  return new Promise(done => {
+    let out = null;
+    dlg.querySelectorAll("#ask-btns button").forEach(b => b.onclick = () => { out = Number(b.dataset.i) < 0 ? null : options[Number(b.dataset.i)].v; dlg.close(); });
+    dlg.onclose = () => done(out);
+    dlg.showModal();
+  });
+}
 let vshow = "counting", vimage = null, voff = 0, vrows = [], vgroups = [], vsum = null, vkev = false;
 const names = cs => [...new Set((cs || []).map(c => c.name))].join(", ");
 const SEV_CLASS = ["critical", "high", "medium", "low"];
@@ -111,7 +132,9 @@ async function vsummary() {
     e.stopPropagation();
     const r = d.images.find(x => x.key === b.dataset.img), first = names(r.containers).split(", ")[0];
     const value = (first || r.image.split("@")[0]).replace(/\s+/g, "");
-    if (!confirm(`Ignore ${first ? "the container " + first : "the image " + r.image}?\n\nNone of its vulnerabilities count or alert any more. It stays in this list, marked IGNORED, with a button to stop ignoring it.`)) return;
+    const what = first ? "the container " + first : "the image " + r.image;
+    if (!await choose("Ignore " + what + "?", `None of its vulnerabilities count or alert any more. It stays in the image list, marked <b>IGNORED</b>, with a button to stop ignoring it.`,
+      [{ v: true, label: "Ignore " + what, primary: true }])) return;
     try { await LG.api("/api/vulns/ignore", { method: "POST", body: { kind: "image", value } }); } catch (err) { alert(err.message); return; }
     again();
   });
@@ -186,11 +209,12 @@ document.getElementById("v-none").onclick = () => { vsel.clear(); document.query
 document.getElementById("v-ign").onclick = async () => {
   const rows = vpicked().filter(r => r.counts), ids = [...new Set(rows.map(r => r.vuln_id))];
   if (!rows.length) return;
-  const where = prompt(`Ignore ${ids.length} vulnerabilit${ids.length === 1 ? "y" : "ies"}: ${ids.slice(0, 6).join(", ")}${ids.length > 6 ? " …" : ""}\n\n` +
-    `Type  all  to ignore ${ids.length === 1 ? "it" : "them"} in every image,\nor  here  to ignore ${ids.length === 1 ? "it" : "each"} only in the image${rows.length === 1 ? "" : "s"} selected.`, "all");
-  if (where === null) return;
-  const mode = where.trim().toLowerCase();
-  if (mode !== "all" && mode !== "here") { alert("Type all or here."); return; }
+  const one = ids.length === 1, images = [...new Set(rows.map(r => names(r.containers).split(", ")[0] || r.image))];
+  const mode = await choose(`Ignore ${one ? "this vulnerability" : "these " + ids.length + " vulnerabilities"}?`,
+    `<span class="mono">${LG.esc(ids.slice(0, 8).join(", "))}${ids.length > 8 ? ` … and ${ids.length - 8} more` : ""}</span><br><br>Ignored vulnerabilities no longer count or alert. You can take them off again under Settings › Container vulnerabilities › Vulnerabilities to ignore.`,
+    [{ v: "here", label: `Only in ${images.length === 1 ? images[0] : "the images I selected them in"}`, hint: `${one ? "It still counts" : "They still count"} when found in another image.`, primary: true },
+     { v: "all", label: "In every image", hint: `${one ? "It is" : "They are"} ignored wherever found, also in images added later.` }]);
+  if (!mode) return;
   const items = mode === "all" ? ids.map(value => ({ kind: "cve", value }))
     : [...new Map(rows.map(r => { const scope = (names(r.containers).split(", ")[0] || r.image.split("@")[0]).replace(/\s+/g, "");
         return [r.vuln_id + " " + scope, { kind: "cve", value: r.vuln_id, scope }]; })).values()];
