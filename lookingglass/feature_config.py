@@ -194,7 +194,8 @@ FIELDS: list[dict[str, Any]] = [
     _f("quarantine_hours", "blocking", "Default quarantine duration (hours)", "int", "0 = until you release it.",
        min=0, max=8760),
     _f("quarantine_auto", "blocking", "Quarantine automatically", "bool",
-       "Quarantine the internal device behind every new open alert of the severity below (or worse). Off by default: "
+       "Quarantine the internal device behind every new open alert whose severity is at least the one chosen in “Automatically quarantine from severity”. Off by "
+       "default: "
        "a false alarm then cuts off one of your own devices."),
     _f("quarantine_auto_severity", "blocking", "Automatically quarantine from severity", "choice", "",
        choices=("critical", "high")),
@@ -375,10 +376,13 @@ FIELDS: list[dict[str, Any]] = [
     _f("pdf_attach_mail", "export", "Attach the PDF to mailed reports", "bool", ""),
     # ------------------------------------------------------------------ AI ---
     _f("ai_triage", "ai", "Let the AI look at new alerts by itself", "bool",
-       "For every new alert of the severity below the analyst investigates and writes a verdict (likely benign / "
-       "needs attention / likely malicious), why, and what to do. Shown on the alert and in notification mails. "
-       "Costs tokens: see the limits below."),
-    _f("ai_triage_min_severity", "ai", "Triage alerts from severity", "choice", "", choices=("low", "medium", "high", "critical")),
+       "Switches automatic AI triage on: the analyst investigates every new alert whose severity is at least the one "
+       "chosen in “Triage alerts from severity” and writes a verdict (likely benign / needs attention / likely "
+       "malicious), why, and what to do. Shown on the alert and in notification mails. Costs tokens: see the settings "
+       "“At most … per hour” and “… per day”. Off: only when you press AI triage on an alert."),
+    _f("ai_triage_min_severity", "ai", "Triage alerts from severity", "choice",
+       "Only used when “Let the AI look at new alerts by itself” is on: alerts of this severity and higher are "
+       "triaged automatically, lower ones are not.", choices=("low", "medium", "high", "critical")),
     _f("ai_triage_rules", "ai", "Triage only these rules", "list", "Rule names (Rule column on the Alerts page). Empty = all.",
        placeholder="attack_chain, beaconing"),
     _f("ai_triage_skip_rules", "ai", "Never triage these rules", "list", "", placeholder="firmware, new_device"),
