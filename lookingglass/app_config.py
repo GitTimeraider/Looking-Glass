@@ -59,26 +59,25 @@ GROUPS = {
 
 FIELDS: list[Field] = [
     # Blocking (blocking.py)
-    Field("block_alias", "blocking", "OPNsense alias for blocked addresses", "str",
-          "Name of a Firewall › Aliases entry of type 'External (advanced)' that Looking Glass fills with the "
+    Field("block_alias", "blocking", "Internet addresses: OPNsense alias", "str",
+          "For blocking attackers from OUTSIDE your network. Name of a Firewall › Aliases entry of type 'External (advanced)' that Looking Glass fills with the "
           "addresses you block (and removes them when the block ends). Use it in a block rule on your WAN "
           "(Firewall › Rules › WAN: Block, source = this alias) - and on other interfaces if you like. Empty = "
           "blocking is off. The API user needs the privilege 'Firewall: Alias: Edit'.", placeholder="LookingGlass_block"),
-    Field("block_hours", "blocking", "Default block duration (hours)", "int",
-          "Offered when you block an address on the Alerts page. 0 = until you remove it.", min=0, max=8760),
-    Field("block_never", "blocking", "Never block", "list",
+    Field("block_hours", "blocking", "Internet addresses: default block duration (hours)", "int",
+          "Offered when you block an internet address on the Alerts page. 0 = until you remove it.", min=0, max=8760),
+    Field("block_never", "blocking", "Internet addresses: never block", "list",
           "IP addresses and networks (CIDR) that are never blocked, by hand or automatically - e.g. your VPN "
           "provider, monitoring services, your office. The address you are using right now and OPNsense itself are "
-          "never blocked; internal devices only by hand, after a warning (to quarantine one, use the alias in a "
-          "rule on that device's interface too)."),
-    Field("block_auto", "blocking", "Block automatically", "bool",
-          "Block the internet source of every new open alert whose severity is at least the one chosen in “Automatically block from "
-          "severity”. Internal devices are "
-          "never blocked automatically. Every automatic block is listed under Detection & response › Blocked addresses."),
-    Field("block_auto_severity", "blocking", "Automatically block from severity", "choice",
-          "critical = only the worst alerts (an attacker who got in); high also blocks e.g. brute force that "
+          "never blocked. For your own devices use “Own devices: never quarantine”."),
+    Field("block_auto", "blocking", "Internet addresses: block automatically", "bool",
+          "Block the internet source of every new open alert whose severity is at least the one chosen in “Internet addresses: block "
+          "automatically from severity”. Your own devices are "
+          "never blocked by this switch - that is “Own devices: quarantine automatically”. Every automatic block is listed under Detection & response › Blocked addresses."),
+    Field("block_auto_severity", "blocking", "Internet addresses: block automatically from severity", "choice",
+          "Only used when “Internet addresses: block automatically” is on. critical = only the worst alerts (an attacker who got in); high also blocks e.g. brute force that "
           "succeeded and confirmed attacks.", choices=("critical", "high")),
-    Field("block_auto_hours", "blocking", "Automatic blocks last (hours)", "int", "0 = until you remove them.",
+    Field("block_auto_hours", "blocking", "Internet addresses: automatic blocks last (hours)", "int", "0 = until you remove them.",
           min=0, max=8760),
     # OPNsense
     Field("opnsense_url", "opnsense", "OPNsense URL", "str", "Address of the OPNsense web GUI, add :port if not 443.",

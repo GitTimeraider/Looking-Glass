@@ -554,7 +554,7 @@ async def sync_once(s: Settings, alias: Alias | None = None) -> dict[str, Any]:
     state: dict[str, Any] = {"at": datetime.now(timezone.utc).isoformat(), "alias": s.block_alias.strip(),
                              "places": targets(s)}
     if "opnsense" not in targets(s):
-        state["skipped"] = "OPNsense is not ticked under Settings › Blocking › Where a block is put"
+        state["skipped"] = "OPNsense is not ticked under Settings › Blocking › 'Internet addresses and own devices: where a block is put'"
     elif not state["alias"] or not s.opnsense_enabled:
         state["error"] = "Blocking is off (Settings › Blocking)" if not state["alias"] else "OPNsense is not connected"
     else:
