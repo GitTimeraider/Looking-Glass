@@ -132,14 +132,14 @@ async def device_info(ip: str | None) -> dict[str, Any] | None:
         return None
     try:
         row = await db.pool().fetchrow(
-            "SELECT mac, hostname, vendor, notes, device_type, conn_type, conn_where, conn_signal FROM devices "
+            "SELECT mac, hostname, vendor, notes, device_type, conn_type, conn_where, conn_signal, tags FROM devices "
             "WHERE ip = $1::inet OR $1::inet = ANY(ips) ORDER BY last_seen DESC LIMIT 1", ip)
     except Exception:  # noqa: BLE001 - invalid ip text etc.
         return None
     if not row:
         return None
-    return {k: row[k] for k in ("mac", "hostname", "vendor", "notes", "device_type", "conn_type", "conn_where", "conn_signal")
-            if row[k]}
+    return {k: row[k] for k in ("mac", "hostname", "vendor", "notes", "device_type", "conn_type", "conn_where", "conn_signal",
+                                "tags") if row[k]}
 
 
 def who(ip: str | None, dev: dict[str, Any] | None = None) -> str:
@@ -409,6 +409,12 @@ async def raise_alert(rule: str, severity: str | Rating, title: str, fingerprint
             description = (description + "\n\n" if description else "") + (
                 f"Connected to: {dev['conn_where']}{signal} (UniFi). To cut it off quickly: UniFi Network › Client Devices › "
                 f"{name or dev.get('mac')} › Block, or an OPNsense firewall rule for {src_ip}.")
+    # the tags of the devices behind it (Devices › tags): alert filters and notification rules can match them
+    tags = list((dev or {}).get("tags") or [])
+    if dst_ip and (dst_dev := await device_info(dst_ip)) and dst_dev.get("tags"):
+        tags = list(dict.fromkeys(tags + list(dst_dev["tags"])))
+    if tags:
+        data["tags"] = tags
     row = await pool.fetchrow(
         "SELECT id, severity, status, data ? 'filter' OR data ? 'auto_closed' OR data ? 'silent' AS by_filter, "
         "data->>'events_from' AS ev_from, data->>'events_to' AS ev_to, data->'ports' AS ports, created_at "
@@ -435,7 +441,7 @@ async def raise_alert(rule: str, severity: str | Rating, title: str, fingerprint
             data["ports"] = old_ports
     # your own severity rules (Settings › Alert filters › "Change the severity") come first; mute filters see the result
     if ov := await alert_filters.check(rule, severity, title, description, src_ip, dst_ip, kind="severity",
-                                    ports=data.get("ports")):
+                                    ports=data.get("ports"), tags=tags):
         if ov["set_severity"] != severity:
             label = ov.get("name") or f"filter #{ov['id']}"
             data["severity_override"] = {"from": severity, "to": ov["set_severity"], "filter": {"id": ov["id"], "name": ov.get("name")}}
@@ -457,7 +463,8 @@ async def raise_alert(rule: str, severity: str | Rating, title: str, fingerprint
             silent = False  # already open (muted later): leave the alert you see as it is
         else:
             status = "closed"
-    if flt := await alert_filters.check(rule, severity, title, description, src_ip, dst_ip, ports=data.get("ports")):
+    if flt := await alert_filters.check(rule, severity, title, description, src_ip, dst_ip, ports=data.get("ports"),
+                                        tags=tags):
         if flt["action"] == "suppress":
             log.debug("alert '%s' stopped by filter %s", title, flt["id"])
             return

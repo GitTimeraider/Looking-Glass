@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block body %}
+<header class="top"><h1>Statistics</h1><span class="muted small" id="info"></span></header>
+<div class="filters" style="align-items:center">
+  <label>Figure <select id="fig"></select></label>
+  <label>Show <select id="span"><option value="12">12 months</option><option value="24" selected>24 months</option><option value="60">5 years</option><option value="240">everything</option></select></label>
+  <button class="secondary" id="refresh" title="Count the running month again now (happens by itself every 6 hours)">Count again</button>
+  <span class="small muted" id="state"></span>
+  <span style="margin-left:auto"><b>Year in review:</b> <select id="year"></select>
+    <label {% if not ai_enabled %}class="muted"{% endif %}><input type="checkbox" id="yr-ai" {% if not ai_enabled %}disabled{% endif %}> with AI analysis</label>
+    <button id="yr-go">Write</button></span>
+</div>
+<div class="grid kpis" id="kpis"></div>
+<div class="card" style="margin-top:14px"><h3 id="c-title">Per month</h3><div class="chart-box"><canvas id="c-month"></canvas></div></div>
+<div class="grid g2" style="margin-top:14px">
+  <div class="card"><h3>Month over month <span class="muted small">change against the month before</span></h3><div id="mom"></div></div>
+  <div class="card"><h3>Same month a year earlier</h3><div id="yoy"></div>
+    <h3 style="margin-top:14px">Years in review</h3><div id="reviews"></div></div>
+</div>
+<div class="card" style="margin-top:14px"><h3>All months</h3><div id="all"></div></div>
+<p class="small muted">A handful of numbers per month, kept for <span id="keep"></span> years - longer than the events themselves
+  (<a href="/settings#reports">Settings › Reports › Keep monthly figures</a>). The running month is counted again every 6 hours and is
+  not complete yet. In January last year's review is written by itself<span id="auto"></span>; it appears under
+  <a href="/reports">Reports</a> and can be downloaded as PDF there.</p>
+{% endblock %}
+{% block scripts %}
+<script>
+let X = null;
+const pct = (now, before) => before == null || now == null ? "" : !before ? (now ? "new" : "") : (((now - before) / before * 100) > 0 ? "+" : "") + ((now - before) / before * 100).toFixed(0) + "%";
+const val = v => v == null ? "–" : LG.num(v);
+const txt = v => LG.esc(v || "");
+function draw() {
+  const key = document.getElementById("fig").value, label = X.figures.find(f => f.key === key).label;
+  const span = Number(document.getElementById("span").value), rows = X.months.slice(-span);
+  document.getElementById("c-title").textContent = label + " per month";
+  // one series = one colour; the running month lighter (it is not complete)
+  LG.chart("c-month", { type: "bar", data: { labels: rows.map(r => r.month),
+    datasets: [{ data: rows.map(r => r[key] || 0), backgroundColor: rows.map(r => LG.color(0) + (r.month === X.this_month ? "66" : "")) }] },
+    options: { maintainAspectRatio: false, animation: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } } });
+  const cur = X.months[X.months.length - 1], prev = X.months[X.months.length - 2], full = cur && cur.month === X.this_month ? prev : cur;
+  const before = full ? X.months[X.months.indexOf(full) - 1] : null;
+  document.getElementById("kpis").innerHTML = full ? ["events", "fw_block", "dns_blocked", "alerts_new", "alerts_high", "new_devices"].map(k => {
+    const f = X.figures.find(x => x.key === k), d = before ? pct(full[k], before[k]) : "";
+    return `<div class="card kpi"><div class="v">${val(full[k])}</div><div class="l">${LG.esc(f.label)} · ${full.month}</div>${d ? `<div class="muted small">${d} vs ${before.month}</div>` : ""}</div>`;
+  }).join("") : `<div class="card empty">No complete month yet - the first figures appear within a few minutes after the start, the comparison after the first full month.</div>`;
+  const by = Object.fromEntries(X.months.map(r => [r.month, r]));
+  const mom = rows.map((r, i) => { const b = X.months[X.months.indexOf(r) - 1]; return { month: r.month + (r.month === X.this_month ? " (running)" : ""), v: r[key], d: b ? pct(r[key], b[key]) : "" }; }).reverse();
+  LG.table("#mom", [{k: "month", l: "Month"}, {k: "v", l: label, num: true, f: val}, {k: "d", l: "Change", num: true, f: txt}], mom, "No figures yet");
+  const yoy = rows.map(r => { const b = by[(Number(r.month.slice(0, 4)) - 1) + r.month.slice(4)]; return b ? { month: r.month, v: r[key], b: b[key], d: pct(r[key], b[key]) } : null; }).filter(Boolean).reverse();
+  LG.table("#yoy", [{k: "month", l: "Month"}, {k: "v", l: label, num: true, f: val}, {k: "b", l: "Year before", num: true, f: val}, {k: "d", l: "Change", num: true, f: txt}], yoy, "Needs figures of more than a year");
+  LG.table("#all", [{k: "month", l: "Month", f: v => `<span style="white-space:nowrap">${v}</span>`}].concat(X.figures.map(f => ({k: f.key, l: f.label, num: true, f: val}))), X.months.slice().reverse(), "No figures yet");
+  document.querySelectorAll("#all .table-wrap, #mom .table-wrap").forEach(w => w.classList.add("tall"));
+}
+async function load() {
+  X = await LG.api("/api/stats");
+  document.getElementById("info").textContent = X.months.length ? `${X.months.length} months · updated ${LG.ago(X.months[X.months.length - 1].updated)}` : "";
+  const fig = document.getElementById("fig"), keep = fig.value;
+  fig.innerHTML = X.figures.map(f => `<option value="${f.key}">${LG.esc(f.label)}</option>`).join(""); if (keep) fig.value = keep;
+  document.getElementById("year").innerHTML = X.years.map(y => `<option>${y}</option>`).join("") || "<option value=''>–</option>";
+  if (X.years.length > 1 && String(X.years[0]) === X.this_month.slice(0, 4)) document.getElementById("year").value = X.years[1];
+  document.getElementById("keep").textContent = X.keep_years;
+  document.getElementById("auto").textContent = X.auto_review ? "" : " (switched off: Settings › Reports › Write a year in review in January)";
+  LG.table("#reviews", [{k: "title", l: "Report", f: (v, r) => `<a href="/reports/${r.id}">${LG.esc(v)}</a>`}, {k: "created_at", l: "Written", f: LG.time},
+    {k: "id", l: "", f: v => `<a href="/api/reports/${v}/pdf">pdf</a>`}], X.reviews, "None written yet");
+  draw();
+}
+document.getElementById("fig").onchange = draw; document.getElementById("span").onchange = draw;
+document.getElementById("refresh").onclick = async () => {
+  const st = document.getElementById("state"); st.innerHTML = `<span class="spinner"></span> counting…`;
+  try { const r = await LG.api("/api/stats/refresh", { method: "POST" }); st.textContent = "counted " + r.months.join(", "); await load(); } catch (e) { st.textContent = e.message; }
+};
+document.getElementById("yr-go").onclick = async () => {
+  const st = document.getElementById("state"), year = Number(document.getElementById("year").value);
+  if (!year) { st.textContent = "No figures yet."; return; }
+  try { const r = await LG.api("/api/stats/year", { method: "POST", body: { year, ai: document.getElementById("yr-ai").checked } }); location.href = `/reports/${r.id}`; } catch (e) { st.textContent = e.message; }
+};
+load().catch(e => document.getElementById("state").textContent = e.message);
+</script>
+{% endblock %}

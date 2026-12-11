@@ -1,4 +1,4 @@
-/* Infrastructure › OPNsense › WAN quality (the tab of system.html): every gateway over days and months, from
+/* Systems & devices › OPNsense › WAN quality (the tab of system.html): every gateway over days and months, from
    /api/wan. Its own scope: the OPNsense page has elements and helpers of the same names. */
 "use strict";
 const WAN = (() => {

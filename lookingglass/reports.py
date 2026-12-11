@@ -317,10 +317,12 @@ async def report_mail(report_id: int, link: str = "") -> tuple[str, str, str] | 
     cats = parse_categories(data.get("categories"))
     blocked = sum(r.get("n", 0) for r in data.get("firewall_actions") or [] if r.get("action") == "block")
     days = row["period_h"] / 24
-    period = f"last {days:g} day{'s' if days != 1 else ''}"
-    if not is_all(cats):
+    period = data.get("subtitle") or f"last {days:g} day{'s' if days != 1 else ''}"  # subtitle: scoped / year reports
+    if not is_all(cats) and data.get("layout") != "sections":
         period += f" · covers {category_label(cats)}"
     # the firewall line only when the report covers OPNsense
+    if data.get("layout") == "sections":
+        cats = list(CATEGORIES)
     fw_text = f"\nFirewall blocks: {blocked}" if "opnsense" in cats else ""
     fw_html = f" · Firewall blocks: <b>{blocked}</b>" if "opnsense" in cats else ""
     ai = row["ai_summary"] or ""
@@ -354,7 +356,7 @@ async def run_ai_summary(analyst, report_id: int) -> None:
         return
     await db.pool().execute("UPDATE reports SET ai_state = 'running', ai_error = NULL WHERE id = $1", report_id)
     try:
-        summary = await analyst.analyse(row["period_h"], row["data"])
+        summary = await analyst.analyse(row["period_h"], row["data"], ref=report_id)
         await db.pool().execute("UPDATE reports SET ai_summary = $2, ai_state = 'done', ai_error = NULL WHERE id = $1",
                                 report_id, summary)
     except Exception as exc:  # noqa: BLE001

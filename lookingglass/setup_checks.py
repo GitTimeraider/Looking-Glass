@@ -400,7 +400,7 @@ async def run(settings: Settings) -> dict[str, Any]:
     br = await db.get_snapshot("backrest:status") or {}
     if not settings.backrest_enabled:
         check("backrest", "Backrest (backups)", "optional", [], "Not configured. Optional: status, history, speed and "
-              "alerts of your Backrest / restic backups under Infrastructure › Backups.",
+              "alerts of your Backrest / restic backups under Systems & devices › Backups.",
               ["Looking Glass › Settings › Backrest: the Backrest URL with its port (default 9898), plus a Backrest "
                "username / password when its authentication is on."], link="/settings#backrest")
     elif br.get("ok") is False:
@@ -419,7 +419,7 @@ async def run(settings: Settings) -> dict[str, Any]:
     bi = await db.get_snapshot("bichon:status") or {}
     if not settings.bichon_enabled:
         check("bichon", "Bichon (mail archive)", "optional", [], "Not configured. Optional: sync state, history and "
-              "alerts of your Bichon mail archive under Infrastructure › Backups.",
+              "alerts of your Bichon mail archive under Systems & devices › Backups.",
               ["Bichon › API tokens: a new token with 'Metrics only' ticked.",
                "Looking Glass › Settings › Bichon: the Bichon URL with its port (default 15630) and that token."],
               link="/settings#bichon")
@@ -474,6 +474,7 @@ async def run(settings: Settings) -> dict[str, Any]:
           f"{settings.ai_model} configured." if settings.ai_enabled else "Not configured. Optional: Settings › AI analyst.",
           link="/settings#ai")
 
+    await _feature_checks(settings, check)
     _flag_dropped(checks, poller, status, uni)
     order = {"action": 0, "duplicate": 1, "info": 2, "ok": 3, "optional": 4}
     summary = {k: sum(1 for c in checks if c["status"] == k) for k in order}
@@ -490,6 +491,189 @@ DROPPED = {
     "crowdsec": ("crowdsec", "Very many CrowdSec alerts at once - see Threats › CrowdSec."),
     "qfeeds": ("qfeeds", "Log the Q-Feeds firewall rules and send filterlog via remote syslog: every hit then arrives."),
 }
+
+
+async def _feature_checks(settings: Settings, check: Any) -> None:
+    """The newer features: container vulnerabilities and changes, upload volume, custom rules, blocking
+    targets, quarantine, AI triage and subscription, scheduled reports and PDF."""
+    from . import ai_subscription, ai_triage, blocking, pdf
+    from .feature_config import parse_report_scopes
+    pool = db.pool()
+    periodic = await db.kv_get("checks:status", {}) or {}
+
+    def failed(name: str) -> str | None:
+        st = periodic.get(name) or {}
+        return None if st.get("ok", True) else str(st.get("error") or "failed")
+
+    def last_run(name: str) -> Any:
+        at = (periodic.get(name) or {}).get("at")
+        return datetime.fromtimestamp(float(at), timezone.utc).isoformat() if at else None
+
+    has_unraid = bool(await pool.fetchval("SELECT count(*) FROM unraid_servers"))
+
+    # ---- container vulnerabilities
+    if not settings.vuln_enabled:
+        check("vulns", "Container vulnerabilities", "optional", [], "Off. Optional: every container image is checked against "
+              "the known vulnerabilities (Grype).", ["Looking Glass › Settings › Container vulnerabilities: switch it on."],
+              link="/settings#vulns")
+    elif not has_unraid:
+        check("vulns", "Container vulnerabilities", "action", [], "Switched on, but no Unraid server is set up: the images "
+              "and their package lists come from there.", ["Looking Glass › Settings › Unraid servers: add the server."],
+              link="/settings#unraid")
+    else:
+        vs = await db.kv_get("vulns:status", {}) or {}
+        if vs.get("db_error"):
+            check("vulns", "Container vulnerabilities", "action", ["internet"], f"The vulnerability database: {vs['db_error']}",
+                  ["Looking Glass › Systems & devices › Unraid › Vulnerabilities › Update database. The container needs "
+                   "internet access for the download."], link="/consec#vulns")
+        elif not vs.get("last_run"):
+            check("vulns", "Container vulnerabilities", "info", [], "Switched on; waiting for the first check (it needs the "
+                  "package lists of Unraid › Packages first).", link="/consec#vulns")
+        else:
+            check("vulns", "Container vulnerabilities", "ok", ["API", "internet"],
+                  f"{vs.get('images', 0)} images checked, {vs.get('counting', 0)} vulnerabilities counting after your settings.",
+                  last_seen=datetime.fromtimestamp(float(vs["last_run"]), timezone.utc).isoformat(), link="/consec#vulns")
+
+    # ---- container changes
+    if not settings.drift_enabled:
+        check("drift", "Container changes", "optional", [], "Off. Optional: an alert when a container becomes privileged, "
+              "gets a sensitive folder or a new published port.", link="/settings#drift")
+    elif has_unraid:
+        ds = await db.kv_get("drift:status", {}) or {}
+        bad = {k: v for k, v in ds.items() if v != "ok"}
+        if failed("drift"):
+            check("drift", "Container changes", "action", ["Docker API"], f"The last check failed: {failed('drift')}",
+                  last_seen=last_run("drift"), link="/consec#changes")
+        elif bad:
+            check("drift", "Container changes", "action", ["Docker API"],
+                  "; ".join(f"{k}: {v}" for k, v in bad.items()),
+                  ["Looking Glass › Settings › Unraid servers: fill in the Docker API address of the server (a "
+                   "docker-socket-proxy with CONTAINERS=1), or switch the check off under Settings › Container changes."],
+                  last_seen=last_run("drift"), link="/settings#unraid")
+        elif ds:
+            check("drift", "Container changes", "ok", ["Docker API"], f"The containers of {', '.join(ds)} are compared with "
+                  "what you accepted.", last_seen=last_run("drift"), link="/consec#changes")
+        else:
+            check("drift", "Container changes", "info", [], "Waiting for the first check.", link="/consec#changes")
+
+    # ---- upload volume
+    if not settings.exfil_enabled:
+        check("upload", "Upload volume", "optional", [], "Off. Optional: an alert when a device uploads far more than it "
+              "normally does.", link="/settings#exfil")
+    elif not settings.unifi_enabled:
+        check("upload", "Upload volume", "optional", [], "Needs UniFi: the upload counters per device come from the UniFi "
+              "controller.", ["Looking Glass › Settings › UniFi: connect the controller."], link="/settings#unifi")
+    elif failed("upload"):
+        check("upload", "Upload volume", "action", ["API"], f"The last check failed: {failed('upload')}",
+              last_seen=last_run("upload"), link="/settings#exfil")
+    else:
+        tracked = await pool.fetchval("SELECT count(DISTINCT key) FROM device_traffic WHERE hour > now() - interval '24 hours'")
+        check("upload", "Upload volume", "ok" if tracked else "info", ["API"],
+              f"The upload of {tracked} devices is followed." if tracked else "Waiting for the first counters from UniFi.",
+              last_seen=last_run("upload"), link="/settings#exfil")
+
+    # ---- custom rules
+    rules = await pool.fetch("SELECT name, enabled, last_error FROM custom_rules")
+    if rules:
+        broken = [r["name"] for r in rules if r["enabled"] and r["last_error"]]
+        active = sum(1 for r in rules if r["enabled"])
+        if not settings.custom_rules_enabled:
+            check("custom", "Custom rules", "info", [], f"{len(rules)} rules exist, but all are paused by the switch in "
+                  "Settings › Custom rules & ATT&CK.", link="/settings#custom")
+        elif broken or failed("custom"):
+            check("custom", "Custom rules", "action", [], ("Rules that fail: " + ", ".join(broken[:8]) + "." if broken
+                  else f"The last run failed: {failed('custom')}"),
+                  ["Looking Glass › Detection & response › Custom rules: open the rule, the error is shown there."],
+                  last_seen=last_run("custom"), link="/rules")
+        else:
+            check("custom", "Custom rules", "ok", [], f"{active} of {len(rules)} rules active.", last_seen=last_run("custom"), link="/rules")
+    else:
+        check("custom", "Custom rules", "optional", [], "No rules of your own yet. Optional: Detection & response › Custom rules.",
+              link="/rules")
+
+    # ---- blocking: where a block goes, quarantine
+    wanted = blocking.targets(settings)
+    problems, todo = [], []
+    if "opnsense" in wanted and not blocking.uses_alias(settings) and (settings.block_auto or len(wanted) > 1):
+        problems.append("OPNsense is ticked, but no alias is filled in" if settings.opnsense_enabled else "OPNsense is not set up")
+        todo.append("Looking Glass › Settings › Blocking: fill in 'OPNsense alias' (and make that alias and a block rule on OPNsense).")
+    if "crowdsec" in wanted and not blocking.crowdsec_ready(settings):
+        problems.append("CrowdSec is ticked, but its Local API has no machine login")
+        todo.append("Looking Glass › Settings › SWAG & CrowdSec: fill in the Local API address, machine name and password.")
+    if "unifi" in wanted and not settings.unifi_enabled:
+        problems.append("UniFi is ticked, but the UniFi controller is not connected")
+        todo.append("Looking Glass › Settings › UniFi: connect the controller, or untick UniFi under Settings › Blocking.")
+    if settings.quarantine_auto and not blocking.configured(settings, "quarantine"):
+        problems.append("automatic quarantine is on, but there is no quarantine alias")
+        todo.append("Looking Glass › Settings › Blocking: fill in 'Quarantine alias'.")
+    active = await pool.fetchval("SELECT count(*) FROM blocks WHERE status = 'active'")
+    if problems:
+        check("blocking", "Blocking & quarantine", "action", [], "; ".join(problems) + ".", todo, link="/settings#blocking")
+    elif not blocking.configured(settings):
+        check("blocking", "Blocking & quarantine", "optional", [], "Not set up. Optional: block an address from an alert, "
+              "in OPNsense, CrowdSec and / or UniFi.", link="/settings#blocking")
+    else:
+        check("blocking", "Blocking & quarantine", "ok", ["API"], f"Blocks go to: {', '.join(wanted)}. Quarantine "
+              f"{'ready' if blocking.configured(settings, 'quarantine') else 'not set up (optional)'}. {active} active now.",
+              link="/blocks")
+
+    # ---- AI: triage, subscription
+    if settings.ai_enabled:
+        tr = await ai_triage.state(settings)
+        what = str((tr.get("last") or {}).get("what") or "")
+        if not tr["enabled"]:
+            check("ai_triage", "AI alert triage", "optional", [], "Off. Optional: the AI looks at new alerts by itself and "
+                  "writes a verdict.", link="/settings#ai")
+        else:
+            check("ai_triage", "AI alert triage", "info" if what.startswith("waiting") or "failed" in what else "ok", [],
+                  f"{tr['day']} of at most {tr['max_day']} today." + (f" Now: {what}." if what else ""),
+                  last_seen=(tr.get("last") or {}).get("at"), link="/usage")
+        if ai_subscription.applies(settings):
+            sub = await ai_subscription.state(settings)
+            if sub.get("error"):
+                check("ai_sub", "AI subscription usage", "action", ["internet"], f"Not read: {sub['error']}.",
+                      ["OmniRoute › API keys › the key the AI analyst uses: switch on 'Own Cost and Token Usage' and "
+                       "'Shared Account Quota'. Not a subscription: Looking Glass › Settings › AI analyst › Subscription: "
+                       "show the 5-hour and weekly window = off."], link="/settings#ai")
+            elif sub["windows"]:
+                check("ai_sub", "AI subscription usage", "info" if sub["paused"] else "ok", [],
+                      ", ".join(f"{w['name']} {w['pct']:g}% used" for w in sub["windows"])
+                      + (" - automatic AI work is paused." if sub["paused"] else "."), last_seen=sub.get("at"), link="/usage")
+            else:
+                check("ai_sub", "AI subscription usage", "info", [], "No prices are set, so the 5-hour and weekly window of "
+                      "a subscription are shown instead of a cost - but the AI address gives no usage numbers (it is not "
+                      "an OmniRoute gateway, or the provider behind it has no such limits).",
+                      ["Paying per token: Settings › AI analyst › Price per million tokens. Otherwise set Settings › AI "
+                       "analyst › Subscription: show the 5-hour and weekly window to off."], link="/usage")
+
+    # ---- reports: scheduled extra reports, PDF
+    try:
+        scopes = parse_report_scopes(settings.report_scopes)
+    except ValueError as exc:
+        scopes = []
+        check("scoped_reports", "Scheduled reports per device / network / tag", "action", [], f"The list cannot be read: {exc}",
+              link="/settings#reports")
+    if scopes:
+        mails = [sc["name"] for sc in scopes if sc.get("mail")]
+        if mails and not settings.smtp_enabled:
+            check("scoped_reports", "Scheduled reports per device / network / tag", "action", [],
+                  f"{len(mails)} of them are to be mailed, but mail is not set up.",
+                  ["Looking Glass › Settings › Email: fill in the mail server."], link="/settings#email")
+        else:
+            check("scoped_reports", "Scheduled reports per device / network / tag", "ok", [], f"{len(scopes)} scheduled.",
+                  link="/reports")
+    font = pdf.find_font(settings.pdf_font_path)
+    if str(settings.pdf_font_path or "").strip() and (font is None or font[0] != settings.pdf_font_path.strip()):
+        check("pdf", "PDF reports", "action", [], f"The font file {settings.pdf_font_path} does not exist"
+              + (" - another font is used." if font else "."), ["Looking Glass › Settings › Export & PDF › PDF: font file: "
+              "correct the path (inside the container) or empty it."], link="/settings#export")
+    elif font is None:
+        check("pdf", "PDF reports", "info", [], "No Unicode font found: PDFs use a built-in font and replace characters "
+              "outside Western European text. The Looking Glass image includes DejaVu; running from source, install "
+              "fonts-dejavu-core or set Settings › Export & PDF › PDF: font file.", link="/settings#export")
+    else:
+        check("pdf", "PDF reports", "ok", [], "Font found" + (" - reports are mailed with the PDF attached."
+              if settings.pdf_attach_mail and settings.smtp_enabled else "."), link="/settings#export")
 
 
 def _ago(t: float) -> str:

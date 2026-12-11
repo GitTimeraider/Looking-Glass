@@ -6,6 +6,12 @@ A tour of the pages: overview, alerts, dashboards, infrastructure, devices, even
 
 ## Pages
 
+Newer pages have their own chapters: [security checks](security-checks.md) (container vulnerabilities and changes,
+upload volume, custom rules, ATT&CK),
+[tools](tools.md) (world map, Ctrl+K search, device page and tags, export, PDF and scoped
+reports, statistics, configuration export / import) and the [AI analyst](ai-analyst.md) (triage, proposed actions,
+plain-language search, cost).
+
 * **Overview** – KPIs and the most important tables of every source in one page.
 * **Alerts** – detections ranked by severity, naming the device behind an IP (from the device list) and the evidence
   (e.g. the non-existent domains looked up); **Events** opens exactly the events behind an alert; acknowledge / close;
@@ -43,9 +49,11 @@ A tour of the pages: overview, alerts, dashboards, infrastructure, devices, even
     unhealthy** now, **notifications**, **container log errors**;
   * *Backups* - **backup jobs** of every tool (Backrest, Bichon) with their state.
   The UniFi, Unraid and Backups widgets hide themselves while that part is not set up.
-* **Menu**: *General* (overview, alerts, event search over all sources), *OPNsense security* (the OPNsense security
-  dashboards; other security products get their own group), *Infrastructure* (OPNsense and Unraid hardware & status,
-  devices), *Tools* (system logs, reports, AI analyst) and *Admin*.
+* **Menu**: *General* (overview, alerts, event search over all sources, timeline, world map), *Network security*
+  (what the network's defences see - under the heading *OPNsense*: firewall, DNS, threats, authentication, VPN; under
+  *Reverse proxy*: SWAG & CrowdSec), *Detection & response* (ATT&CK matrix, custom rules, blocked addresses, snooze &
+  maintenance), *Systems & devices* (the state of each system under its own name: OPNsense, UniFi, Unraid, backups -
+  and the devices on the network), *Tools* (system logs, reports, statistics, AI analyst) and *Admin*.
 * **Dashboards** (one per function, each with KPIs, charts over time, breakdowns, top-N tables and a live log).
   Each live log has a **Local / Non-local** switch for its *From* address: turn one off and the log shows the newest
   events from the other kind (not the same rows with some hidden). Local = private (10/8, 172.16/12, 192.168/16,
@@ -66,10 +74,10 @@ A tour of the pages: overview, alerts, dashboards, infrastructure, devices, even
   *Authentication* (failed/successful logins, IPs with failed logins, usernames tried, config changes),
   *VPN* (live WireGuard peers, OpenVPN sessions and IPsec tunnels, connects/disconnects, VPN logins) and
   *System logs* (OPNsense and Unraid, per host and program).
-* **Infrastructure › OPNsense** – tab *Overview* (hardware & performance): CPU, load, memory/swap/ARC, temperatures, disk usage, states,
+* **Systems & devices › OPNsense** – tab *Overview* (hardware & performance): CPU, load, memory/swap/ARC, temperatures, disk usage, states,
   interface throughput/errors, gateway latency/loss, services, ARP/DHCP devices, top processes; tab *System & network*:
   system, firmware, disks & temperature, gateways, interfaces; tab *WAN quality* (below).
-* **Infrastructure › OPNsense › WAN quality** (tab; the old `/wan` address opens it) – every OPNsense gateway over 30 days to 2 years: median / 95th percentile / worst
+* **Systems & devices › OPNsense › WAN quality** (tab; the old `/wan` address opens it) – every OPNsense gateway over 30 days to 2 years: median / 95th percentile / worst
   latency, jitter, packet loss and availability per day (how often the gateway monitor said *down*), with key figures
   for the last 24 hours, the 7 days before (its "normal") and 30 days. Two alerts watch for slow degradation that
   "gateway down / degraded right now" misses - see [Detections](detections.md#built-in-detections). The day values
@@ -84,7 +92,7 @@ A tour of the pages: overview, alerts, dashboards, infrastructure, devices, even
   To measure it, in the OPNsense web UI: *System › Gateways › Configuration* › edit the gateway › untick *Disable
   Gateway Monitoring* and set *Monitor IP* to a public address that answers ping (e.g. `9.9.9.10`). OPNsense then
   routes that address through this gateway, so pick one nothing else needs to reach another way.
-* **Infrastructure › UniFi** – tabs *Overview* (APs / switches online, clients over time per SSID and AP, Wi-Fi
+* **Systems & devices › UniFi** – tabs *Overview* (APs / switches online, clients over time per SSID and AP, Wi-Fi
   experience, device load and uplink throughput, health), *Devices* (firmware/updates, uptime, clients, radios, uplink;
   click a switch for its ports with PoE, traffic and errors), *Clients* (filter and sort by name, AP / switch port,
   SSID, signal, traffic and OPNsense security findings of the last 24 hours) and *Neighbouring Wi-Fi* (foreign APs,
@@ -153,7 +161,7 @@ touches your firewall rules: you decide what the alias blocks. Set it up once:
    **Firewall: Alias: Edit**, Save.
 4. **Looking Glass web UI** › *Settings › Blocking*: enter the alias name, Save.
 
-Then block from an alert (**Block…**, asks how many hours; 0 = until you remove it) or on **General › Blocked
+Then block from an alert (**Block…**, asks how many hours; 0 = until you remove it) or on **Detection & response › Blocked
 addresses**, which also lists every active and ended block, whether it is in OPNsense, and unblocks. Every minute
 Looking Glass compares the alias with its list: blocks that ended are taken out, missing ones (OPNsense empties
 External aliases on a reboot) are put back. Addresses someone else put in the alias are left alone.
@@ -164,9 +172,40 @@ every new open alert of the chosen severity (critical, or high and above) for *A
 Never blocked: the address of the browser you are using, OPNsense itself, loopback / link-local addresses and the
 *Never block* list. Internal addresses only by hand, after a warning - never automatically.
 
+### More places to block: CrowdSec and UniFi
+
+*Settings › Blocking › Where a block is put* - tick one or more; every block and unblock goes to all of them, and
+*Detection & response › Blocked addresses* shows per block where it is in force (column **Where**) and what failed:
+
+* **opnsense** - the alias above (default).
+* **crowdsec** - also a CrowdSec decision through the Local API of *Settings › SWAG & CrowdSec*, so SWAG's bouncer and
+  every other bouncer refuse the address too. Needs the **machine login** there (a bouncer key can only read).
+  **CrowdSec decision type** is `ban` by default (`captcha` works for bouncers that support it). The decisions carry
+  the origin `lookingglass`; only those are removed again.
+* **unifi** - an internal device is also blocked in UniFi by its MAC address (it loses Wi-Fi / its switch port stops
+  passing traffic). Needs a UniFi **local account**, or an API key that may change clients (the classic controller API is used).
+
+### Quarantine: cutting off one of your own devices
+
+For a device *inside* your network (a compromised camera, an unknown laptop). Set it up once:
+
+1. **OPNsense web UI** › *Firewall › Aliases* › **+**: Type **External (advanced)**, Name `LookingGlass_quarantine`,
+   Save, **Apply**.
+2. **OPNsense web UI** › *Firewall › Rules* › each internal interface (LAN, IoT, …) › **+**: Action **Block**,
+   Source **LookingGlass_quarantine**, Destination *any*, Save, drag it **to the top**, **Apply**.
+3. **Looking Glass web UI** › *Settings › Blocking › OPNsense alias for quarantined devices*: `LookingGlass_quarantine`,
+   Save.
+
+Then: an alert › **Block… › Quarantine**, a device's page › **Quarantine…**, or *Detection & response › Blocked addresses* with
+*Quarantine (internal device)* chosen. **Release** ends it. The device keeps its address but nothing from it passes
+the firewall (traffic inside the same VLAN does not pass the firewall - tick the *unifi* target above to cut that
+too). Settings: **Default quarantine duration (hours)**, **Never quarantine** (addresses, networks, MACs, `tag:name` -
+put your servers and your own PC here), and **Quarantine automatically** with **from severity** and **Only for these
+alert rules** - off by default, because a false alarm then cuts off one of your own devices.
+
 ## Snooze and maintenance windows
 
-**General › Snooze & maintenance** (or **Snooze…** on an alert, **snooze** on the Devices page): for a while, store
+**Detection & response › Snooze & maintenance** (or **Snooze…** on an alert, **snooze** on the Devices page): for a while, store
 alerts that match silently - not shown as open and not mailed. They still count for attack chains, corroboration and
 the risk score, so a real attack during the maintenance is not lost. A snooze has a start (now, or later for a
 planned window), an end (a duration or a time, at most 31 days) and optionally IP addresses / networks (source or

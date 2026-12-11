@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block body %}
+<header class="top">
+  <h1>ATT&amp;CK matrix</h1>
+  <div class="seg" id="hours"><button data-v="24">24h</button><button data-v="168">7d</button><button data-v="720">30d</button><button data-v="2160">90d</button></div>
+  <div class="seg" id="status"><button data-v="all">All alerts</button><button data-v="open,acknowledged">Not closed</button><button data-v="open">Open</button></div>
+</header>
+<p class="small muted">Your alerts placed on the <a href="https://attack.mitre.org/" target="_blank" rel="noopener">MITRE ATT&amp;CK</a>
+  tactics, left to right in the order an attack usually goes. A box is a technique one or more detections point at: the number is
+  the alerts in the period, the colour the highest severity. Dimmed = watched, nothing seen. Click a box for its detections, and a detection for exactly those alerts.
+  Some detections fit a box only for part of their alerts: a scan from outside is reconnaissance, one from your own network is
+  discovery; a changed container is "Escape to Host" only when the change gives it control over the server.
+  An alert says "this looks like the technique", not that it happened. Change the mapping in
+  <a href="/settings#custom">Settings › Custom rules &amp; ATT&amp;CK</a>.</p>
+<div class="card"><div class="mitre" id="matrix"></div></div>
+<div class="card" id="detail" style="margin-top:14px" hidden></div>
+<div class="card small" id="unmapped" style="margin-top:14px" hidden></div>
+{% endblock %}
+{% block scripts %}
+<script>
+let hours = 720, status = "all", data = null, sel = null;
+LG.seg(document.getElementById("hours"), hours, v => { hours = Number(v); load(); });
+LG.seg(document.getElementById("status"), status, v => { status = v; load(); });
+async function load() {
+  const el = document.getElementById("matrix");
+  try { data = await LG.api(`/api/mitre?hours=${hours}&status=${status}`); } catch (e) { el.innerHTML = `<div class="empty bad">${LG.esc(e.message)}</div>`; return; }
+  el.innerHTML = data.tactics.map(t => `<div class="mitre-col"><h4>${LG.esc(t.label)}<span>${t.id} · ${LG.num(t.alerts)} alert(s)</span></h4>` +
+    t.techniques.map(c => `<div class="mitre-t ${c.alerts ? LG.esc(c.severity) : "quiet"}" data-k="${t.key}|${c.id}" title="${LG.esc(c.id + " " + c.name)}">${c.alerts ? `<b>${LG.num(c.alerts)}</b>` : ""}${LG.esc(c.name)}<div class="muted">${c.id}${c.open ? ` · ${c.open} open` : ""}</div></div>`).join("") + `</div>`).join("");
+  el.querySelectorAll(".mitre-t").forEach(b => b.onclick = () => { sel = b.dataset.k; detail(); });
+  const u = document.getElementById("unmapped");
+  u.hidden = !data.unmapped.length;
+  u.innerHTML = `Alerts in this period without a technique (health, hygiene and the like): ` + data.unmapped.map(r => `<span class="pill" title="${LG.esc(r.rule)}">${LG.esc(r.label)}</span>`).join(" ");
+  detail();
+}
+// the alerts of a box (or of one detection in it): the same period and status as the matrix, so the numbers agree
+function alertsUrl(tactic, technique, r) {
+  return "/alerts?" + new URLSearchParams({ status, hours, technique, tactic, ...(r ? { rule: r.rule } : {}), ...(r && r.custom ? { custom: r.custom } : {}) });
+}
+function detail() {
+  const box = document.getElementById("detail");
+  document.querySelectorAll(".mitre-t").forEach(b => b.classList.toggle("sel", b.dataset.k === sel));
+  if (!sel) { box.hidden = true; return; }
+  const [tk, id] = sel.split("|"), t = data.tactics.find(x => x.key === tk), c = t && t.techniques.find(x => x.id === id);
+  if (!c) { box.hidden = true; return; }
+  box.hidden = false;
+  box.innerHTML = `<h3>${LG.esc(c.id)} ${LG.esc(c.name)} <span class="muted small">${LG.esc(t.label)}</span></h3>
+    <p class="small"><a href="${LG.esc(c.url)}" target="_blank" rel="noopener">What this technique is (attack.mitre.org)</a></p>
+    ${c.rules.length ? `<div id="d-rules"></div><p class="small"><a href="${alertsUrl(tk, id)}">Show all ${LG.num(c.alerts)} alert(s) of this box</a></p>` : `<p class="muted">No alerts in this period.</p>`}
+    <p class="small muted">Detections watching for it: ${c.watching.map(r => `<span class="pill">${LG.esc(r)}</span>`).join(" ") || "a custom rule"}</p>`;
+  if (c.rules.length) LG.table("#d-rules", [
+    { k: "label", l: "Detection", f: (v, r) => `<a href="${alertsUrl(tk, id, r)}" title="Show these ${r.alerts} alert(s)">${LG.esc(v)}</a> <span class="muted small">${LG.esc(r.rule)}</span>` },
+    { k: "alerts", l: "Alerts", num: true }], c.rules);
+}
+load(); LG.autoRefresh(load, 300000);
+</script>
+{% endblock %}

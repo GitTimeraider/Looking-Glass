@@ -18,12 +18,12 @@ Suricata …) with no new events for 3 hours (Settings › Data › *Alert when 
 pull, a stopped plugin, a removed syslog target. Counted by event time, so a pull that runs hours behind counts too.
 Closes by itself when events come back. Sources switched off in Settings never raise it.
 
-**WAN quality** (*Settings › OPNsense › WAN …*, page *Infrastructure › OPNsense › WAN quality*): **WAN much slower than normal**
+**WAN quality** (*Settings › OPNsense › WAN …*, page *Systems & devices › OPNsense › WAN quality*): **WAN much slower than normal**
 when the median latency of a gateway over the last 24 hours is at least 200 % of the median of the 7 days before
 *and* at least 15 ms above it (needs 3 days of history), and **WAN packet loss** when its average loss over 24 hours
 is 2 % or more (medium from 10 %). Both close by themselves when the line is fine again.
 
-**Snoozed alerts** (*General › Snooze & maintenance*) are stored closed and not mailed while the snooze lasts; see
+**Snoozed alerts** (*Detection & response › Snooze & maintenance*) are stored closed and not mailed while the snooze lasts; see
 [Snooze and maintenance windows](user-guide.md#snooze-and-maintenance-windows).
 
 **Logins on all systems**: OPNsense (web GUI, SSH, API, VPN), **Unraid** (web GUI and SSH, from its syslog) and the
@@ -102,6 +102,9 @@ infect other devices on the internet (telnet 2323, TR-069 7547, 37215, 52869, Wi
 *DGA domains* are random-looking names such as `kq3v9x7w2m8p4z1r.com`, which malware generates by the thousands
 (Domain Generation Algorithm) to find its control server. Some CDNs and latency probes use random names too: list
 those under *Settings › Data & detection › DNS: domains to ignore* (subdomains included) and the DNS checks skip them.
+
+Checks that run on a schedule (container vulnerabilities and changes, upload volume) and **your own rules** are described in
+[Security checks](security-checks.md) and [Tools](tools.md).
 
 ## Muting alerts (alert filters)
 

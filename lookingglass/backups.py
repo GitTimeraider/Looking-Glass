@@ -1,4 +1,4 @@
-"""Backups (Infrastructure › Backups): the part that is the same for every backup tool.
+"""Backups (Systems & devices › Backups): the part that is the same for every backup tool.
 
 A tool's poller (backrest.py, bichon.py) stores its runs in ``backup_runs`` (store_runs), writes its jobs to the snapshot
 ``backup_jobs:<source>`` ({label, jobs: [{job, repo, schedule, gap_s, threshold_s, disabled, next_run}]}) and its

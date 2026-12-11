@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from . import crypto, db
+from . import crypto, db, feature_config
 from .config import Settings
 
 log = logging.getLogger(__name__)
@@ -54,6 +54,7 @@ GROUPS = {
     "coord": "Coordinated attacks",
     "blocking": "Blocking",
     "mute": "Recurring mute windows",  # shown under Settings › Alert filters
+    **feature_config.GROUPS,
 }
 
 FIELDS: list[Field] = [
@@ -71,8 +72,9 @@ FIELDS: list[Field] = [
           "never blocked; internal devices only by hand, after a warning (to quarantine one, use the alias in a "
           "rule on that device's interface too)."),
     Field("block_auto", "blocking", "Block automatically", "bool",
-          "Block the internet source of every new open alert of the severity below (or worse). Internal devices are "
-          "never blocked automatically. Every automatic block is listed under General › Blocked addresses."),
+          "Block the internet source of every new open alert whose severity is at least the one chosen in “Automatically block from "
+          "severity”. Internal devices are "
+          "never blocked automatically. Every automatic block is listed under Detection & response › Blocked addresses."),
     Field("block_auto_severity", "blocking", "Automatically block from severity", "choice",
           "critical = only the worst alerts (an attacker who got in); high also blocks e.g. brute force that "
           "succeeded and confirmed attacks.", choices=("critical", "high")),
@@ -94,7 +96,7 @@ FIELDS: list[Field] = [
           min=0, max=240),
     Field("wan_alerts", "opnsense", "WAN quality alerts", "bool",
           "Alert when a gateway's latency over the last 24 hours is far above its own 7-day normal, or it loses "
-          "packets for a day (Infrastructure › OPNsense › WAN quality). Down / degraded right now is alerted separately."),
+          "packets for a day (Systems & devices › OPNsense › WAN quality). Down / degraded right now is alerted separately."),
     Field("wan_latency_factor", "opnsense", "WAN: latency alert at (% of normal)", "int",
           "200 = the 24-hour median latency is twice the median of the 7 days before.", min=110, max=1000),
     Field("wan_latency_min_ms", "opnsense", "WAN: and at least (ms) above normal", "int",
@@ -646,6 +648,9 @@ FIELDS: list[Field] = [
     Field("pkg_timeout", "packages", "Time limit per image (minutes)", "int", "Large images over a slow connection "
           "need longer.", min=2, max=240),
 ]
+# the newer features (feature_config.py): fields of an existing group follow that group's own
+FIELDS += [Field(d["key"], d["group"], d["label"], d["kind"], d.get("help", ""), tuple(d.get("choices", ())),
+                 d.get("min"), d.get("max"), d.get("placeholder", "")) for d in feature_config.FIELDS]
 BY_KEY = {f.key: f for f in FIELDS}
 SECRET_KEYS = {f.key for f in FIELDS if f.kind == "secret"}
 
@@ -834,6 +839,10 @@ def _coerce(f: Field, value: Any) -> Any:
             recipients(v)
         except ValueError as exc:
             raise SettingsError(f"{f.label}: {exc}") from exc
+    try:
+        feature_config.validate(f.key, v)
+    except ValueError as exc:
+        raise SettingsError(f"{f.label}: {exc}") from exc
     if f.key == "opnsense_ca_pem" and v and "BEGIN CERTIFICATE" not in v:
         raise SettingsError(f"{f.label}: paste a PEM certificate (-----BEGIN CERTIFICATE-----)")
     return v

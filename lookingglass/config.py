@@ -21,6 +21,8 @@ from zoneinfo import ZoneInfo
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from .feature_config import FeatureSettings
+
 log = logging.getLogger(__name__)
 
 
@@ -52,7 +54,7 @@ SHARED_ENDPOINTS = (
 )
 
 
-class Settings(BaseSettings):
+class Settings(FeatureSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore", validate_assignment=False)
 
     # ===================== infrastructure (environment) =====================
@@ -328,7 +330,7 @@ class Settings(BaseSettings):
 
     @property
     def backups_enabled(self) -> bool:
-        """Any backup tool connected (Infrastructure › Backups, the reports' Backups part)."""
+        """Any backup tool connected (Systems & devices › Backups, the reports' Backups part)."""
         return self.backrest_enabled or self.bichon_enabled
 
     @property

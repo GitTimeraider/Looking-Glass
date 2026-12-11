@@ -19,10 +19,15 @@
       <a href="/settings#filters" id="filters-link" title="Mute filters and severity rules: see, adjust, pause or remove them">Mute &amp; severity rules</a>
       <a href="/snooze" id="snooze-link" title="Snooze alerts for a while (maintenance windows)">Snooze &amp; maintenance</a>
       <a href="/blocks" title="Addresses blocked in OPNsense from Looking Glass">Blocked addresses</a>
+      <a href="/rules" title="Your own detection rules">Custom rules</a>
+      <a href="/mitre" title="The alerts on the MITRE ATT&amp;CK matrix">ATT&amp;CK matrix</a>
+      <a href="#" id="exp-csv" title="The alerts of this category as a CSV file">Export CSV</a>
+      <a href="#" id="exp-json">Export JSON</a>
       <button type="button" class="danger" id="del-closed" hidden title="Permanently delete every closed alert">Delete all closed…</button>
     </div>
   </details>
 </div>
+<div class="card small" id="scope" hidden></div>
 <div class="card warn-box small" id="snoozing" hidden></div>
 <div class="card suggest" id="suggest" hidden></div>
 <div class="card al-card"><div id="list"></div></div>
@@ -32,6 +37,10 @@
   <button type="button" class="secondary" id="close">Close</button>
   <button type="button" class="secondary" id="close-fp" title="Close and remember it was a false positive - repeated ones become a suggestion to mute or lower them">False positive</button>
   <button type="button" class="secondary" id="reopen">Re-open</button>
+  <button type="button" class="secondary" id="bulk-comment" title="Add the same comment to every selected alert">Comment…</button>
+  <button type="button" class="secondary" id="bulk-sev" title="Change the severity of the selected alerts">Severity…</button>
+  <button type="button" class="secondary" id="bulk-snooze" title="Snooze what the selected alerts are about (their rules and source addresses) for a while">Snooze…</button>
+  <button type="button" class="secondary" id="bulk-export" title="Download the selected alerts as CSV">Export</button>
   <button type="button" class="danger" id="del-sel" title="Permanently delete the selected closed alerts">Delete</button>
   <button type="button" class="secondary" id="sel-clear" title="Clear the selection" aria-label="Clear the selection">✕</button>
 </div>
@@ -39,6 +48,12 @@
 {% block scripts %}
 <script>
 let status = "open", alerts = [], seq = 0, sort = "priority";
+// a link from the ATT&CK matrix: only the alerts of one detection / technique, over the period of the matrix
+let scope = null;
+{ const q0 = new URLSearchParams(location.search); if (["open", "acknowledged", "closed", "all", "open,acknowledged"].includes(q0.get("status"))) status = q0.get("status");
+  const sc = {}; for (const k of ["rule", "technique", "tactic", "custom", "hours"]) if (q0.get(k)) sc[k] = q0.get(k);
+  if (sc.rule || sc.technique) scope = sc;
+  if (q0.get("q")) document.addEventListener("DOMContentLoaded", () => { document.getElementById("filter").value = q0.get("q"); }); }
 // sort order: the same in every category, remembered in this browser
 const sortSel = document.getElementById("sort");
 try { sort = localStorage.getItem("lg-alert-sort") || sort; } catch (e) {}
@@ -59,7 +74,7 @@ async function load() {
   const my = ++seq, el = document.getElementById("list");
   let list, counts;
   try {
-    [list, counts] = await Promise.all([LG.api(`/api/alerts?status=${status}&sort=${sort}`), LG.api("/api/alerts/counts")]);
+    [list, counts] = await Promise.all([LG.api(`/api/alerts?status=${status}&sort=${sort}` + (scope ? "&limit=5000&" + new URLSearchParams(scope) : "")), LG.api("/api/alerts/counts")]);
   } catch (e) {
     if (my !== seq) return;
     alerts = [];
@@ -74,7 +89,8 @@ async function load() {
     const n = counts[b.dataset.v] ?? 0;
     b.innerHTML = `${LG.esc(b.dataset.label || (b.dataset.label = b.textContent))} <span class="n">${LG.num(n)}</span>`;
   });
-  document.getElementById("count").textContent = LG.num(counts[status] ?? alerts.length);
+  document.getElementById("count").textContent = LG.num(scope ? alerts.length : counts[status] ?? alerts.length);
+  showScope();
   LG.api("/api/snoozes").then(r => {
     const act = r.snoozes.filter(x => x.state === "active"), box = document.getElementById("snoozing");
     box.hidden = !act.length;
@@ -86,6 +102,19 @@ async function load() {
     document.getElementById("filters-link").textContent = `Mute & severity rules (${on} active)`;
   }).catch(() => {});
   render();
+}
+let scopeNames = null;
+async function showScope() {
+  const box = document.getElementById("scope");
+  box.hidden = !scope;
+  if (!scope) return;
+  if (!scopeNames) { try { scopeNames = await LG.api("/api/mitre/scope?" + new URLSearchParams(scope)); } catch (e) { scopeNames = {}; } }
+  const n = scopeNames, h = Number(scope.hours) || 720;
+  const parts = [scope.rule ? `detection <b>${LG.esc(n.rule_label || scope.rule)}</b> <span class="muted mono">${LG.esc(scope.rule)}</span>` : "",
+    scope.technique ? `technique <b>${LG.esc(scope.technique)} ${LG.esc(n.technique_name || "")}</b>${n.tactic ? ` (${LG.esc(n.tactic)})` : ""}` : "",
+    `seen in the last ${h % 24 ? h + " hours" : h / 24 + " days"}`,
+    status === "all" ? "open, acknowledged and closed" : status === "open,acknowledged" ? "not closed" : LG.esc(status)].filter(Boolean);
+  box.innerHTML = `Showing only: ${parts.join(" · ")} - <b>${LG.num(alerts.length)}</b> alert(s). <a href="/alerts">Show all alerts</a> · <a href="/mitre">Back to the ATT&amp;CK matrix</a>`;
 }
 /** Event-search link for the events behind an alert (its filters over its time span, with some margin) */
 function eventsUrl(a) {
@@ -166,19 +195,29 @@ const snoozeUrl = a => "/snooze?" + new URLSearchParams({ rule: a.rule, ...(a.sr
   name: `${a.rule}${a.src_name || a.src_ip ? " " + (a.src_name || a.src_ip) : ""}`, minutes: 120 });
 function blockButton(a) {
   if (!a.src_ip) return "";
-  if (a.blocked) return `<button type="button" class="secondary small" data-unblock="${a.blocked.id}" title="Blocked ${a.blocked.expires_at ? "until " + LG.esc(LG.time(a.blocked.expires_at)) : "until removed"} - click to unblock">Unblock</button>`;
+  if (a.blocked) return `<button type="button" class="secondary small" data-unblock="${a.blocked.id}" title="${a.blocked.kind === "quarantine" ? "Quarantined" : "Blocked"} ${a.blocked.expires_at ? "until " + LG.esc(LG.time(a.blocked.expires_at)) : "until removed"} - click to unblock">${a.blocked.kind === "quarantine" ? "Release" : "Unblock"}</button>`;
   return `<button type="button" class="secondary small" data-block="${a.id}" title="Put ${LG.esc(a.src_ip)} in the OPNsense block alias (Settings › Blocking)">Block…</button>`;
 }
-let blockCfg = null;
+let blockCfg = null, triTimer = null;
+/* while the analyst is looking at an alert on this page: look again every few seconds for the verdict */
+function triWatch() {
+  clearTimeout(triTimer);
+  if (alerts.some(a => (a.data || {}).triage_running)) triTimer = setTimeout(async () => { await load(); triWatch(); }, 5000);
+}
 async function block(a) {
   try { blockCfg = blockCfg || await LG.api("/api/blocks"); } catch (e) { return alert(e.message); }
   if (!blockCfg.configured) {
     if (confirm("Blocking is not set up yet: it needs an OPNsense alias that Looking Glass fills. Open the instructions?")) location.href = "/blocks";
     return;
   }
-  const h = prompt(`Block ${a.src_ip} in OPNsense (alias ${blockCfg.alias}) for how many hours?\n0 = until you remove it.`, String(blockCfg.default_hours));
+  const internal = /internal/i.test(a.src_scope || "") || a.src_internal;
+  let kind = "block";
+  if (blockCfg.quarantine && blockCfg.quarantine.on && (internal || /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(a.src_ip)))
+    kind = confirm(`${a.src_ip} is one of your own devices.\n\nOK = QUARANTINE it (alias ${blockCfg.quarantine.alias}: it reaches nothing through the firewall).\nCancel = an ordinary block.`) ? "quarantine" : "block";
+  const where = kind === "quarantine" ? `alias ${blockCfg.quarantine.alias}` : blockCfg.places.map(p => p === "opnsense" ? `OPNsense alias ${blockCfg.alias}` : p === "crowdsec" ? "CrowdSec" : "UniFi").join(" + ");
+  const h = prompt(`${kind === "quarantine" ? "Quarantine" : "Block"} ${a.src_ip} (${where}) for how many hours?\n0 = until you remove it.`, String(kind === "quarantine" ? blockCfg.quarantine.hours : blockCfg.default_hours));
   if (h === null) return;
-  const body = { ip: a.src_ip, hours: Number(h) || 0, alert_id: a.id };
+  const body = { ip: a.src_ip, hours: Number(h) || 0, alert_id: a.id, kind };
   try { await LG.api("/api/blocks", { method: "POST", body }); }
   catch (e) {
     if (!/internal address/.test(e.message) || !confirm(e.message + "\n\nBlock it anyway?")) return alert(e.message);
@@ -208,11 +247,33 @@ function timeRows(a) {
         ? ` <span class="muted">(${dur(late)} after the activity ended)</span>` : ""}</div>
       <div title="The last detection run that still found it - the rule looks back over several hours, so this can lie well after the activity ended">Last re-checked</div><div>${LG.esc(LG.time(a.last_seen))} <span class="muted">(${LG.ago(a.last_seen)})</span></div>`;
 }
+/* the AI analyst's first look (Settings › AI analyst › automatic triage, or the "AI triage" button) */
+const TRI = { "likely benign": "benign", "needs attention": "attention", "likely malicious": "malicious" };
+function triPill(a) {
+  const d = a.data || {}, t = d.triage;
+  if (d.triage_running) return ` <span class="tri-pill" title="The AI analyst is looking at this alert"><span class="spinner"></span> AI</span>`;
+  if (!t || !t.verdict) return "";
+  return ` <span class="tri-pill ${TRI[t.verdict] || ""}" title="AI triage: ${LG.esc(t.summary || "")}">AI: ${LG.esc(t.verdict)}</span>`;
+}
+function triage(a) {
+  const d = a.data || {}, t = d.triage;
+  if (d.triage_running) return `<div class="triage small"><span class="spinner"></span> The AI analyst is looking at this alert - the verdict appears here (this can take a minute).</div>`;
+  if (!t) return "";
+  if (t.error) return `<div class="triage small"><b>AI triage failed:</b> <span class="err">${LG.esc(t.error)}</span></div>`;
+  const li = xs => (xs || []).map(x => `<li>${LG.esc(x)}</li>`).join("");
+  return `<div class="triage small ${TRI[t.verdict] || ""}">
+    <div><b>AI triage: ${LG.esc(t.verdict)}</b> <span class="muted">· ${LG.esc(t.confidence || "?")} confidence · ${LG.esc(LG.ago(t.at))}${t.private ? " · 🔒 privacy mode" : ""}${t.severity && t.severity !== a.severity ? ` · judged when it was ${LG.esc(t.severity)}` : ""}${t.acknowledged ? " · acknowledged automatically" : ""}</span></div>
+    <div>${LG.esc(t.summary || "")}</div>
+    ${(t.why || []).length ? `<div class="muted" style="margin-top:4px">Why</div><ul>${li(t.why)}</ul>` : ""}
+    ${(t.next || []).length ? `<div class="muted">What to do</div><ul>${li(t.next)}</ul>` : ""}
+    <div class="muted">A first opinion of the AI analyst${t.model ? " (" + LG.esc(t.model) + ")" : ""}, not a certainty. <a href="#" data-untriage="${a.id}">remove</a></div></div>`;
+}
 function details(a) {
   const ev = eventsUrl(a), d = desc(a);
   return `<div class="al-detail">
     ${mutedBy(a)}${override(a)}${why(a)}
     ${d ? `<div class="al-desc small">${LG.esc(d)}</div>` : ""}
+    ${triage(a)}
     <div class="kv al-kv">
       <div>Source</div><div>${a.src_name ? `<b>${LG.esc(a.src_name)}</b> ` : ""}${a.src_ip ? LG.ip(a.src_ip) : `<span class="muted">–</span>`}${device(a)}</div>
       ${portList(a, "src") ? `<div>Source ports</div><div class="mono small">${portList(a, "src")}</div>` : ""}
@@ -224,7 +285,7 @@ function details(a) {
       <div>Status</div><div>${statusPills(a)}</div>
     </div>
     <div class="al-actions">${ev ? `<a class="btn secondary small" href="${ev}" title="Show the events behind this alert">Events</a>` : ""}${timelineUrl(a) ? `<a class="btn secondary small" href="${timelineUrl(a)}" title="Everything this address did around the time of the alert">Timeline</a>` : ""}${blockButton(a)}<a class="btn secondary small" href="${snoozeUrl(a)}" title="Store alerts like this silently for a while (maintenance)">Snooze…</a>${a.muted_by ? `<button type="button" class="secondary small" data-unmute="${a.muted_by.id}" title="Delete the filter “${LG.esc(a.muted_by.name)}” so alerts like this are created again">Unmute</button>`
-      : `<a class="btn secondary small" href="${muteUrl(a)}" title="Create a filter that stops alerts like this one">Mute similar…</a>`}<a class="btn secondary small" href="${muteUrl(a, "severity")}" title="Give alerts like this one your own severity from now on">Change severity…</a>{% if ai_enabled %}<a class="btn secondary small" href="/ai?q=${encodeURIComponent(`Investigate alert #${a.id}: "${a.title}". Determine whether it is a real threat, what happened, the impact and what I should do. Take my comments on it and on earlier similar alerts into account.`)}" title="Let the AI analyst investigate this alert (it also reads the comments)">Ask AI</a>{% endif %}</div>
+      : `<a class="btn secondary small" href="${muteUrl(a)}" title="Create a filter that stops alerts like this one">Mute similar…</a>`}<a class="btn secondary small" href="${muteUrl(a, "severity")}" title="Give alerts like this one your own severity from now on">Change severity…</a>{% if ai_enabled %}<a class="btn secondary small" href="/ai?q=${encodeURIComponent(`Investigate alert #${a.id}: "${a.title}". Determine whether it is a real threat, what happened, the impact and what I should do. Take my comments on it and on earlier similar alerts into account.`)}" title="Let the AI analyst investigate this alert in a conversation (it also reads the comments)">Ask AI</a><button type="button" class="secondary small" data-triage="${a.id}" title="Let the AI analyst give a short verdict on this alert right here (likely benign / needs attention / likely malicious)" ${(a.data || {}).triage_running ? "disabled" : ""}>${(a.data || {}).triage ? "AI triage again" : "AI triage"}</button>{% endif %}</div>
     ${comments(a)}
   </div>`;
 }
@@ -312,8 +373,8 @@ function item(a) {
     <div class="al-head">
       <input type="checkbox" value="${a.id}" ${picked.has(a.id) ? "checked" : ""} aria-label="Select this alert">
       <div class="al-sum" role="button" tabindex="0" aria-expanded="${open}" data-toggle="${a.id}">
-        <div class="al-title">${LG.sev(a.severity)} <b>${LG.esc(a.title)}</b>${a.count > 1 ? ` <span class="al-n" title="${LG.num(a.count)} times">×${LG.num(a.count)}</span>` : ""}</div>
-        <div class="al-meta small muted">${meta}${status === "all" || a.close_reason ? " " + statusPills(a) : ""}${a.muted_by ? ` <span title="Muted by ${LG.esc(a.muted_by.name)}">🔇</span>` : ""}${(a.comments || []).length ? ` <span class="al-cm-n" title="${a.comments.length} comment(s): ${LG.esc(a.comments[a.comments.length - 1].body.slice(0, 120))}">💬 ${a.comments.length}</span>` : ""}</div>
+        <div class="al-title">${LG.sev(a.severity)} <b>${LG.esc(a.title)}</b>${a.count > 1 ? ` <span class="al-n" title="${LG.num(a.count)} times">×${LG.num(a.count)}</span>` : ""}${triPill(a)}</div>
+        <div class="al-meta small muted">${meta}${status === "all" || status.includes(",") || a.close_reason ? " " + statusPills(a) : ""}${a.muted_by ? ` <span title="Muted by ${LG.esc(a.muted_by.name)}">🔇</span>` : ""}${(a.comments || []).length ? ` <span class="al-cm-n" title="${a.comments.length} comment(s): ${LG.esc(a.comments[a.comments.length - 1].body.slice(0, 120))}">💬 ${a.comments.length}</span>` : ""}</div>
       </div>
       <span class="al-chev" data-toggle="${a.id}" aria-hidden="true">▸</span>
     </div>
@@ -347,6 +408,15 @@ function renderList() {
   wireComments(el);
   el.querySelectorAll("[data-unmute]").forEach(b => b.onclick = () => unmute(Number(b.dataset.unmute)));
   el.querySelectorAll("[data-block]").forEach(b => b.onclick = () => block(alerts.find(x => x.id === Number(b.dataset.block))));
+  el.querySelectorAll("[data-triage]").forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    try { await LG.api(`/api/alerts/${b.dataset.triage}/triage`, { method: "POST" }); } catch (e) { alert(e.message); }
+    await load(); triWatch();
+  });
+  el.querySelectorAll("[data-untriage]").forEach(b => b.onclick = async e => {
+    e.preventDefault();
+    await LG.api(`/api/alerts/${b.dataset.untriage}/triage`, { method: "DELETE" }); load();
+  });
   el.querySelectorAll("[data-unblock]").forEach(b => b.onclick = async () => {
     if (!confirm("Unblock this address? It is taken out of the OPNsense alias right away.")) return;
     try { await LG.api(`/api/blocks/${b.dataset.unblock}`, { method: "DELETE" }); } catch (e) { alert(e.message); }
@@ -378,7 +448,7 @@ function selButton() {
 /* which bulk actions make sense in this view */
 function viewButtons() {
   const show = (id, on) => { document.getElementById(id).hidden = !on; };
-  show("ack", status === "open" || status === "all");
+  show("ack", status === "open" || status === "all" || status.includes(","));
   show("close", status !== "closed");
   show("close-fp", status !== "closed");
   show("reopen", status !== "open");
@@ -410,6 +480,30 @@ document.getElementById("ack").onclick = () => setStatus("acknowledged");
 document.getElementById("close").onclick = () => setStatus("closed", "resolved");
 document.getElementById("close-fp").onclick = () => setStatus("closed", "false_positive");
 document.getElementById("reopen").onclick = () => setStatus("open");
+/* more bulk actions (/api/alerts/bulk) */
+async function bulk(body, done) {
+  const ids = selected(); if (!ids.length) return;
+  try { const r = await LG.api("/api/alerts/bulk", { method: "POST", body: { ids, ...body } }); if (done) done(r); }
+  catch (e) { alert(e.message); return; }
+  load();
+}
+document.getElementById("bulk-comment").onclick = () => {
+  const comment = prompt(`Comment for the ${selected().length} selected alert(s):`); if (!comment || !comment.trim()) return;
+  bulk({ action: "comment", comment });
+};
+document.getElementById("bulk-sev").onclick = () => {
+  const severity = (prompt("New severity for the selected alerts: info, low, medium, high or critical") || "").trim().toLowerCase();
+  if (!severity) return;
+  bulk({ action: "severity", severity });
+};
+document.getElementById("bulk-snooze").onclick = () => {
+  const h = prompt("Snooze the rules and source addresses of the selected alerts for how many hours? (e.g. 4, 24, 168)\n\nNew alerts of these rules from these addresses are then stored silently. End it early on Snooze & maintenance.", "24");
+  if (h === null) return;
+  bulk({ action: "snooze", hours: Number(h) }, r => alert(`Snoozed: ${r.rules.length} rule(s)${r.networks.length ? ` for ${r.networks.length} address(es)` : " for every address"}.`));
+};
+document.getElementById("bulk-export").onclick = () => { location.href = "/api/export/alerts?format=csv&hours=87600&ids=" + selected().join(","); };
+document.getElementById("exp-csv").onclick = e => { e.preventDefault(); location.href = `/api/export/alerts?format=csv&status=${status}`; };
+document.getElementById("exp-json").onclick = e => { e.preventDefault(); location.href = `/api/export/alerts?format=json&status=${status}`; };
 document.getElementById("sel-all").onchange = e => {
   const on = e.target.checked;
   boxes().forEach(i => { i.checked = on; on ? picked.add(Number(i.value)) : picked.delete(Number(i.value)); });

@@ -17,7 +17,7 @@ from typing import Any
 import asyncpg
 import httpx
 
-from . import ai_sql, db, privacy
+from . import ai_sql, ai_subscription, db, privacy
 from .app_config import FIELDS, GROUPS
 from .config import Settings, local_time, time_style
 from .reports import CATEGORIES, build_report, category_label, is_all, parse_categories
@@ -66,7 +66,8 @@ devices(mac, ip, hostname, name_source, vendor, interface, sources text[], lease
         conn_type /*wifi|wired, from UniFi*/, conn_where /*'AP Living room · Home (5 GHz)' / 'Switch Office port 5'*/,
         conn_signal /*dBm*/, conn_seen, first_seen, last_seen,
         limits jsonb /*per-device overrides (volume_factor, ml_sensitivity, risk_threshold, new_country..., alert modes alert|silent|off;
-        risky_services alert|silent|off, coordination alert|off = never counted in the coordinated attack checks); missing = device type default, else global*/, device_type text /*computer|phone|server|iot|network|other*/)   -- network inventory: ARP, DHCP leases, UniFi clients
+        risky_services alert|silent|off, coordination alert|off = never counted in the coordinated attack checks); missing = device type default, else global*/, device_type text /*computer|phone|server|iot|network|other*/,
+        tags text[] /*the user's own labels, e.g. {iot,kids,servers}: 'kids' = ANY(tags)*/)   -- network inventory: ARP, DHCP leases, UniFi clients
 device_profile(key /*MAC or IP*/, kind /*country|port|domain|tls|hour*/, value, first_seen, last_seen, hits)
        -- what is NORMAL for each device (learned); device_hourly(key, hour, ip, features jsonb: connections, destinations,
        ports, countries, dns, failed_lookups, blocked) -- per device and hour
@@ -88,7 +89,37 @@ metrics also: cpu_used_pct, swap_used_pct, unraid_cpu_pct / unraid_mem_pct / unr
 
 blocks(id, ip inet, created_at, expires_at /*NULL = until removed*/, created_by /*user, or 'auto'*/, reason, alert_id,
        auto bool, status /*active|removed|expired*/, removed_at, removed_by, in_alias bool, last_error)
-       -- addresses blocked in OPNsense from Looking Glass (one alias it fills)
+       kind /*block | quarantine = an INTERNAL device cut off through a second OPNsense alias*/, mac,
+       targets jsonb /*the other places the block was put: {crowdsec: {ok, error, at}, unifi: {...}}*/)
+       -- addresses blocked from Looking Glass: in an OPNsense alias and, when ticked under Settings › Blocking, also as
+       -- a CrowdSec decision and / or a UniFi client block
+custom_rules(id, name, enabled, description, filter jsonb /*Event search fields*/, tags, group_by, count_of, threshold,
+       window_min, severity, title, mitre, cooldown_min, hits, last_hit, last_run, last_error)
+       -- the user's own detections (Detection & response › Custom rules); their alerts: rule 'custom_rule',
+       -- data.custom_rule = custom_rules.id, data.rule_name
+image_packages(key, image, repo, digest, containers jsonb [{server, name, state}], status, packages int, distro,
+       distro_id, distro_version, vuln_at /*last vulnerability check*/, vuln_error)  -- one row per container image
+vuln_findings(image_key /*image_packages.key*/, vuln_id /*CVE-... / GHSA-...*/, package, version, pkg_type, severity,
+       cvss, epss /*percent*/, kev bool /*on CISA's list of actively exploited vulnerabilities*/, fix_state,
+       fix_versions, match_type, namespace, locations, description, url, counts bool, why_not, first_seen, last_seen,
+       fixed_at /*no longer found*/, detail jsonb)
+       -- what Grype found in each container image (Systems & devices › Unraid › Vulnerabilities). counts = true: it passes
+       -- the user's filters (image in use, operating system matches, severity / CVSS / EPSS limits, not ignored) -
+       -- report only those unless asked; why_not says which setting left a finding out. Open = fixed_at IS NULL
+container_baseline(server_id, name, accepted jsonb, current jsonb, changes jsonb [{what, text, severity}], changed_at,
+       first_seen, seen_at)  -- how each container is set up (privileged, capabilities, mounts, ports, network ...): the
+       -- setup the user accepted and, while it differs, what changed (Systems & devices › Unraid › Container changes)
+device_traffic(key /*MAC*/, hour, up, down /*bytes*/)  -- upload / download per device and hour, from UniFi's counters
+risk_history(entity /*IP*/, day, score)  -- the highest risk score per device and day (risk_scores = only now)
+stats_monthly(month date, key /*'summary'*/, value jsonb {events, by_source, fw_block, fw_pass, dns_queries, dns_blocked,
+       web_requests, ids_alerts, alerts {severity: n}, alerts_new, alerts_high, ...}, updated)
+       -- key figures per month, kept for years (they outlive the events): use it for "compared with last month / year"
+ai_usage(id, ts, kind /*chat|report|triage|search|other*/, ref, model, tokens_in, tokens_out, estimated, cost)
+       -- your own token use, one row per request (Tools › AI Analyst › Usage & cost)
+reports(id, created_at, period_h, title, kind /*NULL = standard | scope = one device / network / tag | year*/, scope jsonb,
+       ai_state, ai_error)  -- data jsonb is large: do not select it whole
+alerts.data also: triage {verdict, summary, ...} = the automatic AI triage of that alert (written by an earlier run of
+       you; the user sees it on the alert), mitre (ATT&CK technique ids)
 snoozes(id, name, starts_at, ends_at, networks /*IPs / CIDRs, NULL = all*/, rules text[] /*empty = all*/, hits, created_by)
        -- maintenance windows: matching alerts were stored closed (close_reason muted, data.snoozed) and not mailed
 wan_daily(gateway, day date, samples, delay_avg, delay_p50, delay_p95, delay_max /*ms*/, stddev_avg /*jitter ms*/,
@@ -125,7 +156,8 @@ How to work:
   explain how to enable it in OPNsense.
 - Look for: intrusion attempts, successful compromises, brute force, port scans, web attacks, malware / C2 beaconing,
   DNS tunneling / DGA, data exfiltration (unusual volumes or destinations), new or rogue devices, policy weaknesses
-  (overly permissive rules, exposed services), vulnerable or outdated components and misconfigurations.
+  (overly permissive rules, exposed services), vulnerable or outdated components (for containers: vuln_findings) and
+  misconfigurations.
 - Several devices together say more than one: alerts of the rules shared_destination, coordinated_activity,
   coordinated_beaconing (devices calling the same destination / doing the same thing at once: a botnet or worm),
   infection_spread and internal_pivot (an intruder moving from device to device), compromised_login and
@@ -142,6 +174,16 @@ How to work:
   host did afterwards. canary_user = a login attempt with a decoy account name that nobody uses (Settings › Threat
   intel & traps › Canary usernames): from inside it means something is trying account names; a SUCCESSFUL one is
   a break-in (critical) - treat the source device and the system logged in to as compromised.
+- Container and line rules: container_vuln = Grype found vulnerable packages in the image of a container that passed the
+  user's filters (vuln_findings with counts = true; data lists the worst). Judge them by kev (actively exploited)
+  first, then epss and cvss, and by whether the container is reachable from the internet (a port forward, SWAG) -
+  the fix is nearly always "update the image". container_drift = a running container's setup changed towards more
+  power (privileged, added capabilities, a sensitive host folder such as /var/run/docker.sock or /boot, host
+  network, a new published port; container_baseline.changes): expected right after the user edited the template,
+  otherwise a sign that something else changed it - ask. container_new = a container that was not there before.
+  upload_volume = a device uploaded far more than is normal for it (device_traffic): a backup or a cloud sync, or
+  data leaving - look at its destinations in that period. custom_rule = one of the user's own rules matched (data.rule_name;
+  the rule's filter is in custom_rules) - explain it in the rule's own terms.
 - When something happened: an alert's created_at / last_seen are when the detection ran (rules that look back
   over hours, such as beaconing, slow_scan or the coordinated rules, can match hours after the traffic ended). The
   tools give activity_from / activity_to (alerts.data events_from / events_to) when the real time span is known:
@@ -267,8 +309,10 @@ TOOLS: list[dict[str, Any]] = [
         "name": "setup_status",
         "description": "Looking Glass's own Setup & status page: per data source and feature whether it works (ok), needs "
                        "something done (action, with the steps), arrives twice (duplicate), is not set up (optional) or "
-                       "has a tip (info) - including the reverse proxy / FORWARDED_ALLOW_IPS check and the analyst's "
-                       "read-only database login - plus the infrastructure settings that come from the container's "
+                       "has a tip (info) - including the reverse proxy / FORWARDED_ALLOW_IPS check, the analyst's "
+                       "read-only database login, container vulnerabilities and changes, upload volume, custom rules, "
+                       "blocking targets and quarantine, AI triage, subscription usage, scheduled reports "
+                       "and PDF - plus the infrastructure settings that come from the container's "
                        "environment instead of the Settings page.",
         "parameters": {"type": "object", "properties": {}}}},
     {"type": "function", "function": {
@@ -623,11 +667,18 @@ SETTINGS_TABS = {**{g: label for g, label in GROUPS.items()}, "ingest": "Ingesti
                  "mute": "Alert filters › Recurring mute windows"}
 # settings pages that are not plain fields (managed in their own lists / pages)
 SETTINGS_PAGES = [
+    {"path": "Admin › Export / import (/transfer)", "what": "The configuration as one JSON file: settings (secrets only "
+     "when ticked), alert filters, notification rules, custom rules, container log rules and device names / notes / "
+     "tags. Import shows a preview first; merge (rules matched by name) or replace."},
+    {"path": "Tools › Statistics (/stats)", "what": "Key figures per month, kept for years; month over month, the same "
+     "month a year earlier, and the year in review (written by itself in January, or by hand)."},
+    {"path": "Tools › Reports (/reports)", "what": "Reports: standard, or for one device / network / tag (Report for). "
+     "Every report downloads as PDF (Settings › Export & PDF); scheduled extra reports: Settings › Reports."},
     {"path": "Settings › Alert filters", "what": "Stop alerts you don't want or change their severity. Conditions: "
      "severity (this and below), rules / sources, text in the alert's title or description, IP address / network, "
      "source / destination ports; combined with all (AND) or any (OR). Actions: Don't create, Create as closed, or "
      "Change severity. Only alerts are affected, not logs. The Alerts page's 'Mute similar…' fills one in."},
-    {"path": "Alerts page › Snooze & maintenance (/snooze)", "what": "For a time window, store alerts matching rules "
+    {"path": "Detection & response › Snooze & maintenance (/snooze)", "what": "For a time window, store alerts matching rules "
      "and / or addresses silently (not shown or mailed)."},
     {"path": "Alerts page › an alert › Close (with a reason, e.g. false positive), Comment, Mute similar…, Block…",
      "what": "Per alert. Comments are first-hand knowledge you get with the alerts."},
@@ -636,7 +687,37 @@ SETTINGS_PAGES = [
     {"path": "Settings › Threat intel & traps › Threat feeds", "what": "Downloaded known-bad lists; update now."},
     {"path": "Settings › Data & detection › Backup / Delete collected data", "what": "Backup of Looking Glass, "
      "deleting collected data."},
-    {"path": "Blocked addresses page (/blocks)", "what": "Addresses blocked in OPNsense through the alias."},
+    {"path": "Detection & response › Blocked addresses (/blocks)", "what": "Addresses blocked from Looking Glass: in "
+     "the OPNsense alias and, when ticked under Settings › Blocking › Where a block is put, also as a CrowdSec decision "
+     "and / or a UniFi client block. Quarantine cuts an internal device off through a second alias."},
+    {"path": "Detection & response › Custom rules (/rules)", "what": "The user's own detections, built from Event "
+     "search fields: 'when more than N events (or different values) match within M minutes per source / destination "
+     "/ user / domain'. Preview against the last day, pause, ATT&CK technique. Event search › 'Make a rule from this "
+     "search…' fills one in. Switch for all of them: Settings › Custom rules & ATT&CK."},
+    {"path": "Detection & response › ATT&CK matrix (/mitre)", "what": "The alerts per MITRE ATT&CK tactic and "
+     "technique. Click a box, then a detection: the alerts page lists exactly those alerts (same period and status). A scan "
+     "counts as reconnaissance from outside and discovery from inside; a changed container is 'Escape to Host' only when the "
+     "change gives it control over the server. The mapping of a rule can be replaced under Settings › Custom rules & ATT&CK."},
+    {"path": "Systems & devices › Unraid › Vulnerabilities (/consec#vulns)", "what": "Vulnerable packages per container "
+     "image (Grype). Views Counting / Left out / Solved / All; tick rows (header box = all) then 'Ignore…' leaves them out everywhere or only in that image, 'Ask the AI analyst' asks about the ticked ones; the image list has 'Ignore image' / 'Stop ignoring' and marks ignored images IGNORED; "
+     "the tiles (Counting, Critical, High, Known exploited, Found in total) are filters for the list; 'Compare all now' (uses the package lists of the Packages tab), 'Update database'. What counts: Settings › Container vulnerabilities."},
+    {"path": "Systems & devices › Unraid › Container changes (/consec#changes)", "what": "Containers whose setup differs "
+     "from what was accepted; 'Accept' makes the current setup the normal one. Settings › Container changes."},
+    {"path": "Tools › AI Analyst › Usage & cost (/usage)", "what": "Your tokens and cost per day and per kind of work; with a "
+     "subscription (no prices set) the 5-hour and weekly window instead. Settings › AI analyst: prices, monthly "
+     "budget, Subscription: pause automatic AI work at this percentage."},
+    {"path": "General › Timeline (/timeline)", "what": "Everything about one device or address in one list."},
+    {"path": "General › World map (/geomap)", "what": "Traffic per country (blocked, allowed, web, alerts). "
+     "Settings › Maps & search."},
+    {"path": "General › Event search (/events)", "what": "Search all logs; 'Ask' turns a question in plain language "
+     "into the search fields (Settings › AI analyst); Export CSV / JSON; 'Make a rule from this search…'."},
+    {"path": "Devices › a device's name (/device)", "what": "The device page: risk score over time, alerts, traffic, "
+     "what it normally does, its tags (free labels such as iot, kids - usable as tag:name in alert filters, "
+     "notification rules, custom rules, reports and the 'devices to leave out' lists) and 'Report…' (a report about this device alone)."},
+    {"path": "Alerts page › AI triage", "what": "With Settings › AI analyst › Automatic triage on, new alerts get a "
+     "verdict and summary from you (alerts.data.triage); the 'AI triage' button on an alert. Actions you propose in a "
+     "conversation (block, close, mute) are only carried out after the user confirms them."},
+    {"path": "Ctrl+K / the Search field in the menu", "what": "Search pages, devices, alerts and settings."},
     {"path": "Devices page › a device › settings", "what": "Per device (devices.limits; a missing one = the device "
      "type's default, else the global setting): device type, alert limits (traffic volume factor, ML sensitivity, risk "
      "threshold), the 'new country / port / domain / TLS program / odd hours' alerts (alert, silent = stored muted but "
@@ -722,7 +803,7 @@ STATUS_TEXT = {400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 404: "
                503: "Service Unavailable", 504: "Gateway Timeout", 524: "A Timeout Occurred (Cloudflare)", 529: "Overloaded"}
 
 
-TOOL_NAMES = {t["function"]["name"] for t in TOOLS}
+TOOL_NAMES = {t["function"]["name"] for t in TOOLS} | {"propose_action"}
 
 
 # what the AI looks at in a report of a category (Reports: what the report covers)
@@ -927,6 +1008,22 @@ class Analyst:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self._no_stream = False  # the endpoint rejected streaming once: use normal requests
+        self._no_usage_opt = False  # the endpoint rejected stream_options.include_usage: tokens are estimated
+
+    def wants_privacy(self, feature: str | None = None) -> bool:
+        """Privacy mode for a request: the general switch, unless the feature (ai_triage_privacy, ai_nl_privacy) says
+        'on' or 'off' itself."""
+        own = str(getattr(self.settings, feature, "follow") or "follow").lower() if feature else "follow"
+        return True if own == "on" else False if own == "off" else bool(self.settings.ai_privacy)
+
+    def tools(self, actions: bool = False) -> list[dict[str, Any]]:
+        """The tools of a request; ``propose_action`` only in a conversation and only when Settings allows it."""
+        if actions and self.settings.ai_actions:
+            from . import ai_actions
+            tool = ai_actions.tool(self.settings)
+            if tool:
+                return [*TOOLS, tool]
+        return TOOLS
 
     async def _system_prompt(self, private: bool = False) -> str:
         rows = await db.pool().fetch("SELECT source, count(*) n FROM events WHERE ts > now() - interval '24 hours' GROUP BY 1 ORDER BY 2 DESC")
@@ -958,23 +1055,28 @@ class Analyst:
         return await self._system_prompt(private) + (privacy.PROMPT_NOTE if private else "")
 
     async def _complete(self, client: httpx.AsyncClient, messages: list[dict[str, Any]], tools: bool = True,
-                        step: int = 1, priv: privacy.Session | None = None) -> dict[str, Any]:
+                        step: int = 1, priv: privacy.Session | None = None, use: dict[str, Any] | None = None) -> dict[str, Any]:
         """One model call (streamed when possible), retried on overload / gateway errors and timeouts.
 
         With ``priv`` (privacy mode) the request is pseudonymized as a whole right here, and the answer - text and tool
-        calls - translated back before it is returned: everything else only ever handles the real values."""
+        calls - translated back before it is returned: everything else only ever handles the real values.
+        ``use``: {kind, ref, actions} - what the request is for (the usage log) and whether actions may be proposed."""
+        use = use or {}
         if priv is not None:
             # the system prompt holds no network data (and its examples must stay as written)
             messages = [m if m.get("role") == "system" else await priv.hide_message(m) for m in messages]
-        msg = await self._request(client, messages, tools, step)
+        msg = await self._request(client, messages, tools, step, self.tools(bool(use.get("actions"))))
+        usage = msg.pop("_usage", None)
+        from . import ai_usage
+        await ai_usage.record(self.settings, use.get("kind") or "chat", use.get("ref"), usage, messages, msg)
         return priv.reveal_message(msg) if priv is not None else msg
 
     async def _request(self, client: httpx.AsyncClient, messages: list[dict[str, Any]], tools: bool,
-                       step: int) -> dict[str, Any]:
+                       step: int, tool_list: list[dict[str, Any]] | None = None) -> dict[str, Any]:
         body: dict[str, Any] = {"model": self.settings.ai_model, "messages": [_clean_message(m) for m in messages],
                                 "max_tokens": 16000}
         if tools:
-            body.update(tools=TOOLS, tool_choice="auto")
+            body.update(tools=tool_list or TOOLS, tool_choice="auto")
         started = time.monotonic()
         last: Exception | None = None
         attempts, again, stream = 0, False, True
@@ -992,15 +1094,22 @@ class Analyst:
                     try:
                         return await self._stream(client, body)
                     except AIError as exc:
-                        if exc.status in (400, 404, 415, 422) and "stream" in exc.body.lower():
+                        low = exc.body.lower()
+                        if exc.status in (400, 422) and not self._no_usage_opt and ("stream_options" in low or "include_usage" in low):
+                            # an older server that does not know the option: ask again without it (tokens are estimated)
+                            self._no_usage_opt = True
+                            return await self._stream(client, body)
+                        if exc.status in (400, 404, 415, 422) and "stream" in low:
                             log.info("AI endpoint does not stream (%s) - using normal requests", exc.status)
                             self._no_stream = True
                         else:
                             raise
                 r = await client.post("chat/completions", json=body)
+                ai_subscription.note(r.headers)
                 if r.status_code >= 400:
                     raise AIError(r.status_code, r.text, r.headers.get("retry-after"))
-                return r.json()["choices"][0]["message"]
+                data = r.json()
+                return {**data["choices"][0]["message"], "_usage": data.get("usage")}
             except AIError as exc:
                 last = exc
                 if exc.status in (400, 422) and any(m.get("role") == "tool" for m in body["messages"]):
@@ -1025,12 +1134,15 @@ class Analyst:
         """OpenAI-compatible server-sent events: content and tool call fragments are put back together."""
         content: list[str] = []
         calls: dict[int, dict[str, Any]] = {}
-        async with client.stream("POST", "chat/completions", json={**body, "stream": True}) as r:
+        usage: Any = None
+        extra = {} if self._no_usage_opt else {"stream_options": {"include_usage": True}}
+        async with client.stream("POST", "chat/completions", json={**body, "stream": True, **extra}) as r:
+            ai_subscription.note(r.headers)
             if r.status_code >= 400:
                 raise AIError(r.status_code, (await r.aread()).decode(errors="replace"), r.headers.get("retry-after"))
             if "text/event-stream" not in r.headers.get("content-type", "") and "stream" not in r.headers.get("content-type", ""):
                 data = json.loads(await r.aread())  # the endpoint ignored "stream": a normal answer
-                return data["choices"][0]["message"]
+                return {**data["choices"][0]["message"], "_usage": data.get("usage")}
             async for line in r.aiter_lines():
                 if not line.startswith("data:"):
                     continue
@@ -1045,6 +1157,8 @@ class Analyst:
                     err = chunk["error"]
                     raise AIError(int(err.get("code") or 500) if str(err.get("code", "")).isdigit() else 500,
                                   json.dumps(err)[:500])
+                if chunk.get("usage"):  # the last chunk (stream_options.include_usage)
+                    usage = chunk["usage"]
                 for choice in chunk.get("choices") or []:
                     delta = choice.get("delta") or {}
                     if delta.get("content"):
@@ -1056,28 +1170,39 @@ class Analyst:
                         if fn.get("name") and cur["name"] not in TOOL_NAMES:  # some servers repeat the name per chunk
                             cur["name"] += fn["name"]
                         cur["arguments"] += fn.get("arguments") or ""
-        msg: dict[str, Any] = {"role": "assistant", "content": "".join(content)}
+        msg: dict[str, Any] = {"role": "assistant", "content": "".join(content), "_usage": usage}
         if calls:
             msg["tool_calls"] = [{"id": c["id"] or f"call_{i}", "type": "function",
                                   "function": {"name": c["name"], "arguments": c["arguments"] or "{}"}}
                                  for i, c in sorted(calls.items())]
         return msg
 
-    async def chat(self, history: list[dict[str, Any]], user_message: str) -> list[dict[str, Any]]:
+    async def chat(self, history: list[dict[str, Any]], user_message: str, *, kind: str = "chat", ref: Any = None,
+                   max_rounds: int | None = None, private: bool | None = None, extra_system: str = "",
+                   actions: bool | None = None) -> list[dict[str, Any]]:
         """Run the agent loop. ``history`` holds earlier user/assistant/tool messages (no system prompt).
 
+        ``kind`` / ``ref``: what the run is for (usage log). ``private``: privacy mode for this run (None = the
+        general switch). ``actions``: whether propose_action is offered (default: only in a conversation).
         Returns the new messages produced in this turn (user message included)."""
         if not self.settings.ai_enabled:
             raise RuntimeError("AI is not configured: set AI_BASE_URL, AI_API_KEY and AI_MODEL")
-        request_log.info("AI analysis started: %s", user_message[:120].replace("\n", " "))
+        request_log.info("AI analysis started (%s): %s", kind, user_message[:120].replace("\n", " "))
         new: list[dict[str, Any]] = [{"role": "user", "content": user_message}]
-        priv = await privacy.session(self.settings) if self.settings.ai_privacy else None
-        system = {"role": "system", "content": await self.system_message(priv is not None)}
+        use_priv = self.settings.ai_privacy if private is None else private
+        priv = await privacy.session(self.settings) if use_priv else None
+        use = {"kind": kind, "ref": ref, "actions": (kind == "chat") if actions is None else actions}
+        text = await self.system_message(priv is not None)
+        if use["actions"] and self.settings.ai_actions:
+            from . import ai_actions
+            text += ai_actions.prompt_note(self.settings)
+        system = {"role": "system", "content": text + (("\n\n" + extra_system) if extra_system else "")}
+        rounds = max(1, int(max_rounds or self.settings.ai_max_tool_rounds))
         base = self.settings.ai_base_url.rstrip("/") + "/"
         headers = {"Authorization": f"Bearer {self.settings.ai_api_key}"}
         async with httpx.AsyncClient(base_url=base, headers=headers, timeout=self.settings.ai_timeout) as client:
-            for step in range(1, self.settings.ai_max_tool_rounds + 1):
-                msg = await self._complete(client, [system, *history, *new], step=step, priv=priv)
+            for step in range(1, rounds + 1):
+                msg = await self._complete(client, [system, *history, *new], step=step, priv=priv, use=use)
                 assistant: dict[str, Any] = {"role": "assistant", "content": msg.get("content") or ""}
                 calls = msg.get("tool_calls") or []
                 if calls:
@@ -1094,21 +1219,43 @@ class Analyst:
                         args = json.loads(c["function"].get("arguments") or "{}")
                     except ValueError:
                         args = {}
-                    result = await run_tool(c["function"]["name"], args if isinstance(args, dict) else {}, self.settings)
+                    if c["function"]["name"] == "propose_action":
+                        from . import ai_actions
+                        result = await ai_actions.propose(self.settings, args if isinstance(args, dict) else {},
+                                                          allowed=bool(use["actions"]))
+                    else:
+                        result = await run_tool(c["function"]["name"], args if isinstance(args, dict) else {}, self.settings)
                     new.append({"role": "tool", "tool_call_id": c["id"], "content": result})
             # out of tool rounds: ask for a final answer without tools
             final = await self._complete(client, [system, *history, *new, {"role": "user", "content":
                                          "Tool budget exhausted. Give your final answer now based on what you found."}],
-                                         tools=False, step=self.settings.ai_max_tool_rounds + 1, priv=priv)
+                                         tools=False, step=rounds + 1, priv=priv, use=use)
             new.append({"role": "assistant", "content": final.get("content") or ""})
             return new
 
-    async def analyse(self, hours: int = 24, data: dict[str, Any] | None = None) -> str:
+    async def ask(self, system: str, question: str, *, kind: str = "other", ref: Any = None,
+                  private: bool | None = None) -> str:
+        """One question, one answer, no tools and none of the network context of a conversation: for small jobs such
+        as turning a sentence into search fields. In privacy mode the question goes out pseudonymized and the answer
+        is translated back, exactly like a conversation."""
+        if not self.settings.ai_enabled:
+            raise RuntimeError("AI is not configured (Settings › AI analyst)")
+        use_priv = self.settings.ai_privacy if private is None else private
+        priv = await privacy.session(self.settings) if use_priv else None
+        messages = [{"role": "system", "content": system + (privacy.PROMPT_NOTE if priv is not None else "")},
+                    {"role": "user", "content": question}]
+        base = self.settings.ai_base_url.rstrip("/") + "/"
+        headers = {"Authorization": f"Bearer {self.settings.ai_api_key}"}
+        async with httpx.AsyncClient(base_url=base, headers=headers, timeout=self.settings.ai_timeout) as client:
+            msg = await self._complete(client, messages, tools=False, priv=priv, use={"kind": kind, "ref": ref})
+        return msg.get("content") or ""
+
+    async def analyse(self, hours: int = 24, data: dict[str, Any] | None = None, ref: Any = None) -> str:
         prompt = review_prompt(hours, (data or {}).get("categories"))
         if data:
             # the report's numbers up front: the model only needs tools to dig into what stands out (fewer, shorter
             # requests - long agent runs are what gateways time out on)
             prompt += ("\n\nThe report data for this period is already collected (JSON below). Base the review on it and "
                        "use the tools only to investigate specific findings in more depth.\n\n" + _dump(data, 30000))
-        msgs = await self.chat([], prompt)
+        msgs = await self.chat([], prompt, kind="report", ref=ref)
         return msgs[-1].get("content") or ""

@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block body %}
+<header class="top"><h1>World map</h1><span class="muted small" id="info"></span></header>
+<div class="filters" style="align-items:center">
+  <select id="view" title="What to count"></select>
+  <select id="hours" title="Period"><option value="1">1 hour</option><option value="6">6 hours</option><option value="24">24 hours</option>
+    <option value="72">3 days</option><option value="168">7 days</option><option value="720">30 days</option><option value="2160">90 days</option></select>
+  <span class="small muted" id="sum"></span>
+  <a class="btn secondary" href="/settings#maps" style="margin-left:auto">Settings</a>
+</div>
+<div class="grid geo-grid">
+  <div class="card"><div id="map" class="geo-map"></div>
+    <div class="small muted geo-legend"><span>fewer</span><span class="geo-ramp"></span><span>more</span><span id="scale"></span>
+      <span style="margin-left:auto">Click a country for its addresses and ports.</span></div></div>
+  <div class="card"><h3 id="side-h">Countries</h3><div id="g-side"></div></div>
+</div>
+<p class="small muted">Countries come from the GeoIP database (Setup &amp; status shows whether it is loaded); an address without
+  a known country is not on the map. Periods over 2 days are read from the hourly counts (no address counts there). The first
+  view, the default period, your own country and countries to leave out: <a href="/settings#maps">Settings › Maps &amp; search</a>.
+  Map shapes: Natural Earth (public domain).</p>
+{% endblock %}
+{% block scripts %}
+<script>
+let world = null, data = null, picked = null, started = false;
+const q = LG.qs();
+const NS = "http://www.w3.org/2000/svg";
+const shade = t => `color-mix(in srgb, var(--accent) ${Math.round(18 + t * 82)}%, var(--geo-land))`;
+function draw() {
+  const el = document.getElementById("map"), by = Object.fromEntries(data.countries.map(c => [c.cc, c]));
+  const max = Math.max(1, ...data.countries.map(c => c.n)), lmax = Math.log(max + 1);
+  let svg = `<svg viewBox="0 0 ${world.w} ${world.h}" xmlns="${NS}" role="img" aria-label="World map">`;
+  svg += world.other.map(d => `<path class="geo-c" d="${d}"/>`).join("");
+  const dots = [];
+  for (const [cc, c] of Object.entries(world.countries)) {
+    const hit = by[cc], t = hit ? Math.log(hit.n + 1) / lmax : 0;
+    const tip = `${c.n}${hit ? ": " + hit.n.toLocaleString() + (hit.ips ? ` from ${hit.ips.toLocaleString()} address(es)` : "") : ""}`;
+    const cls = `geo-c${hit ? " hit" : ""}${cc === data.home ? " home" : ""}${cc === picked ? " picked" : ""}`;
+    if (c.d) svg += `<path class="${cls}" data-cc="${cc}" d="${c.d}"${hit ? ` style="fill:${shade(t)}"` : ""}><title>${LG.esc(tip)}</title></path>`;
+    else if (hit || cc === data.home) dots.push(`<circle class="${cls} dot" data-cc="${cc}" cx="${c.c[0]}" cy="${c.c[1]}" r="${(2.5 + t * 3).toFixed(1)}"${hit ? ` style="fill:${shade(t)}"` : ""}><title>${LG.esc(tip)}</title></circle>`);
+  }
+  el.innerHTML = svg + dots.join("") + "</svg>";
+  el.querySelectorAll("[data-cc]").forEach(p => p.onclick = () => pick(p.dataset.cc));
+  document.getElementById("scale").textContent = `most: ${max.toLocaleString()}`;
+}
+function side() {
+  const tot = data.total || 1;
+  document.getElementById("side-h").textContent = "Countries";
+  LG.table("#g-side", [
+    { k: "cc", l: "Country", f: v => `${LG.flag(v)} <a href="#" data-pick="${LG.esc(v)}">${LG.esc((world.countries[v] || {}).n || v)}</a>` },
+    { k: "n", l: "Events", num: true, s: true }, { k: "ips", l: "Addresses", num: true, s: true, f: v => v === null ? "–" : LG.num(v) },
+    { k: "n", l: "Share", num: true, f: v => (v / tot * 100).toFixed(1) + "%" },
+  ], data.countries.slice(0, data.top), "Nothing in this period.");
+  document.querySelectorAll("[data-pick]").forEach(a => a.onclick = e => { e.preventDefault(); pick(a.dataset.pick); });
+}
+async function pick(cc) {
+  picked = cc; draw();
+  const name = (world.countries[cc] || {}).n || cc, hours = document.getElementById("hours").value, view = data.view;
+  document.getElementById("side-h").innerHTML = `${LG.flag(cc)} ${LG.esc(name)} <a href="#" class="small" id="back">← all countries</a>`;
+  document.getElementById("g-side").innerHTML = `<div class="empty">Loading…</div>`;
+  document.getElementById("back").onclick = e => { e.preventDefault(); picked = null; draw(); side(); };
+  let x;
+  try { x = await LG.api(`/api/geomap/country?cc=${cc}&view=${encodeURIComponent(view)}&hours=${hours}`); }
+  catch (e) { document.getElementById("g-side").innerHTML = `<div class="empty bad">${LG.esc(e.message)}</div>`; return; }
+  const param = data.direction === "out" ? "dst_country" : "country";
+  document.getElementById("g-side").innerHTML = `<p class="small"><a href="/events?${param}=${cc}&hours=${Math.min(hours, 168)}">All events of ${LG.esc(name)} in Event search</a>${hours > 168 ? ` <span class="muted">(details: the newest 7 days)</span>` : ""}</p>
+    <h4>Addresses</h4><div id="s-ips"></div><h4 style="margin-top:12px">Ports</h4><div id="s-ports"></div>`;
+  LG.table("#s-ips", [{ k: "ip", l: "Address", f: v => LG.ip(v) }, { k: "n", l: "Events", num: true }, { k: "last", l: "Last", f: v => LG.esc(LG.ago(v)) },
+    { k: "ip", l: "", f: v => `<a class="small" href="/blocks?ip=${encodeURIComponent(v)}">block…</a>` }], x.ips, "None.");
+  LG.table("#s-ports", [{ k: "port", l: "Port", f: (v, r) => `${v}/${LG.esc(r.proto || "")}` }, { k: "n", l: "Events", num: true }], x.ports, "None.");
+}
+async function load() {
+  const v = document.getElementById("view").value, h = started ? document.getElementById("hours").value : (q.hours || 0);
+  try {
+    world = world || await (await fetch("/static/world.json")).json();
+    data = await LG.api(`/api/geomap?view=${encodeURIComponent(v)}&hours=${h || 0}`);
+  } catch (e) { document.getElementById("map").innerHTML = `<div class="empty bad">${LG.esc(e.message)}</div>`; return; }
+  const sel = document.getElementById("view");
+  if (!sel.options.length) { sel.innerHTML = data.views.map(n => `<option>${LG.esc(n)}</option>`).join(""); }
+  sel.value = data.view;
+  const hs = document.getElementById("hours");
+  if (![...hs.options].some(o => Number(o.value) === data.hours)) hs.add(new Option(data.hours + " hours", data.hours));
+  hs.value = String(data.hours);
+  document.getElementById("info").textContent = "updated " + LG.clock();
+  document.getElementById("sum").textContent = `${LG.num(data.total)} event(s) from ${data.countries.length} countr${data.countries.length === 1 ? "y" : "ies"}` +
+    (data.ignored.length ? ` · left out: ${data.ignored.join(", ")}` : "");
+  started = true;
+  draw();
+  if (picked) pick(picked); else side();
+}
+document.getElementById("view").onchange = () => { picked = null; load(); };
+document.getElementById("hours").onchange = load;
+load().then(() => { if (q.view && data && data.views.includes(q.view)) { document.getElementById("view").value = q.view; load(); } });
+LG.autoRefresh(load, 120000);
+</script>
+{% endblock %}

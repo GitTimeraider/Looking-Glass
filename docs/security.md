@@ -45,3 +45,9 @@ How logins, secrets and the AI analyst are protected, and how to run Looking Gla
 * *Settings › AI analyst › Privacy mode* keeps your local addresses, MAC addresses and names away from the AI provider
   (it sees consistent pseudonyms) - see [AI privacy mode](ai-analyst.md#ai-privacy-mode-pseudonyms). For no data leaving your network
   at all, use a local model (Ollama, LM Studio).
+
+* **Configuration export** (*Admin › Export / import*): the file never holds users, passwords of users or passkeys.
+  API keys and other secrets are only in it when you tick *Secrets* - then they are readable; treat that file like a
+  password list. Every export and import is in the audit log.
+* **Outbound connection of the optional checks** (off by default): Grype's vulnerability database download,
+  described with its settings in [Security checks](security-checks.md).

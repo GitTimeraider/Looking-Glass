@@ -274,6 +274,23 @@ class LapiClient:
             return r.json()
         return None
 
+    async def machine_json(self, method: str, path: str, body: Any) -> Any:
+        """A machine call with a JSON body (POST /v1/alerts answers 201 with the new ids)."""
+        for attempt in range(2):
+            if not self.token or time.time() > self.token_until:
+                await self.login()
+            r = await self.http.request(method, path, json=body, headers={"Authorization": f"Bearer {self.token}"})
+            if r.status_code == 401 and attempt == 0:
+                self.token = None
+                continue
+            if r.status_code not in (200, 201):
+                raise LapiError(r.status_code, r.text)
+            try:
+                return r.json()
+            except ValueError:
+                return None
+        return None
+
     async def alerts(self, since: str, limit: int = 500, active: bool = False) -> list[dict[str, Any]]:
         params: dict[str, Any] = {"include_capi": "false", "limit": limit}
         if active:

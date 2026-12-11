@@ -38,6 +38,10 @@ It also knows how Looking Glass itself works:
   environment.
 * **Setup & status**: it can read the same checks that page shows (a source that does not arrive or arrives twice,
   missing OPNsense API privileges, an untrusted reverse proxy) and quotes the steps listed there.
+* **The newer features**: it knows the tables behind container vulnerabilities and changes, upload volume, custom
+  rules, monthly statistics, device tags, quarantine and its own token use, what their alerts mean
+  (`container_vuln`, `container_drift`, `upload_volume`, `custom_rule` …) and where their pages
+  and settings are - and Setup & status has a line for each of them, which it reads too.
 * **Detections**: what the rules mean, including the ones about devices acting together (`shared_destination`,
   `infection_spread`, `internal_pivot`, `cross_system_login` …), risky services (`proxyware`, `tunnel_service`,
   `doh_bypass` …), `slow_scan`, `exposed_service` and decoy accounts (`canary_user`).
@@ -146,3 +150,101 @@ Good to know:
   pseudonyms are highlighted: hover one to see the real value it stands for, or click / tap it to swap. A real name you
   can still read there was not recognised - add it under *Always replace these*. With privacy mode off the same view
   shows that everything is sent as it is. Click the button again for the normal view.
+
+## Automatic triage of new alerts
+
+Off by default. **Looking Glass web UI** › *Settings › AI analyst* › tick **Let the AI look at new alerts by itself** ›
+Save. For every new open alert that passes the settings, the analyst investigates with its read-only tools and writes
+a verdict - *likely benign*, *needs attention* or *likely malicious* - with a confidence, a short summary, its reasons
+and what to do next. You see it on *General › Alerts* (a coloured pill on the alert, the full text when you open it;
+**AI triage** on an alert runs or repeats it by hand) and in notification mails.
+
+It never closes, mutes or blocks anything. The only thing it may do by itself, and only when you choose so, is set a
+*likely benign* alert to acknowledged.
+
+| Setting | What it does |
+|---|---|
+| **Triage alerts from severity** | e.g. *high*: medium and lower are not looked at |
+| **Triage only these rules** / **Never triage these rules** | rule names, one per line (e.g. never `new_device`) |
+| **Triage only alerts about your own devices** | skips alerts whose source is an internet address |
+| **Wait before triage (minutes)** | lets an alert collect evidence first - and skips it when it closed by itself meanwhile |
+| **At most this many triages per hour / per day** | the cost brake; what is over the limit is not triaged |
+| **Triage: tool rounds** | how deep it may dig per alert |
+| **Triage again when the severity rises** | a second look after an escalation |
+| **Triage: extra instructions** | your own words, e.g. "the NAS uploads backups to Backblaze every night" |
+| **When the verdict is 'likely benign'** | *nothing* (default) or *acknowledge* |
+| **Hold notification mails for the verdict (minutes)** | a mail waits at most this long so it can include the verdict; 0 = never held |
+| **Triage: put the verdict in notification mails** | off = mails stay as they were |
+| **Triage: privacy mode** | *follow* / *on* / *off* - see [below](#privacy-mode-and-the-newer-ai-features) |
+
+## Proposed actions (with your approval)
+
+Off by default: *Settings › AI analyst* › **Let the AI propose actions**, and tick under **Actions it may propose**
+what you allow: *block*, *snooze*, *mute filter*, *close alert*, *change severity*.
+
+In a conversation (*Tools › AI Analyst*) the analyst can then propose such an action. It appears as a card under its
+answer with **Approve** and **Dismiss**. **Nothing happens until you press Approve.** Approve runs the action as you,
+through the same code and safety checks as the buttons on the Alerts / Blocked addresses / Snooze pages (never-block
+list, your own address, internal addresses …), and writes it to the audit log.
+
+## Event search in plain language
+
+*Settings › AI analyst* › **Event search in plain language**. Then on *General › Event search* type a question in the
+**Ask** box - "what did the TV do last night", "blocked connections to Russia this week" - and press Enter. The AI only
+fills in the search fields: you see which fields it chose, Looking Glass checks each of them, and the search itself
+runs locally as always. **Plain-language search: send the device list** sends the names and addresses of your devices
+along so "the TV" can become its address; switch it off to send only the question.
+
+## Privacy mode and the newer AI features
+
+All of the above go through [privacy mode](#ai-privacy-mode-pseudonyms):
+
+* **Automatic triage** - *Triage: privacy mode*: **follow** (as the general *Privacy mode* switch), **on** or **off**
+  for triage alone. E.g. *on* for triage (it runs unattended over all your alerts) while your own conversations go
+  without. The verdict you read always shows the real names and addresses.
+* **Plain-language search** - *Plain-language search: privacy mode*: **follow** / **on** / **off** for this feature
+  alone. With privacy mode the question and the device list go out with pseudonyms; the fields that come back are
+  translated to the real addresses before the search runs.
+* **Proposed actions** are made inside a conversation and follow that conversation's privacy mode: the AI only sees
+  pseudonyms, and the card - and Approve - use the real address.
+* **Report analyses** (standard, per device / network / tag, year in review) follow the general switch, as before.
+
+## Usage and cost
+
+*Tools › AI Analyst › Usage & cost* shows the tokens and the cost per day, per kind of work (conversations, report analysis,
+alert triage, plain-language search) and per model, and the latest runs. Set under *Settings › AI analyst*:
+
+* **Price per million input / output tokens** and **Currency sign** - what your provider charges; without prices only
+  tokens are counted. A run marked *estimated* came from an endpoint that reports no token counts (about four
+  characters per token).
+* **Monthly budget** - when this month's cost passes it, the automatic work (alert triage, the analysis of scheduled
+  reports) stops until next month. Your own questions always work. 0 = no limit.
+* **Keep the usage log (days)**.
+
+### With a Claude subscription instead of a price per token
+
+A Claude subscription (Pro / Max - the login Claude Code uses, reached through a gateway such as OmniRoute that offers
+it as an OpenAI-compatible endpoint) has no price per token. What counts there is how much of the **5-hour window**
+and of the **week** is used. When no prices are set, *Tools › AI Analyst › Usage & cost* shows a **Subscription** card
+with every limit of the connection: the percentage used and when it starts again. Tokens and runs are still counted
+below it.
+
+**Nothing extra to fill in in Looking Glass**: the numbers are asked from the gateway with the *Base URL* and *API
+key* the AI analyst already uses (`<address>/v1/me/status`).
+
+One thing to switch on, once, **in OmniRoute** (web UI › *API keys* › the key Looking Glass uses): **Own Cost and
+Token Usage** and **Shared Account Quota**. Without them the gateway refuses the question and the card says so. A key
+with the *manage* scope works too (the dashboard API is asked then, which also knows the connection names).
+
+*Settings › AI analyst*:
+
+* **Subscription: show the 5-hour and weekly window** - *auto* (when no prices are set), *on*, *off*.
+* **Subscription: pause automatic AI work at this percentage** - e.g. `80`: when a limit is that full, alert triage
+  and the analysis of scheduled reports wait until it starts again, so the rest is left for you (also for Claude Code
+  itself - it is the same allowance). Your own questions always work. 0 = never.
+* **Subscription: ask the gateway at most every (minutes)** - 5 by default; **Refresh** on the card asks at once.
+
+With several connections behind the key, each limit is named with its connection. An AI address that is no such
+gateway (Anthropic's API itself, Ollama …) has nothing to report: the card stays empty and nothing is flagged - set
+the first setting to *off* to hide it. As a fallback, the percentages Anthropic sends along with every answer
+(`anthropic-ratelimit-unified-…` headers) are used when the endpoint passes them on.

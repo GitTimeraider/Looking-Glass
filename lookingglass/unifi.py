@@ -186,6 +186,7 @@ def client_from_legacy(c: dict[str, Any], devices: dict[str, dict[str, Any]]) ->
         "satisfaction": _num(c.get("satisfaction")),
         "ap": ap.get("name") if not wired else None, "ap_mac": (c.get("ap_mac") or "").lower() or None,
         "switch": sw.get("name") if wired else None, "port": c.get("sw_port") if wired else None,
+        "sw_mac": (c.get("sw_mac") or "").lower() or None if wired else None,
         "network": c.get("network"), "vlan": c.get("vlan"),
         "tx_bytes": _num(c.get("tx_bytes") if not wired else c.get("wired-tx_bytes", c.get("tx_bytes"))),
         "rx_bytes": _num(c.get("rx_bytes") if not wired else c.get("wired-rx_bytes", c.get("rx_bytes"))),
@@ -201,7 +202,7 @@ def client_from_v1(c: dict[str, Any], devices_by_id: dict[str, dict[str, Any]]) 
             "hostname": real_name(c.get("name")), "vendor": None, "wired": wired, "guest": (c.get("access") or {}).get("type") == "GUEST",
             "blocked": False, "ssid": None, "radio": None, "channel": None, "signal": None, "satisfaction": None,
             "ap": up.get("name") if not wired else None, "ap_mac": up.get("mac") if not wired else None,
-            "switch": up.get("name") if wired else None, "port": None, "network": None, "vlan": None,
+            "switch": up.get("name") if wired else None, "sw_mac": up.get("mac") if wired else None, "port": None, "network": None, "vlan": None,
             "tx_bytes": None, "rx_bytes": None, "uptime": None, "first_seen": None, "last_seen": None,
             "connected_at": c.get("connectedAt")}
 

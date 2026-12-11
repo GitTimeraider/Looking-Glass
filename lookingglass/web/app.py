@@ -64,11 +64,19 @@ PAGES = {
     "/audit": ("audit.html", "Audit log"),
     "/system": ("system.html", "OPNsense"),
     "/devices": ("devices.html", "Devices"),
+    "/device": ("device.html", "Device"),
+    "/mitre": ("mitre.html", "ATT&CK matrix"),
+    "/rules": ("rules.html", "Custom rules"),
+    "/consec": ("consec.html", "Unraid › Container security"),
+    "/geomap": ("geomap.html", "World map"),
     "/unraid": ("unraid.html", "Unraid"),
     "/unifi": ("unifi.html", "UniFi"),
     "/backups": ("backups.html", "Backups"),
     "/reports": ("reports.html", "Reports"),
+    "/stats": ("stats.html", "Statistics"),
+    "/transfer": ("transfer.html", "Export / import"),
     "/ai": ("ai.html", "AI Analyst"),
+    "/usage": ("usage.html", "AI Analyst › Usage & cost"),
     "/setup": ("setup.html", "Setup"),
     "/settings": ("settings.html", "Settings"),
 }
@@ -149,6 +157,8 @@ async def until_disconnected(request: Request, aw, poll: float = 0.5):
 
 def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, Any] | None = None) -> FastAPI:
     templates.env.globals["time_format"] = lambda: settings.time_format  # live setting, read per page
+    templates.env.globals["ai_nl_on"] = lambda: bool(settings.ai_enabled and settings.ai_nl_search)  # Event search › Ask
+    templates.env.globals["palette_on"] = lambda: settings.palette_enabled  # the Ctrl+K search (Settings › Maps & search)
     templates.env.globals["theme_attrs"] = lambda: Markup(  # <html> attributes for the theme (style.css), live as well
         f' data-theme="{escape(settings.theme)}" data-mode="{"light" if settings.theme == "light" else "dark"}" '
         f'data-accent="{escape(settings.accent)}" data-nav="{escape(settings.nav_position)}" '
@@ -203,6 +213,16 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
     register_auth(app, settings, templates)
     from .extra_routes import register as register_extra
     register_extra(app, settings)
+    from .feature_routes import register as register_features
+    register_features(app, settings)
+    from .security_routes import register as register_security
+    register_security(app, settings)
+    from .infra_routes import register as register_infra
+    register_infra(app, settings)
+    from .ai_routes import register as register_ai
+    register_ai(app, settings, analyst)
+    from .report_routes import register as register_reports
+    register_reports(app, settings, analyst, _background)
 
     @app.get("/brand/{key}")
     async def brand_image(key: str):
@@ -512,16 +532,38 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
 
     @app.get("/api/alerts")
     async def alerts(status: str = "open", hours: float = Query(24 * 30, gt=0), limit: int = Query(500, le=5000),
-                     sort: str = "priority"):
-        args: list[Any] = [hours * 3600, limit]
+                     sort: str = "priority", rule: str = "", technique: str = "", tactic: str = "", custom: str = ""):
+        """rule (several with commas), custom (the name of a custom rule), technique + tactic (ATT&CK): only those
+        alerts - the links of the ATT&CK matrix use them, so a box and its list always show the same alerts."""
+        from .. import mitre
+        args: list[Any] = [hours * 3600]
+
+        def arg(v: Any) -> str:
+            args.append(v)
+            return f"${len(args)}"
         cond = ""
         if status != "all":
-            args.append(status.split(","))
-            cond = "AND status = ANY($3::text[])"
+            cond += f" AND status = ANY({arg(status.split(','))}::text[])"
+        rules = [r for r in rule.split(",") if r]
+        technique = technique.strip().upper()
+        if technique:
+            can = mitre.candidate_rules(technique, tactic, settings.mitre_overrides)
+            rules = [r for r in rules if r in can] if rules else can
+            if not rules:
+                return []
+        if rules:
+            cond += f" AND rule = ANY({arg(rules)}::text[])"
+        if custom:
+            cond += f" AND data->>'rule_name' = {arg(custom)}"
         rows = await db.pool().fetch(
             f"SELECT id, created_at, last_seen, rule, severity, title, description, host(src_ip) src_ip, host(dst_ip) dst_ip, count, status, close_reason, data "
             f"FROM alerts WHERE last_seen > now() - make_interval(secs => $1) {cond} "
-            f"ORDER BY {ALERT_SORT.get(sort, ALERT_SORT['priority'])} LIMIT $2", *args)
+            f"ORDER BY {ALERT_SORT.get(sort, ALERT_SORT['priority'])} LIMIT {arg(50000 if technique else limit)}", *args)
+        if technique:  # the same decision per alert as the matrix made (mitre.techniques)
+            from ..parsers.common import is_internal_ip, parse_networks
+            extra = parse_networks(settings.internal_networks)
+            rows = [r for r in rows if mitre.alert_matches(dict(r), technique, tactic, settings.mitre_overrides,
+                                                           lambda ip: is_internal_ip(ip, extra))][:limit]
         out = db.records(rows)
         # one alert with unexpected stored data (an older version, a hand edit ...) must never fail the whole list:
         # it is logged and shown without the extras
@@ -563,7 +605,8 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
             try:
                 f = next((f for f in filters if alert_filters.matches(f, a["rule"], a["severity"], a["title"], a.get("description") or "",
                                                                      a.get("src_ip"), a.get("dst_ip"),
-                                                                     dict_or_empty(a.get("data")).get("ports"))), None)
+                                                                     dict_or_empty(a.get("data")).get("ports"),
+                                                                     alert_filters.alert_tags(a.get("data")))), None)
                 a["muted_by"] = {"id": f["id"], "name": f.get("name") or f"filter #{f['id']}", "action": f["action"]} if f else None
                 ov = dict_or_empty(a.get("data")).get("severity_override")
                 a["override_active"] = isinstance(ov, dict) and dict_or_empty(ov.get("filter")).get("id") in active_ids
@@ -635,7 +678,8 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
         f = _clean_filter(payload)
         row = await db.pool().fetchrow(
             "INSERT INTO alert_filters (name, enabled, max_severity, rules, contains, networks, action, match_mode, text_mode, "
-            "set_severity, src_ports, dst_ports) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING *", *f.values())
+            "set_severity, src_ports, dst_ports, tags) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) "
+            "RETURNING *", *f.values())
         af.invalidate()
         return _filter_out(row)
 
@@ -644,7 +688,7 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
         f = _clean_filter(payload)
         row = await db.pool().fetchrow(
             "UPDATE alert_filters SET name = $2, enabled = $3, max_severity = $4, rules = $5, contains = $6, networks = $7, "
-            "action = $8, match_mode = $9, text_mode = $10, set_severity = $11, src_ports = $12, dst_ports = $13 "
+            "action = $8, match_mode = $9, text_mode = $10, set_severity = $11, src_ports = $12, dst_ports = $13, tags = $14 "
             "WHERE id = $1 RETURNING *", fid, *f.values())
         if not row:
             raise HTTPException(404)
@@ -665,10 +709,10 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
     async def _matching_alerts(f: dict[str, Any], statuses: tuple[str, ...]) -> list[dict[str, Any]]:
         rows = await db.pool().fetch(
             "SELECT id, rule, severity, title, coalesce(description, '') description, host(src_ip) src_ip, host(dst_ip) dst_ip, "
-            "status, last_seen, data->'ports' AS ports FROM alerts WHERE last_seen > now() - interval '30 days' "
+            "status, last_seen, data->'ports' AS ports, data->'tags' AS tags FROM alerts WHERE last_seen > now() - interval '30 days' "
             "AND status = ANY($1::text[]) ORDER BY last_seen DESC LIMIT 20000", list(statuses))
         return [dict(r) for r in rows if af.matches(f, r["rule"], r["severity"], r["title"], r["description"], r["src_ip"],
-                                                    r["dst_ip"], r["ports"])]
+                                                    r["dst_ip"], r["ports"], r["tags"] if isinstance(r["tags"], list) else None)]
 
     @app.post("/api/alert-filters/preview")
     async def preview_filter(payload: dict = Body(...)):
@@ -683,7 +727,7 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
     from .. import notify
 
     _NR_COLS = ("name", "enabled", "recipients", "min_severity", "rules", "contains", "networks", "match_mode", "text_mode",
-                "on_escalation", "min_interval")
+                "on_escalation", "min_interval", "tags")
 
     def _clean_nrule(payload: dict) -> dict[str, Any]:
         try:
@@ -725,8 +769,9 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
         n = _clean_nrule(payload)
         rows = await db.pool().fetch(
             "SELECT id, rule, severity, title, coalesce(description, '') description, host(src_ip) src_ip, host(dst_ip) dst_ip, "
-            "last_seen FROM alerts WHERE last_seen > now() - interval '7 days' ORDER BY last_seen DESC LIMIT 20000")
-        hits = [r for r in rows if af.matches(n, r["rule"], r["severity"], r["title"], r["description"], r["src_ip"], r["dst_ip"])]
+            "last_seen, data FROM alerts WHERE last_seen > now() - interval '7 days' ORDER BY last_seen DESC LIMIT 20000")
+        hits = [r for r in rows if af.matches(n, r["rule"], r["severity"], r["title"], r["description"], r["src_ip"], r["dst_ip"],
+                                              tags=af.alert_tags(r["data"]))]
         return {"total": len(hits), "sample": db.jsonable([{k: h[k] for k in ("id", "severity", "rule", "title", "last_seen")}
                                                            for h in hits[:10]])}
 
@@ -741,7 +786,7 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
             "SELECT id, rule, severity, title, coalesce(description, '') description, host(src_ip) src_ip, host(dst_ip) dst_ip, "
             "data, last_seen FROM alerts ORDER BY last_seen DESC LIMIT 5000")
         hit = next((dict(r) for r in rows if af.matches(rule, r["rule"], r["severity"], r["title"], r["description"],
-                                                        r["src_ip"], r["dst_ip"])), None)
+                                                        r["src_ip"], r["dst_ip"], tags=af.alert_tags(r["data"]))), None)
         example = hit or {"id": 0, "rule": "example", "severity": rule.get("min_severity") or "high",
                           "title": "Example alert (no alert matched this rule yet)", "data": {}}
         subject, text, body = notify.compose(rule, [example], settings.mail_link_url or settings.public_url, settings)
@@ -1069,7 +1114,7 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
     @app.get("/api/reports")
     async def list_reports():
         rows = await db.pool().fetch("SELECT id, created_at, period_h, title, ai_summary IS NOT NULL has_ai, ai_state, "
-                                     "data->'categories' categories FROM reports ORDER BY id DESC LIMIT 200")
+                                     "kind, scope, data->'categories' categories FROM reports ORDER BY id DESC LIMIT 200")
         # reports from before the categories cover everything
         return [{**r, "categories": parse_categories(r["categories"])} for r in db.records(rows)]
 
@@ -1093,6 +1138,8 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
             raise HTTPException(400, f"categories: pick one or more of {', '.join(CATEGORIES)}")
         cats = parse_categories(raw)  # missing = all
         data = await build_report(hours, cats)
+        from .. import stats
+        await stats.add_comparison(data, hours, settings)  # Settings › Reports › Compare with the period before
         ai = bool(payload.get("ai") and settings.ai_enabled)
         label = {24: "Daily", 168: "Weekly", 720: "Monthly"}.get(hours, f"{hours}h")
         rid = await db.pool().fetchval(
@@ -1127,10 +1174,12 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
         if not mail:
             raise HTTPException(404, "no such report")
         try:
-            await notify.send(settings, to, *mail)
+            from .. import scoped_reports
+            files = await scoped_reports.attachment(report_id, settings)  # Settings › Export & PDF › Attach the PDF
+            await notify.send(settings, to, *mail, **({"attachments": files} if files else {}))
         except notify.MailError as exc:
             raise HTTPException(502, f"Sending failed: {exc}") from exc
-        return {"ok": True, "to": to}
+        return {"ok": True, "to": to, "pdf": bool(files)}
 
     @app.get("/api/reports/{report_id}")
     async def get_report(report_id: int):
@@ -1204,7 +1253,7 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
         return {"privacy": priv is not None, "names": priv.known_names() if priv else {},
                 "model": settings.ai_model, "base_url": settings.ai_base_url,
                 "system": await analyst.system_message(priv is not None),
-                "tools": [t["function"]["name"] for t in TOOLS], "messages": out}
+                "tools": [t["function"]["name"] for t in analyst.tools(True)], "messages": out}
 
     @app.delete("/api/ai/chats/{chat_id}")
     async def delete_chat(chat_id: int):
@@ -1224,7 +1273,7 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
     async def run_ai_message(job_id: str, chat_id: int, history: list[dict[str, Any]], text: str, created: bool) -> None:
         job = ai_jobs[job_id]
         try:
-            new = await analyst.chat(history, text)
+            new = await analyst.chat(history, text, ref=chat_id)
             await db.pool().execute("UPDATE ai_chats SET messages = $2, updated_at = now() WHERE id = $1",
                                     chat_id, history + new)
             job.update(status="done", chat_id=chat_id, messages=new)
@@ -1414,13 +1463,13 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
 
     @app.get("/api/backups")
     async def backups_overview(days: int = Query(30, ge=1, le=400)):
-        """Infrastructure › Backups › Main: every backup job of every tool."""
+        """Systems & devices › Backups › Main: every backup job of every tool."""
         from .. import backups
         return await backups.overview(days, settings.timezone or "UTC")
 
     @app.get("/api/backups/backrest")
     async def backups_backrest(days: int = Query(30, ge=1, le=400)):
-        """Infrastructure › Backups › Backrest: plans, repositories, runs with their speed, repository size."""
+        """Systems & devices › Backups › Backrest: plans, repositories, runs with their speed, repository size."""
         from .. import backups
         rows = await db.pool().fetch("SELECT key, ts, data FROM snapshots WHERE key LIKE 'backrest:%'")
         snaps = {r["key"].split(":", 1)[1]: r["data"] for r in rows}
@@ -1432,7 +1481,7 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
 
     @app.get("/api/backups/bichon")
     async def backups_bichon(days: int = Query(30, ge=1, le=400)):
-        """Infrastructure › Backups › Bichon: mail accounts with their syncs, archive size over time, Bichon's own
+        """Systems & devices › Backups › Bichon: mail accounts with their syncs, archive size over time, Bichon's own
         backup."""
         from .. import backups
         rows = await db.pool().fetch("SELECT key, ts, data FROM snapshots WHERE key LIKE 'bichon:%'")
@@ -1495,7 +1544,7 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
     async def devices(hours: float = Query(24, gt=0)):
         rows = await db.pool().fetch(
             "SELECT d.mac, d.hwaddr, host(d.ip) ip, d.hostname, d.name_source, d.vendor, d.interface, d.sources, d.lease_type, d.lease_expires, "
-            "d.online, d.trusted, d.notes, d.first_seen, d.last_seen, d.conn_type, d.conn_where, d.conn_signal, d.limits, d.device_type, "
+            "d.online, d.trusted, d.notes, d.first_seen, d.last_seen, d.conn_type, d.conn_where, d.conn_signal, d.limits, d.device_type, d.tags, "
             "coalesce((d.limits->>'risk_threshold')::int, $2) risk_threshold, "
             "(SELECT count(*) FROM events e WHERE e.src_ip = ANY(d.all_ips) AND e.ts > now() - make_interval(secs => $1)) events, "
             "(SELECT count(*) FROM events e WHERE e.src_ip = ANY(d.all_ips) AND e.action = 'block' AND e.ts > now() - make_interval(secs => $1)) blocked, "
@@ -1629,6 +1678,12 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
             except ValueError as exc:
                 raise HTTPException(400, str(exc)) from exc
             await pool.execute("UPDATE devices SET device_type = $2 WHERE mac = $1", mac.lower(), dtype)
+        if "tags" in payload:
+            try:
+                tags = af.clean_tags(payload["tags"])
+            except ValueError as exc:
+                raise HTTPException(400, str(exc)) from exc
+            await pool.execute("UPDATE devices SET tags = $2 WHERE mac = $1", mac.lower(), tags)
         await pool.execute("UPDATE devices SET trusted = COALESCE($2, trusted), notes = COALESCE($3, notes) WHERE mac = $1",
                            mac.lower(), payload.get("trusted"), payload.get("notes"))
         if "hostname" in payload:

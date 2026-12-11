@@ -11,6 +11,16 @@
   <button id="go">Generate</button>
   <span id="state" class="muted small"></span>
 </div>
+<div class="card filters">
+  <b>Report for:</b>
+  <select id="sc-kind"><option value="device">a device</option><option value="net">a network</option><option value="tag">a tag</option></select>
+  <input id="sc-value" list="sc-list" placeholder="MAC or IP address" size="26"><datalist id="sc-list"></datalist>
+  <select id="sc-hours"><option value="24">Last 24 hours</option><option value="168" selected>Last 7 days</option><option value="720">Last 30 days</option></select>
+  <label {% if not ai_enabled %}class="muted"{% endif %}><input type="checkbox" id="sc-ai" {% if not ai_enabled %}disabled{% endif %}> include AI analysis</label>
+  <button id="sc-go">Generate</button>
+  <span id="sc-state" class="muted small"></span>
+  <div class="muted small" style="flex-basis:100%">What that device, network (CIDR or interface name) or tag sent and received, its alerts and traffic. On a schedule: <a href="/settings#reports">Settings › Reports › Extra scheduled reports</a><span id="sc-sched"></span>. Figures per month and the year in review: <a href="/stats">Statistics</a>.</div>
+</div>
 <div class="card"><div id="list"></div></div>
 {% endblock %}
 {% block scripts %}
@@ -28,9 +38,9 @@ document.getElementById("cats-all").onclick = e => { e.preventDefault(); documen
 async function load() {
   const rows = await LG.api("/api/reports");
   LG.table("#list", [{k: "id", l: "#"}, {k: "title", l: "Report", f: (v, r) => `<a href="/reports/${r.id}">${LG.esc(v)}</a>`},
-    {k: "categories", l: "Covers", f: v => LG.esc(coversText(v || []))},
+    {k: "categories", l: "Covers", f: (v, r) => r.kind === "scope" && r.scope ? LG.esc(`${r.scope.kind}: ${r.scope.label || r.scope.value}`) : r.kind === "year" ? "Year in review" : LG.esc(coversText(v || []))},
     {k: "created_at", l: "Created", f: LG.time}, {k: "period_h", l: "Period (h)", num: true}, {k: "has_ai", l: "AI", f: (v, r) => r.ai_state === "running" ? `<span class="spinner" title="AI analysis running"></span>` : r.ai_state === "failed" ? `<span class="err" title="AI analysis failed - open the report to retry">failed</span>` : v ? "✔" : ""},
-    {k: "id", l: "", f: v => `<a href="/api/reports/${v}/download">json</a> · <a href="#" data-del="${v}">delete</a>`}], rows, "No reports yet");
+    {k: "id", l: "", f: v => `<a href="/api/reports/${v}/pdf">pdf</a> · <a href="/api/reports/${v}/download">json</a> · <a href="#" data-del="${v}">delete</a>`}], rows, "No reports yet");
   document.querySelectorAll("[data-del]").forEach(a => a.onclick = async e => { e.preventDefault(); if (confirm("Delete report?")) { await LG.api(`/api/reports/${a.dataset.del}`, { method: "DELETE" }); load(); } });
 }
 document.getElementById("go").onclick = async () => {
@@ -42,6 +52,40 @@ document.getElementById("go").onclick = async () => {
     location.href = `/reports/${r.id}`;
   } catch (e) { st.textContent = e.message; } finally { b.disabled = false; }
 };
+/* reports for a device / network / tag */
+let OPT = {tags: [], interfaces: []};
+const HINT = {device: "MAC or IP address", net: "192.168.30.0/24 or an interface name", tag: "a tag, e.g. iot"};
+function scKind() {
+  const kind = document.getElementById("sc-kind").value;
+  document.getElementById("sc-value").placeholder = HINT[kind];
+  document.getElementById("sc-list").innerHTML = (kind === "tag" ? OPT.tags : kind === "net" ? OPT.interfaces : []).map(x => `<option value="${LG.esc(x)}">`).join("");
+}
+document.getElementById("sc-kind").onchange = scKind;
+document.getElementById("sc-go").onclick = async () => {
+  const b = document.getElementById("sc-go"), st = document.getElementById("sc-state");
+  const value = document.getElementById("sc-value").value.trim();
+  if (!value) { st.textContent = "Fill in what the report is for."; return; }
+  b.disabled = true; st.innerHTML = `<span class="spinner"></span> generating…`;
+  try {
+    const r = await LG.api("/api/scoped-reports", { method: "POST", body: { scope: { kind: document.getElementById("sc-kind").value, value },
+      hours: Number(document.getElementById("sc-hours").value), ai: document.getElementById("sc-ai").checked } });
+    location.href = `/reports/${r.id}`;
+  } catch (e) { st.textContent = e.message; } finally { b.disabled = false; }
+};
+(async () => {
+  try {
+    OPT = await LG.api("/api/scoped-reports/options");
+    if (OPT.scheduled.length) document.getElementById("sc-sched").textContent = ` (now: ${OPT.scheduled.map(s => `${s.name} every ${s.days} d`).join(", ")})`;
+  } catch (e) { /* the form works without the suggestions */ }
+  // /reports?scope=device:aa:bb:… (the Report link on a device's page) fills the form in
+  const pre = new URLSearchParams(location.search).get("scope");
+  if (pre && pre.includes(":")) {
+    document.getElementById("sc-kind").value = pre.slice(0, pre.indexOf(":"));
+    document.getElementById("sc-value").value = pre.slice(pre.indexOf(":") + 1);
+    document.getElementById("sc-value").focus();
+  }
+  scKind();
+})();
 loadCats().catch(e => document.getElementById("state").textContent = e.message).then(load);
 </script>
 {% endblock %}

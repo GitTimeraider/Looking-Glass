@@ -47,7 +47,7 @@ How UniFi and OPNsense data are combined:
   given in UniFi outranks DHCP host names.
 * **Alerts** about an internal device (threat intel, IDS, DNS, new device…) say where it is connected and how to cut it
   off (*UniFi Network › Client Devices › … › Block*, or an OPNsense rule).
-* **Infrastructure › UniFi › Clients** has a *Security (24 h)* column: open alerts, threat events (Suricata / CrowdSec /
+* **Systems & devices › UniFi › Clients** has a *Security (24 h)* column: open alerts, threat events (Suricata / CrowdSec /
   Q-Feeds), firewall blocks and DNS blocks from OPNsense per Wi-Fi or wired client. Sort on it, or pick *with security
   findings* in the filter; the badge opens the client's events. Reports have the same section.
 * The **AI analyst** can read UniFi state (tool `unifi_status`) and is told to use location / SSID / VLAN when judging a

@@ -12,6 +12,8 @@
     <button data-t="overview" class="on">Overview</button><button data-t="storage">Array, pools &amp; disks</button>
     <button data-t="docker">Docker</button><button data-t="logs">Logs</button><button data-t="notifications">Notifications</button>
     <button data-t="packages">Packages</button>
+    <a class="btn tab" href="/consec#vulns" title="Known vulnerabilities (CVEs) in the packages of your containers">Vulnerabilities</a>
+    <a class="btn tab" href="/consec#changes" title="Containers whose setup changed in a risky way">Container changes</a>
   </div>
   <section data-s="overview">
     <div class="grid g3">
@@ -488,7 +490,7 @@ async function pkUpdate(body) {
 }
 let pqt; document.getElementById("pq").oninput = () => { clearTimeout(pqt); pqt = setTimeout(pkList, 300); };
 for (const id of ["ptype", "plang", "pimg"]) document.getElementById(id).onchange = pkList;
-if (location.hash === "#packages") document.querySelector('#tabs [data-t="packages"]').click();
+{ const want = document.querySelector(`#tabs button[data-t="${location.hash.slice(1).replace(/[^a-z]/g, "")}"]`); if (want) want.click(); }
 
 init(); LG.autoRefresh(() => { if (servers.length) { load(); if (tab === "logs") logs(); if (tab === "packages") pkImages(); } },
   () => tab === "packages" && ((PK.status || {}).running || PK.queued) ? 10000 : 60000);

@@ -252,9 +252,17 @@ async def daily_ai_report(settings, analyst: Analyst) -> None:
                 continue
             await db.kv_set("daily_report", key)
             data = await build_report(24 * every, cats)
+            from . import stats
+            await stats.add_comparison(data, 24 * every, settings)
             rid = await db.pool().fetchval("INSERT INTO reports (period_h, title, data) VALUES ($1, $2, $3) RETURNING id",
                                            24 * every, title, data)
-            if settings.ai_enabled:
+            from . import ai_usage
+            if settings.ai_enabled and (reason := await ai_usage.wait_reason(settings)):
+                # budget or subscription window used up: the report is made, its analysis waits (Retry on its page)
+                await db.pool().execute(
+                    "UPDATE reports SET ai_state = 'failed', ai_error = $2 WHERE id = $1", rid,
+                    f"Not analysed: {reason}. Press Retry to analyse it anyway.")
+            elif settings.ai_enabled:
                 request_log.info("scheduled report %s: starting the AI analysis", key)
                 await run_ai_summary(analyst, rid)  # a failure is stored with the report (Retry on its page)
             log.info("scheduled report %s created", key)
@@ -264,7 +272,9 @@ async def daily_ai_report(settings, analyst: Analyst) -> None:
         if settings.report_mail_to and settings.smtp_enabled:
             try:
                 subject, text, body = await report_mail(rid, settings.mail_link_url or settings.public_url)
-                await notify.send(settings, notify.recipients(settings.report_mail_to), subject, text, body)
+                from . import scoped_reports
+                await notify.send(settings, notify.recipients(settings.report_mail_to), subject, text, body,
+                                  attachments=await scoped_reports.attachment(rid, settings))
                 log.info("scheduled report %s mailed", key)
             except Exception:  # noqa: BLE001
                 log.exception("mailing the scheduled report failed")
@@ -361,6 +371,11 @@ async def amain() -> None:
     background("bichon", lambda: backrest_supervisor(settings, "bichon"))
     background("swag", lambda: swag_supervisor(settings, writer))
     background("daily_report", lambda: daily_ai_report(settings, analyst))
+    from . import scoped_reports, stats
+    background("scoped_reports", lambda: scoped_reports.loop(settings, analyst))  # reports per device / network / tag
+    background("monthly_stats", lambda: stats.loop(settings, analyst))  # figures per month, year in review
+    from . import ai_triage
+    background("ai_triage", lambda: ai_triage.loop(analyst, settings))  # automatic first look at new alerts
     background("notifier", lambda: notify.notifier(settings))
     background("blocking", lambda: blocking.loop(settings))  # OPNsense block alias (blocking.py)
     background("wan_quality", lambda: wan.loop(settings))  # daily WAN quality (wan.py)
@@ -370,8 +385,15 @@ async def amain() -> None:
     packages = PackageReader(settings)
     background("container_packages", packages.run)
 
+    from . import checks
+    from .vulns import VulnScanner
+    vulns = VulnScanner(settings)
+    background("container_vulnerabilities", vulns.run)  # Grype on the package lists (vulns.py)
+    background("checks", lambda: checks.loop(settings))  # upload volume, container changes, custom rules
+
     app = create_app(settings, analyst)
     app.state.packages = packages
+    app.state.vulns = vulns
     background("long_periods", app.state.periods.run)  # 7 / 30 day views, counted on a schedule (periods.py)
     server = uvicorn.Server(uvicorn.Config(app, host=settings.web_host, port=settings.web_port, log_level="warning",
                                            proxy_headers=True,

@@ -17,7 +17,7 @@ log = logging.getLogger(__name__)
 # API calls that change nothing worth recording: page layouts, refresh buttons, previews and connection tests
 SKIP_PREFIXES = ("/api/layout/", "/api/periods/")
 SKIP_SUFFIXES = ("/preview", )
-SKIP_PATHS = {"/api/ai/message"}  # the conversation itself is stored (AI analyst); every question would be noise
+SKIP_PATHS = {"/api/ai/message", "/api/events/ask", "/api/transfer/preview", "/api/stats/refresh"}  # the conversation itself is stored (AI analyst); every question would be noise
 
 # readable names for the most common changes; anything else is shown as "<METHOD> <path>"
 LABELS = [
@@ -26,6 +26,9 @@ LABELS = [
     ("POST", "/api/alerts/delete", "Alerts deleted"),
     ("POST", "/api/admin/purge", "Collected data deleted"),
     ("POST", "/api/admin/backup", "Backup downloaded"),
+    ("POST", "/api/ai/actions", "AI proposal approved / dismissed"),
+    ("POST", "/api/transfer/export", "Configuration exported"),
+    ("POST", "/api/transfer/import", "Configuration imported"),
     ("POST", "/api/blocks", "Address blocked"),
     ("DELETE", "/api/blocks/", "Block removed"),
     ("POST", "/api/blocks/sync", "Block alias synced"),

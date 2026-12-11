@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% block body %}
+<header class="top"><h1>AI security analyst <span class="muted">› Usage &amp; cost</span></h1><span class="muted small" id="info"></span></header>
+<div class="tabs"><a class="btn tab" href="/ai">Analyst</a><button class="on">Usage &amp; cost</button></div>
+<div class="card warn-box" id="noai" hidden>The AI analyst is not set up: <a href="/settings#ai">Settings › AI analyst</a>.</div>
+<div class="card warn-box" id="noprice" hidden>No prices are set, so only tokens are counted. Enter what your provider charges
+  per million tokens under <a href="/settings#ai">Settings › AI analyst › Price per million input / output tokens</a> to see costs
+  and to use a monthly budget.</div>
+<div class="card warn-box" id="subpaused" hidden></div>
+<div class="card" id="sub" hidden>
+  <h3>Subscription <span class="muted small" id="sub-info"></span>
+    <button class="btn secondary" id="sub-refresh" style="float:right" title="Ask the gateway now">Refresh</button></h3>
+  <div id="sub-windows"></div>
+  <div class="small muted" id="sub-note"></div>
+</div>
+<div class="card warn-box" id="over" hidden>This month's budget is used up: automatic AI work (alert triage, the analysis of
+  scheduled reports) waits until next month. Your own questions still work. Change it under
+  <a href="/settings#ai">Settings › AI analyst › Monthly budget</a>.</div>
+<div class="filters" style="align-items:center">
+  <select id="days" title="Period"><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option><option value="365">1 year</option></select>
+  <span class="small muted" id="state"></span>
+  <a class="btn secondary" href="/settings#ai" style="margin-left:auto">Settings</a>
+</div>
+<div class="grid kpis" id="kpis"></div>
+<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(380px,1fr));margin-top:14px">
+  <div class="card"><h3 id="c-title">Per day</h3><div class="chart-box"><canvas id="c-day"></canvas></div></div>
+  <div class="card"><h3>What it was used for</h3><div id="kinds"></div>
+    <h3 style="margin-top:14px">Models</h3><div id="models"></div></div>
+</div>
+<div class="card" style="margin-top:14px"><h3>Latest runs <span class="muted small">one conversation, triage or report = one run of several requests</span></h3><div id="runs"></div></div>
+<p class="small muted">Tokens are what the AI endpoint reported; a run marked <i>estimated</i> came from an endpoint that reports
+  nothing (about four characters per token). Cost = tokens × the prices in Settings at the time of the request.
+  Privacy mode: <span id="priv"></span>.</p>
+{% endblock %}
+{% block scripts %}
+<script>
+const KIND = { chat: "Conversations", report: "Report analysis", triage: "Alert triage", search: "Plain-language search", other: "Other" };
+async function load() {
+  const days = Number(document.getElementById("days").value);
+  let x;
+  try { x = await LG.api("/api/ai/usage?days=" + days); } catch (e) { document.getElementById("runs").innerHTML = `<div class="empty bad">${LG.esc(e.message)}</div>`; return; }
+  document.getElementById("info").textContent = "updated " + LG.clock();
+  const cur = x.prices.currency, priced = x.prices.set;
+  const money = v => priced ? cur + (Math.round((v || 0) * 100) / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "–";
+  const sub = x.subscription || {};
+  document.getElementById("noai").hidden = x.ai; document.getElementById("noprice").hidden = priced || !x.ai || sub.applies;
+  showSub(sub, x.ai);
+  document.getElementById("over").hidden = !x.over_budget;
+  const m = x.month, tr = x.triage;
+  document.getElementById("state").textContent = `model ${x.model || "–"} · automatic triage ${tr.enabled ? `on (${tr.hour}/${tr.max_hour} this hour, ${tr.day}/${tr.max_day} today)` : "off"}` +
+    (tr.last && tr.last.what && tr.enabled ? ` · ${tr.last.what}` : "");
+  const total = x.by_kind.reduce((a, k) => ({ tin: a.tin + k.tin, tout: a.tout + k.tout, cost: a.cost + (k.cost || 0), req: a.req + k.requests }), { tin: 0, tout: 0, cost: 0, req: 0 });
+  document.getElementById("kpis").innerHTML =
+    LG.kpi("Cost this month", money(m.cost), x.over_budget ? "bad" : "") +
+    LG.kpi("Monthly budget", x.budget ? `${money(x.budget)} <span class="small muted">${Math.round(m.cost / x.budget * 100)}%</span>` : "none") +
+    LG.kpi("Tokens this month (in / out)", `${LG.num(m.tin)} / ${LG.num(m.tout)}`) +
+    LG.kpi(`Cost (${days}d)`, money(total.cost)) +
+    LG.kpi(`Tokens (${days}d)`, LG.num(total.tin + total.tout)) +
+    LG.kpi(`Requests (${days}d)`, LG.num(total.req));
+  const series = {};
+  for (const d of x.by_day) (series[KIND[d.kind] || d.kind] ||= []).push([d.day, priced ? Math.round(d.cost * 1000) / 1000 : d.tokens]);
+  document.getElementById("c-title").innerHTML = `Per day <span class="muted small">${priced ? "cost (" + LG.esc(cur) + ")" : "tokens"}</span>`;
+  LG.lineChart("c-day", series, { hours: days * 24, min: 0, step: true });
+  LG.table("#kinds", [{ k: "kind", l: "For", f: v => LG.esc(KIND[v] || v) }, { k: "runs", l: "Runs", num: true }, { k: "requests", l: "Requests", num: true },
+    { k: "tin", l: "Tokens in", num: true }, { k: "tout", l: "Tokens out", num: true }, { k: "cost", l: "Cost", num: true, f: v => money(v) }], x.by_kind, "Nothing in this period.");
+  LG.table("#models", [{ k: "model", l: "Model", f: v => LG.esc(v || "?") }, { k: "requests", l: "Requests", num: true },
+    { k: "tin", l: "Tokens in", num: true }, { k: "tout", l: "Tokens out", num: true }, { k: "cost", l: "Cost", num: true, f: v => money(v) }], x.by_model, "Nothing in this period.");
+  const link = r => r.kind === "triage" && r.ref ? `<a href="/alerts?status=all#a${LG.esc(r.ref)}">alert #${LG.esc(r.ref)}</a>` : r.kind === "report" && r.ref ? `<a href="/reports/${LG.esc(r.ref)}">report #${LG.esc(r.ref)}</a>` : "";
+  LG.table("#runs", [{ k: "ts", l: "When", s: true, f: v => LG.esc(LG.time(v)) }, { k: "kind", l: "For", f: (v, r) => `${LG.esc(KIND[v] || v)} ${link(r)}` },
+    { k: "requests", l: "Requests", num: true, s: true }, { k: "tin", l: "Tokens in", num: true, s: true }, { k: "tout", l: "Tokens out", num: true, s: true },
+    { k: "cost", l: "Cost", num: true, s: true, f: v => money(v) }, { k: "model", l: "Model", f: (v, r) => `${LG.esc(v || "")}${r.estimated ? ` <span class="pill" title="The endpoint reported no token counts: estimated from the text length">estimated</span>` : ""}` }],
+    x.runs, "No AI requests yet.");
+  const p = x.privacy, word = v => v === "follow" ? (p.general ? "on" : "off") + " (follows the general switch)" : v;
+  document.getElementById("priv").textContent = `conversations and reports ${p.general ? "on" : "off"}, triage ${word(p.triage)}, plain-language search ${word(p.search)}`;
+}
+function showSub(sub, ai) {
+  const box = document.getElementById("sub"), paused = document.getElementById("subpaused");
+  box.hidden = !sub.applies || !ai; paused.hidden = !sub.paused || !ai;
+  if (box.hidden) return;
+  const ws = sub.windows || [];
+  const left = iso => { const m = Math.round((new Date(iso) - Date.now()) / 60000);
+    return m < 60 ? `${Math.max(1, m)} min` : m < 2880 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.round(m / 1440)} days`; };
+  document.getElementById("sub-info").textContent = sub.at ? `from ${sub.source === "answers" ? "the answers to AI requests" : "the AI gateway"}, ${LG.time(sub.at)}` : "";
+  document.getElementById("sub-windows").innerHTML = ws.length ? ws.map(w => {
+    const cls = sub.pause_pct && w.pct >= sub.pause_pct || w.pct >= 95 ? "bad" : w.pct >= 75 ? "warn" : "ok";
+    return `<div class="sub-win"><div><b>${LG.esc(w.name)}</b> <span class="${cls}">${w.pct}% used</span>
+      <span class="small muted">${w.reset ? "started again since the last measurement" : w.resets_at ? `starts again in ${left(w.resets_at)} (${LG.esc(LG.time(w.resets_at))})` : ""}</span></div>
+      <div class="sub-bar"><span class="${cls}" style="width:${Math.min(100, w.pct)}%"></span></div></div>`; }).join("")
+    : `<div class="empty">No numbers. They are asked from the AI gateway (OmniRoute) with the address and API key of
+       <a href="/settings#ai">Settings › AI analyst</a> - nothing else to fill in. In OmniRoute, switch on <i>Own Cost and Token Usage</i>
+       and <i>Shared Account Quota</i> for that key. Not using a subscription? Enter prices in the settings, or set
+       <i>Subscription: show the 5-hour and weekly window</i> to off.</div>`;
+  document.getElementById("sub-note").innerHTML = (sub.error ? `<span class="bad">${LG.esc(sub.error)}</span><br>` : "") +
+    (sub.pause_pct ? `Automatic AI work pauses at ${sub.pause_pct}% of a window.` : `Automatic AI work is not paused by these numbers
+      (<a href="/settings#ai">Settings › AI analyst › Subscription: pause automatic AI work at this percentage</a>).`);
+  
+  if (sub.paused) paused.innerHTML = `A window of the subscription is used up to ${sub.pause_pct}%: automatic AI work (alert triage, the
+    analysis of scheduled reports) waits until it starts again. Your own questions still work. Change it under
+    <a href="/settings#ai">Settings › AI analyst › Subscription: pause automatic AI work at this percentage</a>.`;
+}
+document.getElementById("sub-refresh").onclick = async () => {
+  try { showSub((await LG.api("/api/ai/usage?days=1&refresh=true")).subscription || {}, true); } catch (e) { LG.toast ? LG.toast(e.message) : alert(e.message); }
+};
+document.getElementById("days").onchange = load;
+load(); LG.autoRefresh(load, 60000);
+</script>
+{% endblock %}

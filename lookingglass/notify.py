@@ -42,13 +42,17 @@ def recipients(value: Any) -> list[str]:
     return out
 
 
-def _send_sync(s: Settings, to: list[str], subject: str, text: str, html_body: str | None) -> None:
+def _send_sync(s: Settings, to: list[str], subject: str, text: str, html_body: str | None,
+               attachments: list[tuple[str, bytes, str]] | None = None) -> None:
     msg = EmailMessage()
     msg["From"], msg["To"], msg["Subject"] = s.smtp_from, ", ".join(to), subject
     msg["Date"], msg["Message-ID"] = formatdate(localtime=True), make_msgid(domain="looking-glass")
     msg.set_content(text)
     if html_body:
         msg.add_alternative(html_body, subtype="html")
+    for name, content, mime in attachments or []:  # (file name, bytes, "application/pdf")
+        main, _, sub = mime.partition("/")
+        msg.add_attachment(content, maintype=main or "application", subtype=sub or "octet-stream", filename=name)
     ctx = ssl.create_default_context()
     try:
         if s.smtp_security == "ssl":
@@ -72,10 +76,11 @@ def _send_sync(s: Settings, to: list[str], subject: str, text: str, html_body: s
         raise MailError(f"{type(exc).__name__}: {exc}") from exc
 
 
-async def send(s: Settings, to: list[str], subject: str, text: str, html_body: str | None = None) -> None:
+async def send(s: Settings, to: list[str], subject: str, text: str, html_body: str | None = None,
+               attachments: list[tuple[str, bytes, str]] | None = None) -> None:
     if not s.smtp_enabled:
         raise MailError("SMTP is not configured (Settings › Email)")
-    await asyncio.to_thread(_send_sync, s, to, subject, text, html_body)
+    await asyncio.to_thread(_send_sync, s, to, subject, text, html_body, attachments)
 
 
 # ------------------------------------------------------------------ rules ---
@@ -97,16 +102,18 @@ def clean(payload: dict[str, Any]) -> dict[str, Any]:
         interval = max(0, min(1440, int(payload.get("min_interval") or 0)))
     except (TypeError, ValueError) as exc:
         raise ValueError("the interval must be a number of minutes") from exc
-    if not (min_sev or rules or contains or nets):
+    tags = ", ".join(af.clean_tags(payload.get("tags"))) or None
+    if not (min_sev or rules or contains or nets or tags):
         raise ValueError("Fill in at least one condition (e.g. a minimum severity) - otherwise every alert is mailed.")
     return {"name": str(payload.get("name") or "").strip()[:100] or None, "enabled": bool(payload.get("enabled", True)),
             "recipients": ", ".join(to), "min_severity": min_sev, "rules": rules, "contains": contains,
             "networks": ", ".join(str(n) for n in nets) or None, "match_mode": match_mode, "text_mode": text_mode,
-            "on_escalation": bool(payload.get("on_escalation", True)), "min_interval": interval}
+            "on_escalation": bool(payload.get("on_escalation", True)), "min_interval": interval, "tags": tags}
 
 
 def _matches(rule: dict[str, Any], a: dict[str, Any]) -> bool:
-    return af.matches(rule, a["rule"], a["severity"], a["title"], a.get("description") or "", a.get("src_ip"), a.get("dst_ip"))
+    return af.matches(rule, a["rule"], a["severity"], a["title"], a.get("description") or "", a.get("src_ip"), a.get("dst_ip"),
+                      tags=af.alert_tags(a.get("data")))
 
 
 def _due(rule: dict[str, Any], a: dict[str, Any]) -> bool:
@@ -133,9 +140,12 @@ def compose(rule: dict[str, Any], alerts: list[dict[str, Any]], link: str, s: Se
         seen = a.get("last_seen")
         when = f"{local_time(s, seen, date=True)} ({s.timezone or 'UTC'})" if s and isinstance(seen, datetime) else ""
         url = f"{base}/alerts#{a['id']}" if base else ""
+        from . import ai_triage
+        verdict = ai_triage.mail_line(s, a) if s else ""
         lines.append(f"[{a['severity'].upper()}] {a['title']}\n" + (f"  Time: {when}\n" if when else "") +
                      (f"  Device: {where}\n" if where else "") +
-                     (f"  Why: {why}\n" if why else "") + (f"  {url}\n" if url else ""))
+                     (f"  Why: {why}\n" if why else "") + (f"  AI triage: {verdict}\n" if verdict else "") +
+                     (f"  {url}\n" if url else ""))
         colour = {"critical": "#a21caf", "high": "#b91c1c", "medium": "#b45309", "low": "#0e7490", "info": "#475569"}[a["severity"]]
         title = html.escape(a["title"])
         rows.append(
@@ -144,7 +154,9 @@ def compose(rule: dict[str, Any], alerts: list[dict[str, Any]], link: str, s: Se
             f'<td style="padding:6px 8px">{f"<a href={html.escape(url)!r}>{title}</a>" if url else title}'
             + (f'<div style="color:#555;font-size:12px">{html.escape(" · ".join(x for x in (when, where) if x))}</div>'
                if when or where else "")
-            + (f'<div style="color:#555;font-size:12px">Why: {html.escape(why)}</div>' if why else "") + "</td></tr>")
+            + (f'<div style="color:#555;font-size:12px">Why: {html.escape(why)}</div>' if why else "")
+            + (f'<div style="color:#333;font-size:12px"><b>AI triage:</b> {html.escape(verdict)}</div>' if verdict else "")
+            + "</td></tr>")
     name = rule.get("name") or f"rule #{rule['id']}"
     text = (f"Looking Glass - notification rule “{name}”\n\n" + "\n".join(lines) +
             (f"\nAll alerts: {base}/alerts\n" if base else "") +
@@ -171,6 +183,9 @@ async def run_once(s: Settings) -> int:
     from . import snooze
     snoozed = await snooze.covering(alerts)
     alerts = [a for a in alerts if a["id"] not in snoozed]
+    # an alert the AI analyst is about to triage waits a few minutes, so its mail can carry the verdict (off by default)
+    from . import ai_triage
+    alerts = [a for a in alerts if not ai_triage.hold_mail(s, {**a, "data": a.get("data") or {}})]
     link = s.mail_link_url or s.public_url
     sent = 0
     now = datetime.now(timezone.utc)

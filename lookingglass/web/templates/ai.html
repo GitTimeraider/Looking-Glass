@@ -5,6 +5,7 @@
 {% endblock %}
 {% block body %}
 <header class="top"><h1>AI security analyst</h1><span class="muted small">model: {{ ai_model }}</span>{% if ai_privacy %}<a class="pill small" href="/settings#ai" title="Privacy mode: local addresses and names are replaced by pseudonyms before anything is sent to the AI, and translated back in the answers (Settings › AI analyst)">🔒 Privacy mode</a>{% endif %}</header>
+<div class="tabs"><button class="on">Analyst</button><a class="btn tab" href="/usage">Usage &amp; cost</a></div>
 {% if not ai_enabled %}
 <div class="card">The AI analyst is not configured yet. Enter the API key (and optionally base URL / model) under <a href="/settings#ai">Settings › AI analyst</a>.</div>
 {% else %}
@@ -106,11 +107,42 @@ function renderMessages(msgs) {
   // only the questions and the final answers: the analyst's interim notes and its tool calls (queries) are left out
   msgsEl.innerHTML = msgs.map((m, i) => {
     if (m.role === "user") return `<div class="msg user">${LG.esc(m.content)}</div>`;
+    if (m.role === "tool") return proposalCard(m);
     const next = msgs[i + 1];
     const final = m.role === "assistant" && m.content && !(m.tool_calls || []).length && (!next || next.role === "user");
     return final ? `<div class="msg assistant">${LG.md(m.content)}</div>` : "";
   }).join("");
+  msgsEl.querySelectorAll("[data-decide]").forEach(b => b.onclick = () => decide(b.dataset.decide, b.dataset.ok === "1", b));
   msgsEl.scrollTop = msgsEl.scrollHeight;
+}
+/* an action the analyst proposes (its propose_action tool): nothing happens until Approve is pressed here */
+const ACTION_NAME = { block: "Block", snooze: "Snooze", mute_filter: "Alert filter", close_alert: "Close alerts", change_severity: "Change severity" };
+function proposalCard(m) {
+  let d;
+  try { d = JSON.parse(m.content); } catch (e) { return ""; }
+  if (!d || !d.proposal) return "";
+  const p = d.proposal, st = d.status || "pending";
+  const res = d.result || {};
+  const done = st === "approved" ? `<span class="badge ok">approved${d.by ? " by " + LG.esc(d.by) : ""}</span> <span class="small muted">${LG.esc(d.at ? LG.time(d.at) : "")}</span>` +
+      (res.block ? ` <a class="small" href="/blocks">Blocked addresses</a>` : res.snooze ? ` <a class="small" href="/snooze">Snoozes</a>` : res.filter ? ` <a class="small" href="/settings#filters">Alert filters</a>` : "")
+    : st === "dismissed" ? `<span class="badge">dismissed</span>`
+    : st === "failed" ? `<span class="badge bad">failed</span> <span class="small err">${LG.esc(d.error || "")}</span>`
+    : `<button type="button" data-decide="${LG.esc(m.tool_call_id)}" data-ok="1">Approve</button>
+       <button type="button" class="secondary" data-decide="${LG.esc(m.tool_call_id)}" data-ok="0">Dismiss</button>
+       <span class="small muted">Nothing happens until you approve.</span>`;
+  return `<div class="msg assistant proposal ${LG.esc(st)}"><div class="small muted">The analyst proposes · ${LG.esc(ACTION_NAME[p.action] || p.action)}</div>
+    <div class="proposal-what">${LG.esc(p.summary || "")}</div>
+    ${p.reason ? `<div class="small">${LG.esc(p.reason)}</div>` : ""}
+    <details class="small"><summary class="muted">Exactly what would be done</summary><pre class="sent-pre">${LG.esc(JSON.stringify(p.params, null, 2))}</pre></details>
+    <div class="proposal-act">${done}</div></div>`;
+}
+async function decide(callId, approve, btn) {
+  btn.closest(".proposal-act").querySelectorAll("button").forEach(b => b.disabled = true);
+  try { await LG.api("/api/ai/actions", { method: "POST", body: { chat_id: chatId, call_id: callId, approve } }); }
+  catch (e) { alert(e.message); }
+  const c = await LG.api(`/api/ai/chats/${chatId}`);
+  const top = msgsEl.scrollTop;
+  convo = c.messages; renderMessages(convo); msgsEl.scrollTop = top;
 }
 let selecting = false, chatList = [];
 const picked = new Set();

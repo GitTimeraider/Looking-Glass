@@ -308,6 +308,61 @@ const LG = {
     return LG.charts[id];
   },
   qs() { return Object.fromEntries(new URLSearchParams(location.search)); },
+  /** Tabs: <div class="tabs" id=...><button data-t="x">, sections <section data-s="x">. The tab is kept in the URL hash. */
+  tabs(id, onShow) {
+    const bar = document.getElementById(id), btns = [...bar.querySelectorAll("button[data-t]")];
+    const show = t => {
+      if (!btns.some(b => b.dataset.t === t)) t = btns[0].dataset.t;
+      btns.forEach(b => b.classList.toggle("on", b.dataset.t === t));
+      document.querySelectorAll("section[data-s]").forEach(x => { x.hidden = x.dataset.s !== t; });
+      history.replaceState(null, "", location.pathname + location.search + "#" + t);
+      if (onShow) onShow(t);
+    };
+    btns.forEach(b => b.onclick = () => show(b.dataset.t));
+    show(location.hash.slice(1));
+    return show;
+  },
+  /** "Run now" of a periodic check (checks.py), then reload after a moment. */
+  async runCheck(name, btn, reload) {
+    if (btn) btn.disabled = true;
+    try { await LG.api(`/api/checks/${name}/run`, { method: "POST" }); } catch (e) { alert(e.message); }
+    setTimeout(() => { if (btn) btn.disabled = false; if (reload) reload(); }, 15000);
+  },
+  kpi(l, v, c = "") { return `<div class="card kpi ${c}"><div class="v">${v}</div><div class="l">${LG.esc(l)}</div></div>`; },
+  /** Command palette (Ctrl+K, or "/" outside a text field): /api/search groups, arrow keys + Enter. */
+  palette_init() {
+    const dlg = document.getElementById("pal"), inp = document.getElementById("pal-q"), list = document.getElementById("pal-list");
+    if (!dlg) return;
+    let items = [], at = 0, seq = 0, timer = null;
+    const draw = groups => {
+      items = []; at = 0;
+      list.innerHTML = groups.map(g => `<div class="pal-g">${LG.esc(g.label)}</div>` + g.items.map(i => {
+        items.push(i);
+        return `<a class="pal-i" href="${LG.esc(i.href)}" data-i="${items.length - 1}"><span>${LG.esc(i.title)}</span>${i.sub ? `<span class="muted small">${LG.esc(i.sub)}</span>` : ""}</a>`;
+      }).join("")).join("") || `<div class="empty">Nothing found.</div>`;
+      mark();
+    };
+    const mark = () => list.querySelectorAll(".pal-i").forEach(a => { const on = Number(a.dataset.i) === at; a.classList.toggle("on", on); if (on) a.scrollIntoView({ block: "nearest" }); });
+    const ask = async () => {
+      const my = ++seq;
+      try { const r = await LG.api("/api/search?q=" + encodeURIComponent(inp.value)); if (my === seq) draw(r.groups); }
+      catch (e) { if (my === seq) list.innerHTML = `<div class="empty">${LG.esc(e.message)}</div>`; }
+    };
+    const open = () => { if (dlg.open) return; inp.value = ""; dlg.showModal(); ask(); inp.focus(); };
+    inp.oninput = () => { clearTimeout(timer); timer = setTimeout(ask, 120); };
+    inp.onkeydown = e => {
+      if (e.key === "ArrowDown") { at = Math.min(items.length - 1, at + 1); mark(); e.preventDefault(); }
+      else if (e.key === "ArrowUp") { at = Math.max(0, at - 1); mark(); e.preventDefault(); }
+      else if (e.key === "Enter" && items[at]) { location.href = items[at].href; e.preventDefault(); }
+    };
+    dlg.addEventListener("click", e => { if (e.target === dlg) dlg.close(); });
+    const btn = document.getElementById("pal-open"); if (btn) btn.onclick = open;
+    document.addEventListener("keydown", e => {
+      const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || "") || (e.target && e.target.isContentEditable);
+      if ((e.key === "k" || e.key === "K") && (e.ctrlKey || e.metaKey)) { e.preventDefault(); open(); }
+      else if (e.key === "/" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); open(); }
+    });
+  },
   seg(el, value, onChange) {
     el.querySelectorAll("button").forEach(b => {
       b.classList.toggle("on", b.dataset.v === String(value));

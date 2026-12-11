@@ -102,3 +102,113 @@ def test_block_sync_expiry_and_auto(monkeypatch):
             await db.close()
 
     asyncio.run(main())
+
+
+def test_targets_and_crowdsec_payload():
+    from datetime import datetime, timedelta, timezone
+    s = settings()
+    assert blocking.targets(s) == ["opnsense"] and blocking.configured(s)
+    s = settings(block_targets="unifi, crowdsec", crowdsec_lapi_url="http://cs:8080", crowdsec_lapi_machine="lg",
+                 crowdsec_lapi_password="p")
+    assert blocking.targets(s) == ["crowdsec", "unifi"]
+    assert not blocking.uses_alias(s) and blocking.configured(s)  # CrowdSec alone is enough
+    assert not blocking.configured(settings(block_targets="crowdsec"))  # no machine login
+    # CrowdSec only for internet addresses that are blocked; UniFi only with a MAC
+    assert blocking.extra_targets(s, {"ip": "203.0.113.7", "kind": "block", "mac": None}) == ["crowdsec"]
+    assert blocking.extra_targets(s, {"ip": "192.168.1.50", "kind": "quarantine", "mac": "aa:bb:cc:00:11:22"}) == ["unifi"]
+    assert blocking.extra_targets(s, {"ip": "192.168.1.50", "kind": "block", "mac": None}) == []
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    assert blocking.crowdsec_duration(None) == "87600h"
+    assert blocking.crowdsec_duration(now + timedelta(hours=2), now) == "7200s"
+    a = blocking.crowdsec_alert("203.0.113.0/24", "7200s", "ban", "alert #4", now)
+    d = a["decisions"][0]
+    assert d == {"duration": "7200s", "scope": "Range", "value": "203.0.113.0/24", "type": "ban",
+                 "scenario": "lookingglass/block", "origin": "lookingglass"}
+    assert a["source"]["range"] == "203.0.113.0/24" and a["source"]["ip"] == "" and a["remediation"] is True
+    # every field CrowdSec's model marks as required is there
+    assert {"capacity", "events", "events_count", "leakspeed", "message", "scenario", "scenario_hash",
+            "scenario_version", "simulated", "source", "start_at", "stop_at"} <= a.keys()
+    assert blocking.never_quarantine(settings(quarantine_never="192.168.1.0/28, AA-BB-CC-00-11-22"), "192.168.1.5", None)
+    assert blocking.never_quarantine(settings(quarantine_never="AA-BB-CC-00-11-22"), "192.168.9.9", "aa:bb:cc:00:11:22")
+    assert not blocking.never_quarantine(settings(quarantine_never="192.168.1.5"), "192.168.1.6", None)
+
+
+class FakeExtra:
+    calls: list = []
+    fail: set = set()
+
+    def __init__(self, s):
+        pass
+
+    async def close(self):
+        pass
+
+    async def add(self, target, row):
+        if target in FakeExtra.fail:
+            raise blocking.BlockError(f"{target} is down")
+        FakeExtra.calls.append(("add", target, row["ip"]))
+
+    async def delete(self, target, row):
+        FakeExtra.calls.append(("delete", target, row["ip"]))
+
+
+@pytest.mark.skipif(not DSN, reason="TEST_DATABASE_URL not set")
+def test_quarantine_and_extra_targets(monkeypatch):
+    monkeypatch.setattr(blocking, "Alias", FakeAlias)
+    monkeypatch.setattr(blocking, "Extra", FakeExtra)
+    FakeAlias.table, FakeAlias.calls, FakeExtra.calls, FakeExtra.fail = set(), [], [], {"crowdsec"}
+
+    async def main():
+        await db.connect(DSN)
+        try:
+            pool = db.pool()
+            await pool.execute("TRUNCATE blocks, alerts, snapshots")
+            await pool.execute("DELETE FROM devices WHERE mac = 'aa:bb:cc:00:11:22'")
+            await pool.execute("INSERT INTO devices (mac, ip, hostname) VALUES ('aa:bb:cc:00:11:22', '192.168.1.50', 'cam')")
+            s = settings(block_targets="opnsense, crowdsec, unifi", crowdsec_lapi_url="http://cs:8080",
+                         crowdsec_lapi_machine="lg", crowdsec_lapi_password="p", unifi_url="https://u", unifi_api_key="k")
+            with pytest.raises(blocking.BlockError, match="not set up"):
+                await blocking.create(s, "192.168.1.50", 0, kind="quarantine")
+            s.quarantine_alias = "LG_quarantine"
+            with pytest.raises(blocking.BlockError, match="not an internal"):
+                await blocking.create(s, "203.0.113.7", 0, kind="quarantine")
+            s.quarantine_never = "192.168.1.50"
+            with pytest.raises(blocking.BlockError, match="Never quarantine"):
+                await blocking.create(s, "192.168.1.50", 0, kind="quarantine")
+            s.quarantine_never = ""
+            q = await blocking.create(s, "192.168.1.50", 0, "test", by="me", kind="quarantine")
+            assert q["kind"] == "quarantine" and q["mac"] == "aa:bb:cc:00:11:22" and q["in_alias"]
+            assert q["targets"]["unifi"]["ok"] and "crowdsec" not in q["targets"]
+            assert ("add", "unifi", "192.168.1.50") in FakeExtra.calls
+            # an internet block: CrowdSec fails now, the sync tries again
+            b = await blocking.create(s, "203.0.113.7", 2, "test", by="me")
+            assert b["targets"]["crowdsec"]["ok"] is False and "down" in b["targets"]["crowdsec"]["error"]
+            st = await blocking.sync_once(s, FakeAlias(s))
+            assert st["targets"]["crowdsec"] == {"active": 1, "failed": 1, "error": "crowdsec is down"}
+            assert st["quarantine"]["alias"] == "LG_quarantine"
+            FakeExtra.fail = set()
+            st = await blocking.sync_once(s, FakeAlias(s))
+            assert st["targets"]["crowdsec"] == {"active": 1, "failed": 0}
+            assert ("add", "crowdsec", "203.0.113.7") in FakeExtra.calls
+            n = len(FakeExtra.calls)
+            await blocking.sync_once(s, FakeAlias(s))
+            assert len(FakeExtra.calls) == n  # nothing to do: no calls
+            out = await blocking.remove(s, b["id"], by="me")
+            assert out["targets"]["crowdsec"]["removed"] and ("delete", "crowdsec", "203.0.113.7") in FakeExtra.calls
+            out = await blocking.remove(s, q["id"], by="me")
+            assert ("delete", "unifi", "192.168.1.50") in FakeExtra.calls and out["status"] == "removed"
+            # automatic quarantine: only internal sources, only the listed rules
+            s.quarantine_auto, s.quarantine_auto_rules = True, "attack_chain"
+            await pool.execute(
+                "INSERT INTO alerts (rule, severity, title, fingerprint, src_ip) VALUES "
+                "('attack_chain', 'critical', 'chain', 'q1', '192.168.1.50'), "
+                "('port_scan', 'critical', 'scan', 'q2', '192.168.1.51'), "
+                "('attack_chain', 'critical', 'chain', 'q3', '203.0.113.99')")
+            assert await blocking.auto_quarantine(s) == ["192.168.1.50"]
+            assert await blocking.auto_quarantine(s) == []
+            await pool.execute("TRUNCATE blocks, alerts")
+            await pool.execute("DELETE FROM devices WHERE mac = 'aa:bb:cc:00:11:22'")
+        finally:
+            await db.close()
+
+    asyncio.run(main())

@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block body %}
+<header class="top"><h1>Custom rules</h1><button id="new">New rule</button></header>
+<div class="card warn-box" id="off" hidden>Custom rules are paused: <a href="/settings#custom">Settings › Custom rules &amp; ATT&amp;CK</a>.</div>
+<p class="small muted">Your own detections: an Event search plus a count. "More than <b>N</b> matching events (or different ports,
+  destinations, users …) within <b>M</b> minutes per source address" raises an alert of rule <span class="mono">custom_rule</span> with
+  your title and severity. The conditions use the same fields and syntax as <a href="/events">Event search</a> - try them there first.</p>
+<div class="card"><div id="list"></div></div>
+<dialog id="dlg" class="dlg" style="width:min(860px, calc(100vw - 32px))">
+  <div class="dlg-head"><h3 id="dlg-title">Rule</h3><button class="secondary" id="dlg-close">Close</button></div>
+  <form id="f" onsubmit="return false">
+    <div class="form-grid">
+      <label class="wide">Name <input name="name" required placeholder="Many SSH attempts from inside"></label>
+      <label class="wide">What it means / what to do (shown in the alert) <textarea name="description" rows="2"></textarea></label>
+    </div>
+    <h4 class="lim-group">Which events <span class="small muted">every filled field must match - same as Event search</span></h4>
+    <div class="form-grid">
+      <label>Source <select name="f_source"><option value="">any</option>{% for s in ["firewall","nginx","unbound","crowdsec","suricata","qfeeds","auth","vpn","dhcp","system","unraid","docker"] %}<option>{{ s }}</option>{% endfor %}</select></label>
+      <label>Action <input name="f_action" placeholder="block  ·  pass  ·  login_failed  ·  http_4*"></label>
+      <label>Text in the message <input name="f_q" placeholder="invalid user"></label>
+      <label>Source address / network <input name="f_src" placeholder="192.168.20.0/24"></label>
+      <label>Destination address / network <input name="f_dst"></label>
+      <label>Destination ports <input name="f_dport" placeholder="22, 3389, 5900-5910"></label>
+      <label>Source is <select name="f_src_scope"><option value="">anywhere</option><option value="local">local (your network)</option><option value="public">public (internet)</option></select></label>
+      <label>Direction <select name="f_direction"><option value="">any</option><option>in</option><option>out</option></select></label>
+      <label>Protocol <input name="f_proto" placeholder="tcp"></label>
+      <label>Interface <input name="f_iface" placeholder="WAN"></label>
+      <label>Program <input name="f_program" placeholder="sshd"></label>
+      <label>Host <input name="f_host"></label>
+      <label>Domain <input name="f_domain"></label>
+      <label>User <input name="f_user"></label>
+      <label>Source country <input name="f_country" placeholder="CN"></label>
+      <label>Only devices with tag <input name="tags" placeholder="iot, kids"></label>
+    </div>
+    <h4 class="lim-group">When to alert</h4>
+    <div class="form-grid">
+      <label>Count <select name="count_of"></select></label>
+      <label>At least <input name="threshold" type="number" min="1" value="10"></label>
+      <label>Within (minutes) <input name="window_min" type="number" min="1" max="10080" value="10"></label>
+      <label>Per <select name="group_by"></select></label>
+      <label>Severity <select name="severity"><option>info</option><option>low</option><option selected>medium</option><option>high</option><option>critical</option></select></label>
+      <label title="The same group alerts again at most once per this many minutes">Alert again after (minutes) <input name="cooldown_min" type="number" min="1" max="10080" value="60"></label>
+      <label class="wide">Alert title <span class="muted">(optional - {key} = the address / user, {count}, {name}, {window})</span> <input name="title" placeholder="{count} SSH attempts from {key}"></label>
+      <label class="wide">ATT&amp;CK technique <span class="muted">(optional, places it on the matrix)</span> <input name="mitre" placeholder="T1110 Brute Force @ credential-access"></label>
+      <label class="chk"><input type="checkbox" name="enabled" checked> Enabled</label>
+    </div>
+    <div class="small err" id="err"></div>
+    <div class="lim-actions"><button type="submit">Save</button> <button type="button" class="secondary" id="try">Try it on the last 24 hours</button></div>
+    <div id="preview" class="small" style="margin-top:10px"></div>
+  </form>
+</dialog>
+{% endblock %}
+{% block scripts %}
+<script>
+let data = null, editing = null;
+const f = document.getElementById("f"), dlg = document.getElementById("dlg");
+const FK = ["source", "action", "q", "src", "dst", "dport", "src_scope", "direction", "proto", "iface", "program", "host", "domain", "user", "country"];
+function values() {
+  const filter = {}; FK.forEach(k => { const v = f["f_" + k].value.trim(); if (v) filter[k] = v; });
+  return { name: f.name.value, description: f.description.value, filter, tags: f.tags.value, count_of: f.count_of.value, threshold: f.threshold.value,
+    window_min: f.window_min.value, group_by: f.group_by.value, severity: f.severity.value, cooldown_min: f.cooldown_min.value, title: f.title.value,
+    mitre: f.mitre.value, enabled: f.enabled.checked };
+}
+function open(r) {
+  editing = r && r.id ? r.id : null; f.reset();
+  document.getElementById("dlg-title").textContent = editing ? "Edit rule" : "New rule";
+  document.getElementById("err").textContent = ""; document.getElementById("preview").innerHTML = "";
+  if (r) {
+    ["name", "description", "tags", "count_of", "threshold", "window_min", "group_by", "severity", "cooldown_min", "title", "mitre"].forEach(k => { if (r[k] != null) f[k].value = r[k]; });
+    f.enabled.checked = r.enabled !== false;
+    FK.forEach(k => { f["f_" + k].value = (r.filter || {})[k] || ""; });
+  }
+  dlg.showModal();
+}
+async function load() {
+  data = await LG.api("/api/custom-rules");
+  document.getElementById("off").hidden = data.enabled;
+  if (!f.count_of.options.length) {
+    f.count_of.innerHTML = Object.entries(data.counts).map(([k, v]) => `<option value="${k}">${LG.esc(v)}</option>`).join("");
+    f.group_by.innerHTML = Object.entries(data.groups).map(([k, v]) => `<option value="${k}">${LG.esc(v)}</option>`).join("");
+  }
+  LG.table("#list", [
+    { k: "enabled", l: "On", f: (v, r) => `<input type="checkbox" data-on="${r.id}" ${v ? "checked" : ""} title="Enabled">` },
+    { k: "name", l: "Rule", s: true, f: (v, r) => `<b id="${r.id}">${LG.esc(v)}</b><div class="small muted">${Object.entries(r.filter || {}).map(([k, x]) => `${LG.esc(k)}=${LG.esc(x)}`).join(" · ")}${r.tags ? " · tag " + LG.esc(r.tags) : ""}</div>${r.last_error ? `<div class="small err">${LG.esc(r.last_error)}</div>` : ""}` },
+    { k: "threshold", l: "Alert when", f: (v, r) => `≥ ${LG.num(v)} ${LG.esc(data.counts[r.count_of])} in ${r.window_min} min, per ${LG.esc(data.groups[r.group_by])}` },
+    { k: "severity", l: "Severity", s: true, f: v => LG.sev(v) },
+    { k: "hits", l: "Alerts", num: true, s: true }, { k: "last_hit", l: "Last", s: true, f: v => v ? LG.ago(v) : "" },
+    { k: "id", l: "", f: v => `<button class="secondary small" data-edit="${v}">Edit</button> <button class="secondary small" data-copy="${v}">Copy</button> <button class="secondary small" data-del="${v}">Delete</button>` },
+  ], data.rules, "No rules yet. Press New rule - or start from an Event search: the conditions are the same.");
+  const by = id => data.rules.find(r => r.id === Number(id));
+  document.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => open(by(b.dataset.edit)));
+  document.querySelectorAll("[data-copy]").forEach(b => b.onclick = () => open({ ...by(b.dataset.copy), id: null, name: by(b.dataset.copy).name + " (copy)" }));
+  document.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => { if (confirm(`Delete the rule “${by(b.dataset.del).name}”? Its alerts stay.`)) { await LG.api(`/api/custom-rules/${b.dataset.del}`, { method: "DELETE" }); load(); } });
+  document.querySelectorAll("[data-on]").forEach(c => c.onchange = () => LG.api(`/api/custom-rules/${c.dataset.on}/enabled`, { method: "POST", body: { enabled: c.checked } }));
+}
+f.onsubmit = async () => {
+  try { await LG.api(editing ? `/api/custom-rules/${editing}` : "/api/custom-rules", { method: editing ? "PUT" : "POST", body: values() }); dlg.close(); load(); }
+  catch (e) { document.getElementById("err").textContent = e.message; }
+};
+document.getElementById("try").onclick = async () => {
+  const box = document.getElementById("preview"); box.textContent = "Searching…"; document.getElementById("err").textContent = "";
+  try {
+    const p = await LG.api("/api/custom-rules/preview", { method: "POST", body: values() });
+    const t = rows => rows.length ? `<table><tbody>${rows.map(r => `<tr><td class="mono">${LG.esc(r.k || "(all)")}</td><td class="num"><b>${LG.num(r.n)}</b> ${LG.esc(p.what)}</td><td class="num muted">${LG.num(r.events)} events</td></tr>`).join("")}</tbody></table>` : `<span class="muted">none</span>`;
+    box.innerHTML = `<b>Over the limit right now</b> (would alert): ${t(p.now)}<br><b>Biggest groups of the last ${p.hours} hours</b> (whole period, to pick a sensible limit): ${t(p.top)}`;
+  } catch (e) { box.textContent = ""; document.getElementById("err").textContent = e.message; }
+};
+document.getElementById("new").onclick = () => {
+  const q = LG.qs(), filter = {}; FK.forEach(k => { if (q[k]) filter[k] = q[k]; });
+  open(Object.keys(filter).length ? { filter, name: "" } : null);
+};
+document.getElementById("dlg-close").onclick = () => dlg.close();
+load().then(() => { if (LG.qs().new) document.getElementById("new").click(); });
+</script>
+{% endblock %}

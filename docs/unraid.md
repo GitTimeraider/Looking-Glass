@@ -112,7 +112,8 @@ metrics, no alerts.
 What is inside the image of every container on your Unraid servers: operating system packages (deb / rpm / apk),
 libraries, language packages (PHP Composer, Python, npm, Go modules, Java…) and the programs they are built into.
 Read with [Syft](https://github.com/anchore/syft), which is included in the Looking Glass image. It only lists the
-parts - there is no vulnerability checking.
+parts; checking them for known vulnerabilities is a separate switch:
+[Security checks › Container vulnerabilities](security-checks.md#container-vulnerabilities-cves).
 
 **Set it up**
 
@@ -172,7 +173,9 @@ processor your server has) and also reads images you built yourself, which are i
   image to read it - the same registries Unraid pulls the images from. With **Registry login** set, it logs in
   there (Docker Hub limits anonymous pulls; private registries need a login).
 
-Nothing else: no vulnerability or package databases, and Syft's own update check is switched off. With source
+Nothing else: no package databases, and Syft's own update check is switched off. (Only when you switch on
+*Settings › Container vulnerabilities*, Grype downloads its vulnerability database - see
+[Security checks](security-checks.md#container-vulnerabilities-cves).) With source
 *docker* nothing goes to the internet at all; switched off, it makes no connections.
 
 **Other settings** under *Container packages*: **Containers / images not to read** (names or images, `*` as
@@ -181,3 +184,13 @@ wildcard), **Syft program** (included; change only to use another one), **Extra 
 image** (default 30 minutes).
 
 The package lists are kept in `/data/packages` (one small file per image).
+
+## Container security (Unraid › Vulnerabilities, Container changes)
+
+Two more tabs on the Unraid page (**Looking Glass web UI** › *Systems & devices › Unraid*):
+
+* **Vulnerabilities** - known vulnerabilities (CVEs) in the packages listed above, only those that match the image's
+  own operating system and are really in the running image;
+* **Container changes** - a container that became privileged, got a new port, mount or image.
+
+Both are described, with every setting, in [Security checks](security-checks.md).

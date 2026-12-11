@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% block body %}
+<header class="top">
+  <h1 id="name">Device</h1>
+  <div class="seg" id="days"><button data-v="1">24h</button><button data-v="7">7d</button><button data-v="30">30d</button><button data-v="90">90d</button></div>
+</header>
+<div class="filters small" id="links"></div>
+<div class="card warn-box" id="err" hidden></div>
+<div class="grid kpis" id="kpis"></div>
+<div class="grid g2" style="margin-top:14px">
+  <div class="card"><h3>About this device</h3><div id="about"></div>
+    <form id="edit" class="dev-edit" onsubmit="return false" hidden>
+      <label>Your own name <input name="hostname" placeholder="empty = the automatic name (DHCP / DNS)"></label>
+      <label>Tags <input name="tags" placeholder="kids, iot, servers - separated by commas"></label>
+      <label>Notes <textarea name="notes" rows="2"></textarea></label>
+      <label class="chk"><input type="checkbox" name="trusted"> Trusted (a device you know)</label>
+      <div><button type="submit">Save</button> <span class="small" id="edit-msg"></span></div>
+    </form>
+  </div>
+  <div class="card"><h3>Risk score <span class="muted small" id="risk-now"></span></h3>
+    <div class="chart-box sm" data-empty="No risk points in the last 90 days"><canvas id="c-risk"></canvas></div>
+    <div id="risk-parts" class="small"></div></div>
+</div>
+<div class="grid g2" style="margin-top:14px">
+  <div class="card"><h3>Activity <span class="muted small">events per hour, blocked in red</span></h3><div class="chart-box sm"><canvas id="c-act"></canvas></div></div>
+  <div class="card"><h3>Upload / download per day <span class="muted small">UniFi counters, 30 days</span></h3>
+    <div class="chart-box sm" data-empty="No traffic counters for this device (needs UniFi and Settings › Upload volume)"><canvas id="c-traffic"></canvas></div></div>
+</div>
+<div class="card" style="margin-top:14px"><h3>Alerts <span class="muted small">last 90 days, open first</span></h3><div id="alerts"></div></div>
+<div class="grid g2" style="margin-top:14px">
+  <div class="card"><h3>Talks to (destinations)</h3><div id="dest"></div></div>
+  <div class="card"><h3>Domains it looks up</h3><div id="domains"></div></div>
+  <div class="card"><h3>Ports it uses</h3><div id="ports"></div></div>
+  <div class="card"><h3>Countries it reaches</h3><div id="countries"></div></div>
+  <div class="card"><h3>Who connects to it</h3><div id="inbound"></div></div>
+  <div class="card"><h3>Learned as normal</h3><div id="learned"></div></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const q = LG.qs();
+let days = Number(q.days) || 7, d = null;
+const kpi = (l, v, c = "") => `<div class="card kpi ${c}"><div class="v">${v}</div><div class="l">${LG.esc(l)}</div></div>`;
+const row = (l, v) => v ? `<span class="muted">${LG.esc(l)}</span><span>${v}</span>` : "";
+LG.seg(document.getElementById("days"), String(days), v => { days = Number(v); load(); });
+async function load() {
+  const err = document.getElementById("err");
+  let x;
+  try { x = await LG.api("/api/device?" + new URLSearchParams({ ...(q.mac ? { mac: q.mac } : { ip: q.ip || "" }), days })); }
+  catch (e) { err.hidden = false; err.textContent = e.message; return; }
+  err.hidden = true; d = x.device;
+  const name = d.hostname || d.ip || d.mac, ip = d.ip, enc = encodeURIComponent;
+  document.getElementById("name").innerHTML = `${d.unknown ? "" : `<span class="dot ${d.online ? "ok" : ""}" title="${d.online ? "online" : "offline"}"></span> `}${LG.esc(name)}`;
+  document.title = name + " · Device";
+  const ips = (d.ips || []).join(",");
+  document.getElementById("links").innerHTML = [
+    `<a class="btn secondary" href="/devices">‹ All devices</a>`,
+    ips && `<a class="btn secondary" href="/events?ip=${enc(ips)}&hours=${days * 24}">Events</a>`,
+    `<a class="btn secondary" href="/timeline?${d.mac ? "mac=" + enc(d.mac) : "ip=" + enc(ip)}&hours=${Math.min(days * 24, 168)}">Timeline</a>`,
+    ips && `<a class="btn secondary" href="/snooze?${new URLSearchParams({ ip: (d.ips || []).join(", "), name: "Maintenance " + name })}">Snooze its alerts</a>`,
+    d.mac && `<a class="btn secondary" href="/devices?settings=${enc(d.mac)}" title="This device's own alert settings: type, limits, upload volume">Device settings ⚙</a>`,
+    (d.mac || ip) && `<a class="btn secondary" href="/reports?scope=${enc("device:" + (d.mac || ip))}" title="A report about this device alone: Tools › Reports › Report for">Report…</a>`,
+    ip && `<a class="btn secondary" href="/blocks?ip=${enc(ip)}&kind=quarantine" title="Cut this device off: Detection &amp; response › Blocked addresses, with Quarantine chosen (needs the quarantine alias of Settings › Blocking)">Quarantine…</a>`,
+    ip && {{ 'true' if ai_enabled else 'false' }} && `<a class="btn secondary" href="/ai?q=${enc("What do you know about the device " + name + " (" + ip + ")? Anything suspicious in the last " + days + " days?")}">Ask the AI analyst</a>`,
+  ].filter(Boolean).join(" ");
+  const c = x.counts || {}, open = x.alerts.filter(a => a.status === "open").length, r = x.risk;
+  document.getElementById("kpis").innerHTML = kpi(`Events (${days}d)`, LG.num(c.events)) + kpi("Blocked", LG.num(c.blocked), c.blocked ? "warn" : "") +
+    kpi("DNS lookups", LG.num(c.dns)) + kpi("Destinations", LG.num(c.destinations)) + kpi("Open alerts", open, open ? "bad" : "ok") +
+    kpi("Risk score", r ? Math.round(r.score) : "–", r && x.risk_threshold && r.score >= x.risk_threshold ? "bad" : "");
+  document.getElementById("about").innerHTML = d.unknown
+    ? `<p class="muted">This address is not in the device list (an internet address, or a network Looking Glass does not see ARP / DHCP of). The figures below come from its events.</p>`
+    : `<div class="kv">${row("Address", [d.ip, ...(d.ips || []).filter(i => i !== d.ip)].filter(Boolean).map(LG.ip).join(" "))}
+      ${row("MAC", LG.mac(d.mac.startsWith("if:") ? d.hwaddr : d.mac))}${row("Vendor", LG.esc(d.vendor || ""))}
+      ${row("Type", LG.esc(d.device_type || ""))}${row("Tags", (d.tags || []).map(t => `<a class="pill tag" href="/devices?tag=${enc(t)}">#${LG.esc(t)}</a>`).join(" "))}
+      ${row("Interface", LG.esc(d.interface || ""))}${row("Connected to", d.conn_where ? `${LG.esc(d.conn_where)}${d.conn_signal ? ` <span class="muted">${d.conn_signal} dBm</span>` : ""}` : "")}
+      ${row("Lease", LG.esc([d.lease_type, d.lease_expires].filter(Boolean).join(" · ")))}
+      ${row("Seen", `${LG.ago(d.last_seen)} <span class="muted">· first ${LG.esc(LG.time(d.first_seen))}</span>`)}
+      ${row("Own settings", Object.keys(d.limits || {}).length ? LG.esc(Object.entries(d.limits).filter(([k]) => typeof d.limits[k] !== "object").map(([k, v]) => `${k}: ${v}`).join(", ")) : "")}
+      ${row("Blocked now", (x.blocks || []).map(b => `<a href="/blocks">${LG.esc(b.ip)}</a> <span class="muted">${LG.esc(b.kind || "")}</span>`).join(", "))}</div>`;
+  const f = document.getElementById("edit");
+  f.hidden = !!d.unknown;
+  if (!d.unknown && !f.dataset.init) {
+    f.hostname.value = d.name_source === "manual" ? d.hostname || "" : ""; f.tags.value = (d.tags || []).join(", ");
+    f.notes.value = d.notes || ""; f.trusted.checked = !!d.trusted; f.dataset.init = 1;
+  }
+  document.getElementById("risk-now").textContent = r ? `now ${Math.round(r.score)}${x.risk_threshold ? ` · alert from ${x.risk_threshold}` : ""}` : "";
+  const rh = x.risk_history || [], box = document.getElementById("c-risk").parentElement;
+  box.classList.toggle("nodata", !rh.length);
+  if (rh.length) LG.lineChart("c-risk", { "Risk score": rh.map(p => [p.day, Number(p.score)]) }, { hours: 24 * 90, min: 0 });
+  const parts = r && r.parts ? Object.entries(r.parts).sort((a, b) => (b[1][0] ?? b[1]) - (a[1][0] ?? a[1])).slice(0, 6) : [];
+  document.getElementById("risk-parts").innerHTML = parts.length ? "Made of: " + parts.map(([k, v]) => `<span class="pill">${LG.esc(k)} ${Math.round(Array.isArray(v) ? v[0] : v)}</span>`).join(" ") : "";
+  LG.lineChart("c-act", { Events: x.activity.map(p => [p.t, p.events]), Blocked: x.activity.map(p => [p.t, p.blocked]) }, { hours: days * 24, min: 0 });
+  const tb = document.getElementById("c-traffic").parentElement;
+  tb.classList.toggle("nodata", !x.traffic.length);
+  if (x.traffic.length) LG.lineChart("c-traffic", { "Upload (MB)": x.traffic.map(p => [p.day, Math.round(p.up / 1e6)]),
+    "Download (MB)": x.traffic.map(p => [p.day, Math.round(p.down / 1e6)]) }, { hours: 720, min: 0, step: true });
+  LG.table("#alerts", [
+    { k: "id", l: "#", f: v => `<a href="/alerts?status=all#${v}">#${v}</a>` },
+    { k: "severity", l: "Severity", s: true, f: v => LG.sev(v) },
+    { k: "title", l: "Alert" }, { k: "status", l: "Status", s: true },
+    { k: "count", l: "Times", num: true }, { k: "last_seen", l: "Last seen", s: true, f: v => LG.esc(LG.time(v)) },
+  ], x.alerts, "No alerts about this device in the last 90 days.");
+  const ev = extra => `/events?${new URLSearchParams({ src: (d.ips || []).join(","), hours: days * 24, ...extra })}`;
+  LG.table("#dest", [
+    { k: "ip", l: "Address", f: (v, r) => `${LG.flag(r.country)} <a class="mono" href="${ev({ dst: v })}">${LG.esc(v)}</a>` },
+    { k: "n", l: "Events", num: true, s: true }, { k: "blocked", l: "Blocked", num: true, s: true },
+    { k: "last", l: "Last", f: v => LG.ago(v) }], x.destinations, "Nothing in this period.");
+  LG.table("#domains", [{ k: "domain", l: "Domain", f: v => `<a href="${ev({ domain: v })}">${LG.esc(v)}</a>` }, { k: "n", l: "Lookups", num: true, s: true },
+    { k: "last", l: "Last", f: v => LG.ago(v) }], x.domains, "No DNS lookups seen (needs Unbound query logging).");
+  LG.table("#ports", [{ k: "port", l: "Port", f: (v, r) => `<a href="${ev({ dport: v })}">${v}</a> <span class="muted small">${LG.esc(r.proto || "")}</span>` },
+    { k: "n", l: "Events", num: true, s: true }, { k: "blocked", l: "Blocked", num: true, s: true }], x.ports, "Nothing in this period.");
+  LG.table("#countries", [{ k: "country", l: "Country", f: v => `${LG.flag(v)} ${LG.esc(v)}` }, { k: "n", l: "Events", num: true, s: true }], x.countries, "Nothing in this period.");
+  LG.table("#inbound", [{ k: "ip", l: "From", f: (v, r) => `${LG.flag(r.country)} ${LG.ip(v)}` }, { k: "n", l: "Events", num: true, s: true },
+    { k: "blocked", l: "Blocked", num: true, s: true }], x.inbound, "Nothing in this period.");
+  LG.table("#learned", [{ k: "kind", l: "What" }, { k: "n", l: "Items", num: true }, { k: "since", l: "Learning since", f: v => LG.esc(LG.time(v)) }],
+    x.learned, "Nothing learned yet (Settings › Behaviour & ML).");
+}
+document.getElementById("edit").onsubmit = async () => {
+  const f = document.getElementById("edit"), msg = document.getElementById("edit-msg");
+  try {
+    await LG.api(`/api/devices/${encodeURIComponent(d.mac)}`, { method: "POST", body: { hostname: f.hostname.value, tags: f.tags.value, notes: f.notes.value, trusted: f.trusted.checked } });
+    msg.className = "small ok-msg"; msg.textContent = "Saved."; delete f.dataset.init; load();
+  } catch (e) { msg.className = "small err"; msg.textContent = e.message; }
+};
+load(); LG.autoRefresh(load, 120000);
+</script>
+{% endblock %}

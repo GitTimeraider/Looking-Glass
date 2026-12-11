@@ -28,7 +28,11 @@ def register(app: FastAPI, settings: Settings) -> None:
     @app.get("/api/blocks")
     async def blocks_list():
         out = await blocking.listing()
-        out["configured"] = bool(settings.block_alias.strip()) and settings.opnsense_enabled
+        out["configured"] = blocking.configured(settings)
+        out["places"] = blocking.targets(settings)
+        out["quarantine"] = {"on": blocking.uses_alias(settings, "quarantine"), "alias": str(settings.quarantine_alias).strip(),
+                             "hours": settings.quarantine_hours, "auto": settings.quarantine_auto,
+                             "severity": settings.quarantine_auto_severity}
         if isinstance(out["state"], dict) and out["state"].get("alias") != settings.block_alias.strip():
             out["state"] = None  # from before the alias was changed: the next sync (within a minute) tells
         out["alias"] = settings.block_alias.strip()
@@ -39,7 +43,9 @@ def register(app: FastAPI, settings: Settings) -> None:
     @app.post("/api/blocks")
     async def blocks_add(request: Request, payload: dict = Body(...)):
         try:
-            hours = float(payload.get("hours") if payload.get("hours") not in (None, "") else settings.block_hours)
+            kind = "quarantine" if payload.get("kind") == "quarantine" else "block"
+            default = settings.quarantine_hours if kind == "quarantine" else settings.block_hours
+            hours = float(payload.get("hours") if payload.get("hours") not in (None, "") else default)
         except (TypeError, ValueError) as exc:
             raise HTTPException(400, "the duration must be a number of hours") from exc
         if hours < 0 or hours > 24 * 365:
@@ -49,11 +55,11 @@ def register(app: FastAPI, settings: Settings) -> None:
         if aid and not reason:
             row = await db.pool().fetchrow("SELECT severity, title FROM alerts WHERE id = $1", int(aid))
             reason = f"alert #{aid}: [{row['severity']}] {row['title']}" if row else f"alert #{aid}"
-        request.state.audit = {"ip": str(payload.get("ip")), "hours": hours, **({"alert": int(aid)} if aid else {})}
+        request.state.audit = {"ip": str(payload.get("ip")), "hours": hours, "kind": kind, **({"alert": int(aid)} if aid else {})}
         try:
             return await blocking.create(settings, str(payload.get("ip") or ""), hours, reason, by=_user(request),
                                          alert_id=int(aid) if aid else None, client_ip=client_ip(request),
-                                         allow_internal=bool(payload.get("allow_internal")))
+                                         allow_internal=bool(payload.get("allow_internal")), kind=kind)
         except blocking.BlockError as exc:
             raise HTTPException(400, str(exc)) from exc
 

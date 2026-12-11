@@ -21,7 +21,7 @@ and does not need to be attached to the Backrest container.
 3. If the test cannot connect: Looking Glass must reach that address. In **Unraid › Docker** check the port mapping of
    the Backrest container, or put both containers on the same custom Docker network.
 
-What you get under **Infrastructure › Backups**:
+What you get under **Systems & devices › Backups**:
 
 * **Main** - every backup job of every backup tool (Backrest and Bichon): state (ok, warnings, failed,
   overdue, running), last and last successful run, next run, runs in the period, backups per day and the latest runs.
@@ -65,7 +65,7 @@ the next poll, and "new mails" per sync stays empty. A normal token of a user th
 history instead: every sync with its result, the new mails and the folders that failed. Looking Glass tries that on
 every poll and falls back to the metrics when the token may not.
 
-What you get under **Infrastructure › Backups**:
+What you get under **Systems & devices › Backups**:
 
 * **Main** - every syncing mail account and Bichon's own backup are jobs next to the Backrest plans.
 * **Bichon** - accounts, mails, attachments, mail storage and search-index size (and their growth over time), syncs,

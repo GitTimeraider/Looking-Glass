@@ -86,6 +86,11 @@ RULES: dict[str, list[tuple[str, str]]] = {
                ("unraid_container_unhealthy", "Container unhealthy"),
                ("unraid_container_errors", "Errors in a container log"), ("unraid_notification", "Unraid notification"),
                ("unraid_unreachable", "Server unreachable")],
+    "Container security": [("container_vuln", "Vulnerable packages in a container image"),
+                           ("container_drift", "Container setup changed"),
+                           ("container_new", "New container")],
+    "Traffic": [("upload_volume", "Device uploads far more than normal")],
+    "Custom rules": [("custom_rule", "Your own rules (Detection & response › Custom rules)")],
 }
 RULE_NAMES = {r for group in RULES.values() for r, _ in group}
 RULE_LABELS = {r: label for group in RULES.values() for r, label in group}
@@ -120,12 +125,38 @@ def clean(payload: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("Choose the severity these alerts should get.")
     if action != "severity":
         set_sev = None
-    if not (max_sev or rules or contains or nets or src_ports or dst_ports):
+    tags = ", ".join(clean_tags(payload.get("tags"))) or None
+    if not (max_sev or rules or contains or nets or src_ports or dst_ports or tags):
         raise ValueError("Fill in at least one condition - an empty filter would stop every alert.")
     return {"name": str(payload.get("name") or "").strip()[:100] or None, "enabled": bool(payload.get("enabled", True)),
             "max_severity": max_sev, "rules": rules, "contains": contains,
             "networks": ", ".join(str(n) for n in nets) or None, "action": action, "match_mode": match_mode,
-            "text_mode": text_mode, "set_severity": set_sev, "src_ports": src_ports, "dst_ports": dst_ports}
+            "text_mode": text_mode, "set_severity": set_sev, "src_ports": src_ports, "dst_ports": dst_ports, "tags": tags}
+
+
+def clean_tags(value: Any) -> list[str]:
+    """Device tags from a list or a comma separated text: lower case letters, digits, - and _ (at most 30 characters,
+    20 tags). Raises ValueError."""
+    import re
+    items = value if isinstance(value, (list, tuple)) else re.split(r"[,;\n]+", str(value or ""))
+    out: list[str] = []
+    for item in items:
+        t = str(item).strip().lower().replace(" ", "-")
+        if not t:
+            continue
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,29}", t):
+            raise ValueError(f"tag '{item}': use letters, digits, - and _ (at most 30 characters)")
+        if t not in out:
+            out.append(t)
+    if len(out) > 20:
+        raise ValueError("at most 20 tags")
+    return out
+
+
+def alert_tags(data: Any) -> list[str]:
+    """The device tags stored with an alert (data.tags)."""
+    t = data.get("tags") if isinstance(data, dict) else None
+    return [str(x) for x in t] if isinstance(t, list) else []
 
 
 def port_text(value: Any, label: str) -> str | None:
@@ -167,7 +198,8 @@ def parse_nets(value: Any) -> list[ipaddress._BaseNetwork]:
 
 
 def matches(f: dict[str, Any], rule: str, severity: str, title: str, description: str,
-            src_ip: str | None, dst_ip: str | None, ports: dict[str, Any] | None = None) -> bool:
+            src_ip: str | None, dst_ip: str | None, ports: dict[str, Any] | None = None,
+            tags: list[str] | None = None) -> bool:
     results: list[bool] = []  # one per filled-in condition
     if severity not in SEVERITIES:  # an alert stored with an unknown severity: compared as info
         severity = "info"
@@ -193,6 +225,8 @@ def matches(f: dict[str, Any], rule: str, severity: str, title: str, description
     for side in ("src", "dst"):
         if f.get(f"{side}_ports"):
             results.append(ports_match(f[f"{side}_ports"], ports, side))
+    if f.get("tags"):  # the device behind the alert has one of these tags
+        results.append(bool({t.strip() for t in str(f["tags"]).split(",") if t.strip()} & set(tags or ())))
     if not results:
         return False
     return any(results) if f.get("match_mode") == "any" else all(results)
@@ -214,7 +248,8 @@ async def _filters() -> list[dict[str, Any]]:
 
 
 async def check(rule: str, severity: str, title: str, description: str, src_ip: str | None,
-                dst_ip: str | None, kind: str = "mute", ports: dict[str, Any] | None = None) -> dict[str, Any] | None:
+                dst_ip: str | None, kind: str = "mute", ports: dict[str, Any] | None = None,
+                tags: list[str] | None = None) -> dict[str, Any] | None:
     """The first enabled filter of ``kind`` ("mute": suppress / close, "severity": change it) matching this alert
     (its hit counter is updated), or None."""
     try:
@@ -224,7 +259,7 @@ async def check(rule: str, severity: str, title: str, description: str, src_ip: 
     for f in filters:
         if (f["action"] == "severity") != (kind == "severity"):
             continue
-        if matches(f, rule, severity, title, description, src_ip, dst_ip, ports):
+        if matches(f, rule, severity, title, description, src_ip, dst_ip, ports, tags):
             await db.pool().execute("UPDATE alert_filters SET hits = hits + 1, last_hit = now() WHERE id = $1", f["id"])
             return f
     return None

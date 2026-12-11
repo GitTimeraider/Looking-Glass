@@ -528,3 +528,150 @@ CREATE TABLE IF NOT EXISTS audit_log (
     detail   JSONB
 );
 CREATE INDEX IF NOT EXISTS audit_log_ts_idx ON audit_log (ts DESC);
+
+-- ====================================================================================================================
+-- newer features (feature_config.py)
+-- ====================================================================================================================
+-- device tags (Devices › tags): free labels such as iot, kids, servers - usable in alert filters, notification rules,
+-- custom rules, reports, the maps and the "devices to leave out" lists (tag:name)
+ALTER TABLE devices ADD COLUMN IF NOT EXISTS tags TEXT[] NOT NULL DEFAULT '{}';
+CREATE INDEX IF NOT EXISTS devices_tags_idx ON devices USING GIN (tags);
+ALTER TABLE alert_filters ADD COLUMN IF NOT EXISTS tags TEXT;        -- comma separated: the alert's device has any of them
+ALTER TABLE notification_rules ADD COLUMN IF NOT EXISTS tags TEXT;
+
+-- risk score per device and day (device page: its history); risk_scores only holds the current one
+CREATE TABLE IF NOT EXISTS risk_history (
+    entity TEXT NOT NULL,
+    day    DATE NOT NULL,
+    score  DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (entity, day)
+);
+
+-- your own detection rules (custom_rules.py, General › Custom rules)
+CREATE TABLE IF NOT EXISTS custom_rules (
+    id           BIGSERIAL PRIMARY KEY,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    name         TEXT NOT NULL,
+    enabled      BOOLEAN NOT NULL DEFAULT true,
+    description  TEXT,
+    filter       JSONB NOT NULL DEFAULT '{}',     -- Event search fields (event_filter.build)
+    tags         TEXT,                            -- only events of devices with one of these tags
+    group_by     TEXT NOT NULL DEFAULT 'src_ip',  -- src_ip | dst_ip | username | domain | host | none
+    count_of     TEXT NOT NULL DEFAULT 'events',  -- events | a column: the number of different values counts
+    threshold    INTEGER NOT NULL DEFAULT 10,
+    window_min   INTEGER NOT NULL DEFAULT 10,
+    severity     TEXT NOT NULL DEFAULT 'medium',
+    title        TEXT,
+    mitre        TEXT,
+    cooldown_min INTEGER NOT NULL DEFAULT 60,
+    hits         BIGINT NOT NULL DEFAULT 0,
+    last_hit     TIMESTAMPTZ,
+    last_run     TIMESTAMPTZ,
+    last_error   TEXT
+);
+
+-- container vulnerabilities (vulns.py): what Grype finds in the image of every container, one row per
+-- image + vulnerability + package. "counts" = passes the filters of Settings › Container vulnerabilities right now
+CREATE TABLE IF NOT EXISTS vuln_findings (
+    image_key   TEXT NOT NULL,
+    vuln_id     TEXT NOT NULL,
+    package     TEXT NOT NULL,
+    version     TEXT NOT NULL DEFAULT '',
+    pkg_type    TEXT,
+    severity    TEXT,
+    cvss        DOUBLE PRECISION,
+    epss        DOUBLE PRECISION,                 -- percent
+    kev         BOOLEAN NOT NULL DEFAULT false,
+    fix_state   TEXT,
+    fix_versions TEXT,
+    match_type  TEXT,
+    namespace   TEXT,
+    locations   TEXT,
+    description TEXT,
+    url         TEXT,
+    counts      BOOLEAN NOT NULL DEFAULT false,
+    why_not     TEXT,                             -- why it does not count (which setting left it out)
+    first_seen  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_seen   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    fixed_at    TIMESTAMPTZ,                      -- no longer found (image updated)
+    PRIMARY KEY (image_key, vuln_id, package, version)
+);
+CREATE INDEX IF NOT EXISTS vuln_findings_counts_idx ON vuln_findings (counts) WHERE fixed_at IS NULL;
+ALTER TABLE image_packages ADD COLUMN IF NOT EXISTS vuln_first_at TIMESTAMPTZ;  -- the first vulnerability check of this image
+ALTER TABLE vuln_findings ADD COLUMN IF NOT EXISTS detail JSONB;             -- aliases, upstream packages, lists
+ALTER TABLE image_packages ADD COLUMN IF NOT EXISTS vuln_at TIMESTAMPTZ;      -- last vulnerability check
+ALTER TABLE image_packages ADD COLUMN IF NOT EXISTS vuln_error TEXT;
+ALTER TABLE image_packages ADD COLUMN IF NOT EXISTS vuln_first BOOLEAN NOT NULL DEFAULT true;  -- not checked before
+ALTER TABLE image_packages ADD COLUMN IF NOT EXISTS distro_id TEXT;           -- debian / alpine ... (os match)
+ALTER TABLE image_packages ADD COLUMN IF NOT EXISTS distro_version TEXT;
+
+-- how every container is set up (drift.py): the accepted setup and, while a change is open, what differs
+CREATE TABLE IF NOT EXISTS container_baseline (
+    server_id  BIGINT NOT NULL,
+    name       TEXT NOT NULL,
+    accepted   JSONB NOT NULL,
+    current    JSONB,
+    changes    JSONB,                             -- [{what, text, severity}] while current differs from accepted
+    changed_at TIMESTAMPTZ,
+    first_seen TIMESTAMPTZ NOT NULL DEFAULT now(),
+    seen_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (server_id, name)
+);
+
+-- upload / download per device and hour (exfil.py), from traffic counters
+CREATE TABLE IF NOT EXISTS device_traffic (
+    key   TEXT NOT NULL,                          -- MAC
+    hour  TIMESTAMPTZ NOT NULL,
+    up    BIGINT NOT NULL DEFAULT 0,
+    down  BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (key, hour)
+);
+CREATE INDEX IF NOT EXISTS device_traffic_hour_idx ON device_traffic (hour);
+
+-- AI token use (ai_usage.py): one row per model request
+CREATE TABLE IF NOT EXISTS ai_usage (
+    id         BIGSERIAL PRIMARY KEY,
+    ts         TIMESTAMPTZ NOT NULL DEFAULT now(),
+    kind       TEXT NOT NULL,                     -- chat | report | triage | search | other
+    ref        TEXT,                              -- chat id / report id / alert id
+    model      TEXT,
+    tokens_in  BIGINT NOT NULL DEFAULT 0,
+    tokens_out BIGINT NOT NULL DEFAULT 0,
+    estimated  BOOLEAN NOT NULL DEFAULT false,    -- the endpoint reported no usage: counted as characters / 4
+    cost       DOUBLE PRECISION NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS ai_usage_ts_idx ON ai_usage (ts DESC);
+CREATE INDEX IF NOT EXISTS ai_usage_ref_idx ON ai_usage (kind, ref);
+
+-- key figures per month (stats.py): they outlive the event retention - year in review, month over month
+CREATE TABLE IF NOT EXISTS stats_monthly (
+    month   DATE NOT NULL,
+    key     TEXT NOT NULL,
+    value   JSONB NOT NULL,
+    updated TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (month, key)
+);
+
+-- blocking: more targets (CrowdSec decision, UniFi block by MAC) and quarantine of internal devices
+ALTER TABLE blocks ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'block';   -- block | quarantine
+ALTER TABLE blocks ADD COLUMN IF NOT EXISTS mac TEXT;                             -- the device's MAC (UniFi block)
+ALTER TABLE blocks ADD COLUMN IF NOT EXISTS targets JSONB NOT NULL DEFAULT '{}';  -- {crowdsec: {ok, error, at}, unifi: {...}}
+DROP INDEX IF EXISTS blocks_active_ip_idx;
+CREATE UNIQUE INDEX IF NOT EXISTS blocks_active_ip_kind_idx ON blocks (ip, kind) WHERE status = 'active';
+
+-- reports of one device / network / tag, year in review
+ALTER TABLE reports ADD COLUMN IF NOT EXISTS kind TEXT;                           -- NULL = standard | scope | year
+ALTER TABLE reports ADD COLUMN IF NOT EXISTS scope JSONB;
+
+-- removed checks (certificates, external exposure, firewall rule hygiene): their tables, settings, state and alerts
+DROP TABLE IF EXISTS cert_checks, exposure_scans, fw_rule_stats;
+DELETE FROM app_settings WHERE key LIKE 'cert\_%' OR key LIKE 'extscan\_%' OR key LIKE 'fwrules\_%';
+DELETE FROM kv WHERE key LIKE 'extscan:%' OR key LIKE 'fwrules:%' OR key LIKE 'certs:%';
+DELETE FROM alerts WHERE rule IN ('cert_expiry', 'cert_changed', 'cert_mismatch', 'cert_unreachable', 'exposure_port',
+                                  'exposure_vuln', 'fw_rule_hygiene');
+DELETE FROM app_settings WHERE key LIKE 'netmap\_%';
+DELETE FROM app_settings WHERE key IN ('ai_sub_token', 'ai_sub_url', 'ai_sub_headers');
+DROP TABLE IF EXISTS speedtest_results;
+DELETE FROM app_settings WHERE key LIKE 'speedtest\_%';
+DELETE FROM kv WHERE key LIKE 'speedtest:%';
+DELETE FROM alerts WHERE rule IN ('speedtest_slow', 'speedtest_failed');

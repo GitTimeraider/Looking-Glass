@@ -53,7 +53,7 @@ def src_scope_sql(scope: str, arg: Any) -> str:
 
 
 SIMPLE = {"program": "program", "host": "host", "domain": "domain", "user": "username", "proto": "proto",
-          "iface": "interface", "direction": "direction", "country": "src_country"}
+          "iface": "interface", "direction": "direction", "country": "src_country", "dst_country": "dst_country"}
 
 
 def ports(value: str, label: str) -> tuple[list[int], list[tuple[int, int]]]:
