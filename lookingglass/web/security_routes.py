@@ -42,19 +42,23 @@ def register(app: FastAPI, settings: Settings) -> None:
         return {"ok": True}
 
     # ------------------------------------------------------ vulnerabilities ---
+    # Settings › Container vulnerabilities › Hide negligible vulnerabilities: what is still shown
+    _VULN_SHOWN = "(v.severity IS DISTINCT FROM 'negligible' OR v.counts)"
+
     @app.get("/api/vulns/summary")
     async def vulns_summary():
         pool = db.pool()
+        shown = _VULN_SHOWN if settings.vuln_hide_negligible else "true"
         images = db.records(await pool.fetch(
             "SELECT i.key, i.image, i.containers, i.distro, i.status, i.vuln_at, i.vuln_error, i.vuln_first_at, "
-            "count(v.*) FILTER (WHERE v.fixed_at IS NULL) found, count(v.*) FILTER (WHERE v.counts AND v.fixed_at IS NULL) counting, "
+            f"count(v.*) FILTER (WHERE v.fixed_at IS NULL AND {shown}) found, count(v.*) FILTER (WHERE v.counts AND v.fixed_at IS NULL) counting, "
             "count(v.*) FILTER (WHERE v.counts AND v.fixed_at IS NULL AND v.severity = 'critical') critical, "
             "count(v.*) FILTER (WHERE v.counts AND v.fixed_at IS NULL AND v.severity = 'high') high, "
             "count(v.*) FILTER (WHERE v.counts AND v.fixed_at IS NULL AND v.kev) kev "
             "FROM image_packages i LEFT JOIN vuln_findings v ON v.image_key = i.key GROUP BY i.key ORDER BY counting DESC, i.image"))
         why = db.records(await pool.fetch(
-            "SELECT regexp_replace(coalesce(why_not, ''), ' \\(.*$| [0-9].*$', '') reason, count(*) n FROM vuln_findings "
-            "WHERE fixed_at IS NULL AND NOT counts GROUP BY 1 ORDER BY n DESC LIMIT 30"))
+            "SELECT regexp_replace(coalesce(why_not, ''), ' \\(.*$| [0-9].*$', '') reason, count(*) n FROM vuln_findings v "
+            f"WHERE fixed_at IS NULL AND NOT counts AND {shown} GROUP BY 1 ORDER BY n DESC LIMIT 30"))
         # which images are on the ignore list (Settings › Container vulnerabilities › Images / containers to ignore), and
         # by which entry - shown in the list and taken off again with one click
         import fnmatch
@@ -67,7 +71,7 @@ def register(app: FastAPI, settings: Settings) -> None:
             img["ignored_by"] = next((p for p in patterns if any(fnmatch.fnmatch(n, p.lower()) for n in names)), None)
         return {"enabled": settings.vuln_enabled, "packages_enabled": settings.pkg_enabled,
                 "status": await db.kv_get("vulns:status", {}) or {}, "queued": await db.kv_get("vulns:request"),
-                "images": images, "left_out": why, "now": time.time()}
+                "images": images, "left_out": why, "now": time.time(), "hide_negligible": settings.vuln_hide_negligible}
 
     @app.get("/api/vulns")
     async def vulns_list(request: Request, show: str = "counting", image: str | None = None, q: str | None = None,
@@ -88,6 +92,8 @@ def register(app: FastAPI, settings: Settings) -> None:
             cond.append(f"v.image_key = {arg(image)}")
         if kev:
             cond.append("v.kev")
+        if settings.vuln_hide_negligible:
+            cond.append(_VULN_SHOWN)
         if severity:
             cond.append(f"v.severity = ANY({arg(severity.split(','))}::text[])")
         if q:
