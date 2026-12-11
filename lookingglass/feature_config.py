@@ -53,6 +53,7 @@ class FeatureSettings(BaseSettings):
     vuln_os_match: str = "strict"
     vuln_match_types: str = "exact-direct, exact-indirect"
     vuln_min_severity: str = "high"
+    vuln_hide_negligible: bool = False  # negligible ones that do not count are not shown at all
     vuln_min_cvss: str = "0"
     vuln_min_epss: str = "0"
     vuln_only_fixed: bool = True
@@ -235,6 +236,11 @@ FIELDS: list[dict[str, Any]] = [
        choices=("exact-direct", "exact-indirect", "cpe")),
     _f("vuln_min_severity", "vulns", "Lowest severity that counts", "choice", "",
        choices=("negligible", "low", "medium", "high", "critical")),
+    _f("vuln_hide_negligible", "vulns", "Hide negligible vulnerabilities", "bool",
+       "Vulnerabilities of severity 'negligible' are not shown at all on Unraid › Vulnerabilities: not under Left out, "
+       "All or Solved, not in Found in total, not in the reasons at the bottom and not in the CSV. They are still "
+       "kept, so switching this off shows them again. One that counts (lowest severity set to negligible, or a known "
+       "exploited one) stays visible."),
     _f("vuln_min_cvss", "vulns", "Lowest CVSS score that counts", "str", "0 - 10, e.g. 7.5. 0 = any.", placeholder="0"),
     _f("vuln_min_epss", "vulns", "Lowest EPSS chance of exploitation (%)", "str",
        "EPSS estimates how likely a vulnerability is exploited within 30 days. 1 leaves out most of the long tail. "

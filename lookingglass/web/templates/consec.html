@@ -145,7 +145,7 @@ async function vsummary() {
   });
   const why = document.getElementById("v-why");
   why.hidden = !d.left_out.length;
-  why.innerHTML = `<b>Why vulnerabilities are left out</b> (found: ${LG.num(d.left_out.reduce((a, x) => a + Number(x.n), 0))}) - ` +
+  why.innerHTML = `<b>Why vulnerabilities are left out</b> (found: ${LG.num(d.left_out.reduce((a, x) => a + Number(x.n), 0))}${d.hide_negligible ? `, negligible ones hidden by <a href="/settings#vulns">a setting</a>` : ""}) - ` +
     d.left_out.map(x => `<span class="pill">${LG.esc(x.reason || "?")} <b>${LG.num(x.n)}</b></span>`).join(" ");
   if (st.running) setTimeout(vsummary, 5000);
 }
