@@ -61,6 +61,7 @@ class FeatureSettings(BaseSettings):
     vuln_kev_always: bool = True
     vuln_kev_only: bool = False
     vuln_skip_kernel: bool = True
+    vuln_skip_other_os: bool = True  # "On Windows, ..." in a Linux container
     vuln_package_types: str = ""
     vuln_skip_package_types: str = ""
     vuln_ignore_cves: str = ""
@@ -259,6 +260,11 @@ FIELDS: list[dict[str, Any]] = [
     _f("vuln_skip_kernel", "vulns", "Leave out Linux kernel packages", "bool",
        "A container uses the kernel of its host, not the kernel headers / libc-dev files that happen to be in its "
        "image."),
+    _f("vuln_skip_other_os", "vulns", "Leave out vulnerabilities of another operating system", "bool",
+       "A vulnerability whose description says it only applies on Windows, macOS, Android, iOS or a BSD (“On Windows, "
+       "when …”) is left out: a container runs Linux. Common for Go and other language packages, whose code for every "
+       "system is in one module. Decided from the text of the description - the databases have no field for it - so "
+       "one that also names Linux or says “all platforms” is kept. Also applies to known exploited ones."),
     _f("vuln_package_types", "vulns", "Only these package types", "list",
        "Empty = all. Types as shown in the Type column under Unraid › Packages: deb, apk, rpm, python, npm, "
        "go-module, java-archive, gem, binary …", placeholder="deb, apk, rpm"),

@@ -185,3 +185,24 @@ def test_custom_rule_and_vulnerability_alerts_in_the_database():
         finally:
             await db.close()
     asyncio.run(main())
+
+
+def test_vulnerability_of_another_operating_system_is_left_out():
+    judge = vulns.Rules(Settings()).judge
+    go = dict(pkg_type="go-module", namespace="github:language:go", package="stdlib", locations=["/usr/local/bin/x"])
+    win = "On Windows, when the target of Root.Mkdir or Root.MkdirAll is a junction pointing to an empty location, the op"
+    assert "only affects Windows" in judge(finding(**go, description=win), IMAGE)
+    assert "only affects Windows" in judge(finding(**go, description=win, kev=True), IMAGE)
+    assert vulns.Rules(Settings(vuln_skip_other_os=False)).judge(finding(**go, description=win), IMAGE) is None
+    for text, system in (("The filepath package does not recognize paths. This only affects Windows.", "Windows"),
+                         ("A flaw in the kqueue code. When running on macOS a file descriptor leaks.", "macOS"),
+                         ("Windows-only: os.Readlink mishandles mount points.", "Windows"),
+                         ("An issue specific to Android in the resolver.", "Android")):
+        assert vulns.other_os(text) == system, text
+    for text in ("Reading a crafted archive can panic.", None, "",
+                 "On Windows and Linux, a crafted path escapes the root.",
+                 "On Windows the check is skipped; other platforms are affected in a different way.",
+                 "A client on Windows can send a request that crashes the server.",   # says where the attacker is
+                 "Parsing a Windows path such as C:foo is wrong.",
+                 "Affects hosts running on Windows Subsystem for Linux too."):
+        assert vulns.other_os(text) is None, text

@@ -38,7 +38,26 @@ from .packages import ToolError, parse_env, parse_image, run_tool, safe_name
 
 log = logging.getLogger(__name__)
 
-JUDGE_VERSION = 2
+JUDGE_VERSION = 3
+# A description that says the flaw is in the code for another operating system ("On Windows, when ...", "only affects
+# macOS"). The databases carry no field for it, so the text is all there is; anything that also names Linux / Unix or
+# says "all platforms" is kept.
+_OTHER_OS = r"(Windows|macOS|Mac OS X|OS X|Darwin|Android|iOS|Plan ?9|Solaris|illumos|AIX|OpenBSD|FreeBSD|NetBSD|z/OS)"
+OTHER_OS = re.compile(
+    rf"(?:^|[.;:(]\s*|\b(?:only|when running|when run|running|systems?|platforms?|hosts?)\s+)on {_OTHER_OS}\b(?! Subsystem)"
+    rf"|\b(?:only affects?|affects? only|specific to|limited to|exclusive to)\s+(?:the\s+)?{_OTHER_OS}\b"
+    rf"|\b{_OTHER_OS}[- ](?:only|specific)\b", re.I)
+THIS_OS = re.compile(r"\b(linux|unix|posix|all (?:platforms|operating systems)|every platform|other (?:platforms|operating systems)|"
+                     r"non-windows|cross-platform|any (?:platform|operating system))\b", re.I)
+
+
+def other_os(description: str | None) -> str | None:
+    """The operating system a vulnerability is limited to according to its description, when that is not Linux."""
+    text = description or ""
+    m = OTHER_OS.search(text)
+    if not m or THIS_OS.search(text):
+        return None
+    return next(g for g in m.groups() if g)
 SEV_RANK = {"unknown": 0, "negligible": 1, "low": 2, "medium": 3, "high": 4, "critical": 5}
 OS_TYPES = {"deb", "apk", "rpm", "alpm", "portage", "nix", "apk-db", "dpkg", "msrc", "kb"}
 KERNEL = re.compile(r"^(linux(-(libc-dev|headers|image|modules|kbuild|compiler|source|tools|perf|doc|cloud-tools|base)\b.*)?"
@@ -181,6 +200,8 @@ class Rules:
             if not os_match(f.get("namespace") or "", distro):
                 return (f"advisory is not for this image's {distro['id']} {distro.get('version') or ''}".rstrip() +
                         f" ({f.get('namespace') or 'no distribution'})")
+        if s.vuln_skip_other_os and (system := other_os(f.get("description"))):
+            return f"only affects {system} (says its description) - a container runs Linux"
         sev = f.get("severity") or "unknown"
         if s.vuln_hide_negligible and sev == "negligible":
             return "negligible (hidden by a setting)"  # hidden means hidden: also a known exploited one
@@ -332,7 +353,7 @@ class VulnScanner:
             "SELECT key, image, containers, distro_id, distro_version, vuln_first_at FROM image_packages")}
         rows = await pool.fetch(
             "SELECT image_key, vuln_id, package, version, pkg_type, severity, cvss, epss, kev, fix_state, match_type, "
-            "namespace, detail, counts, why_not, first_seen FROM vuln_findings WHERE fixed_at IS NULL")
+            "namespace, detail, counts, why_not, first_seen, description FROM vuln_findings WHERE fixed_at IS NULL")
         changes: list[tuple[bool, str | None, str, str, str, str]] = []
         active: dict[str, list[dict[str, Any]]] = {}
         ctx = {k: image_context(v) for k, v in images.items()}
