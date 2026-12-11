@@ -239,8 +239,8 @@ FIELDS: list[dict[str, Any]] = [
     _f("vuln_hide_negligible", "vulns", "Hide negligible vulnerabilities", "bool",
        "Vulnerabilities of severity 'negligible' are not shown at all on Unraid › Vulnerabilities: not under Left out, "
        "All or Solved, not in Found in total, not in the reasons at the bottom and not in the CSV. They are still "
-       "kept, so switching this off shows them again. One that counts (lowest severity set to negligible, or a known "
-       "exploited one) stays visible."),
+       "kept, so switching this off shows them again. They also never count or alert - not even a known exploited "
+       "one, and whatever “Lowest severity that counts” says."),
     _f("vuln_min_cvss", "vulns", "Lowest CVSS score that counts", "str", "0 - 10, e.g. 7.5. 0 = any.", placeholder="0"),
     _f("vuln_min_epss", "vulns", "Lowest EPSS chance of exploitation (%)", "str",
        "EPSS estimates how likely a vulnerability is exploited within 30 days. 1 leaves out most of the long tail. "
@@ -248,10 +248,12 @@ FIELDS: list[dict[str, Any]] = [
     _f("vuln_only_fixed", "vulns", "Only vulnerabilities that have a fix", "bool",
        "Leave out what no update can solve yet."),
     _f("vuln_ignore_wontfix", "vulns", "Leave out 'will not be fixed'", "bool",
-       "Vulnerabilities the distribution decided not to fix (usually because they do not apply or are minor)."),
+       "Vulnerabilities the distribution decided not to fix (usually because they do not apply or are minor). Also "
+       "leaves out known exploited ones."),
     _f("vuln_kev_always", "vulns", "Always count known exploited vulnerabilities", "bool",
-       "A vulnerability on CISA's Known Exploited Vulnerabilities list counts whatever the severity, CVSS, EPSS and "
-       "fix settings above say. The ignore lists below still apply."),
+       "A vulnerability on CISA's Known Exploited Vulnerabilities list counts whatever “Lowest severity that "
+       "counts”, the CVSS and EPSS limits and “Only vulnerabilities that have a fix” say. It does NOT override “Leave "
+       "out 'will not be fixed'”, “Hide negligible vulnerabilities” and the ignore lists: what those leave out stays out."),
     _f("vuln_kev_only", "vulns", "Count ONLY known exploited vulnerabilities", "bool",
        "The quietest setting: everything that is not on the Known Exploited list is left out."),
     _f("vuln_skip_kernel", "vulns", "Leave out Linux kernel packages", "bool",

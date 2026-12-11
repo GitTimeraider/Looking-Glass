@@ -64,6 +64,14 @@ def test_what_counts_and_why_not():
     assert "file locations" in judge(finding(pkg_type="python", namespace="", locations=["/app/tests/x", "/usr/share/doc/y"]), IMAGE)
     # known exploited overrules the thresholds, not the ignore lists
     assert judge(finding(severity="low", fix_state="not-fixed", kev=True), IMAGE) is None
+    # ... nor "will not be fixed" and "hide negligible": what those leave out stays out, known exploited or not
+    assert "will not fix" in judge(finding(fix_state="wont-fix", kev=True), IMAGE)
+    assert vulns.Rules(Settings(vuln_ignore_wontfix=False)).judge(finding(fix_state="wont-fix", kev=True), IMAGE) is None
+    assert judge(finding(severity="negligible", fix_state="not-fixed", kev=True), IMAGE) is None  # the setting is off
+    hide = vulns.Rules(Settings(vuln_hide_negligible=True, vuln_min_severity="negligible")).judge
+    assert "hidden" in hide(finding(severity="negligible", kev=True), IMAGE)
+    assert "hidden" in hide(finding(severity="negligible"), IMAGE)
+    assert hide(finding(severity="low"), IMAGE) is None
     s = Settings(vuln_ignore_cves="CVE-1 nextcloud*\nCVE-7", vuln_ignore_packages="busybox*", vuln_min_epss="5", vuln_min_cvss="9",
                  vuln_kev_always=False)
     r = vulns.Rules(s)

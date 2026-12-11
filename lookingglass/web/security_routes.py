@@ -43,7 +43,7 @@ def register(app: FastAPI, settings: Settings) -> None:
 
     # ------------------------------------------------------ vulnerabilities ---
     # Settings › Container vulnerabilities › Hide negligible vulnerabilities: what is still shown
-    _VULN_SHOWN = "(v.severity IS DISTINCT FROM 'negligible' OR v.counts)"
+    _VULN_SHOWN = "v.severity IS DISTINCT FROM 'negligible'"
 
     @app.get("/api/vulns/summary")
     async def vulns_summary():
