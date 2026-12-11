@@ -38,6 +38,7 @@ from .packages import ToolError, parse_env, parse_image, run_tool, safe_name
 
 log = logging.getLogger(__name__)
 
+JUDGE_VERSION = 2
 SEV_RANK = {"unknown": 0, "negligible": 1, "low": 2, "medium": 3, "high": 4, "critical": 5}
 OS_TYPES = {"deb", "apk", "rpm", "alpm", "portage", "nix", "apk-db", "dpkg", "msrc", "kb"}
 KERNEL = re.compile(r"^(linux(-(libc-dev|headers|image|modules|kbuild|compiler|source|tools|perf|doc|cloud-tools|base)\b.*)?"
@@ -180,19 +181,22 @@ class Rules:
             if not os_match(f.get("namespace") or "", distro):
                 return (f"advisory is not for this image's {distro['id']} {distro.get('version') or ''}".rstrip() +
                         f" ({f.get('namespace') or 'no distribution'})")
+        sev = f.get("severity") or "unknown"
+        if s.vuln_hide_negligible and sev == "negligible":
+            return "negligible (hidden by a setting)"  # hidden means hidden: also a known exploited one
+        state = f.get("fix_state") or "unknown"
+        if s.vuln_ignore_wontfix and state == "wont-fix":
+            return "the distribution will not fix it"  # their decision that it does not apply: also for a known exploited one
         if f.get("kev") and s.vuln_kev_always:
             return None  # known exploited: the thresholds below do not apply
         if s.vuln_kev_only and not f.get("kev"):
             return "not on the Known Exploited list"
-        if SEV_RANK.get(f.get("severity") or "unknown", 0) < self.min_sev:
-            return f"severity {f.get('severity') or 'unknown'} is below {s.vuln_min_severity}"
+        if SEV_RANK.get(sev, 0) < self.min_sev:
+            return f"severity {sev} is below {s.vuln_min_severity}"
         if self.min_cvss > 0 and (f.get("cvss") is None or f["cvss"] < self.min_cvss):
             return "no CVSS score" if f.get("cvss") is None else f"CVSS {f['cvss']:g} is below {self.min_cvss:g}"
         if self.min_epss > 0 and (f.get("epss") is None or f["epss"] < self.min_epss):
             return "no EPSS score" if f.get("epss") is None else f"EPSS {f['epss']:g}% is below {self.min_epss:g}%"
-        state = f.get("fix_state") or "unknown"
-        if s.vuln_ignore_wontfix and state == "wont-fix":
-            return "the distribution will not fix it"
         if s.vuln_only_fixed and state != "fixed":
             return "no fix available yet"
         return None
@@ -212,7 +216,8 @@ class Rules:
     def signature(self) -> str:
         s = self.s
         keys = sorted(k for k in type(s).model_fields if k.startswith("vuln_"))
-        return hashlib.sha256(json.dumps([(k, getattr(s, k)) for k in keys], default=str).encode()).hexdigest()[:16]
+        # JUDGE_VERSION: raised when judge() itself changes, so everything stored is judged again after an update
+        return hashlib.sha256(json.dumps([JUDGE_VERSION, *((k, getattr(s, k)) for k in keys)], default=str).encode()).hexdigest()[:16]
 
 
 def image_context(row: dict[str, Any]) -> dict[str, Any]:
