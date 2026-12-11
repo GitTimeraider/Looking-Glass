@@ -48,13 +48,21 @@
       CrowdSec container over its Local API - read only, nothing is changed. Shown under SWAG &amp; CrowdSec; web attacks,
       scanners, CrowdSec, fail2ban and honeypot hits raise alerts like OPNsense's. Step by step: Setup &amp; status, or the
       SWAG page of the documentation.</p>{% endif %}
-    {% if g == "blocking" %}<p class="small muted">Block an attacker in OPNsense straight from an alert (<i>Block…</i>), on
-      the <a href="/blocks">Blocked addresses</a> page, or automatically for the worst alerts. Looking Glass only fills one alias -
-      your rules decide what it blocks. Set it up once in the <b>OPNsense web UI</b>: (1) <i>Firewall › Aliases</i> › <b>+</b>:
-      type <b>External (advanced)</b>, name e.g. <span class="mono">LookingGlass_block</span>, Save, Apply; (2) <i>Firewall ›
-      Rules › WAN</i> › <b>+</b>: Action <b>Block</b>, Source <b>LookingGlass_block</b>, Save, move it to the top, Apply; (3)
-      <i>System › Access › Users</i> › the API user › add the privilege <b>Firewall: Alias: Edit</b>. Then enter the alias name
-      below. Blocks end by themselves after their time; the alias is filled again after an OPNsense reboot.</p>{% endif %}
+    {% if g == "blocking" %}<p class="small muted">Two separate things, each with its own OPNsense alias and its own settings below:</p>
+      <ul class="small muted">
+        <li><b>Internet addresses</b> (settings that start with <i>Internet addresses:</i>) - <b>blocking</b> an attacker from outside.
+          Looking Glass puts the address in one alias; a block rule on your WAN refuses it.</li>
+        <li><b>Own devices</b> (settings that start with <i>Own devices:</i>) - <b>quarantine</b>: cutting off a device inside your
+          network. A second alias; a block rule on your LAN / VLAN interfaces refuses the device.</li>
+      </ul>
+      <p class="small muted">Both are done from an alert (<i>Block…</i>), on the <a href="/blocks">Blocked addresses</a> page, or
+      automatically when you switch that on. Looking Glass only fills the aliases - your rules decide what they block. Set up
+      once in the <b>OPNsense web UI</b>: (1) <i>Firewall › Aliases</i> › <b>+</b>: type <b>External (advanced)</b>, name e.g.
+      <span class="mono">LookingGlass_block</span> (and a second one, e.g. <span class="mono">LookingGlass_quarantine</span>),
+      Save, Apply; (2) <i>Firewall › Rules › WAN</i> › <b>+</b>: Action <b>Block</b>, Source <b>LookingGlass_block</b>, Save, move
+      it to the top, Apply - and the same on each internal interface with Source <b>LookingGlass_quarantine</b>; (3)
+      <i>System › Access › Users</i> › the API user › add the privilege <b>Firewall: Alias: Edit</b>. Then enter the alias names
+      below. Blocks end by themselves after their time; the aliases are filled again after an OPNsense reboot.</p>{% endif %}
     {% if g == "reports" %}<p class="small muted">A report of the last days written on a schedule: statistics, alerts
       and - when the AI analyst is set up - its analysis. Reports can also be written by hand on the Reports page.</p>{% endif %}
     {% if g == "email" %}<h3>Mail server (SMTP)</h3>

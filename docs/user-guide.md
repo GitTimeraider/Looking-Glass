@@ -166,15 +166,15 @@ addresses**, which also lists every active and ended block, whether it is in OPN
 Looking Glass compares the alias with its list: blocks that ended are taken out, missing ones (OPNsense empties
 External aliases on a reboot) are put back. Addresses someone else put in the alias are left alone.
 
-**Automatic blocking** (*Settings › Blocking › Block automatically*, off by default) blocks the internet source of
+**Automatic blocking** (*Settings › Blocking › Internet addresses: block automatically*, off by default) blocks the internet source of
 every new open alert of the chosen severity (critical, or high and above) for *Automatic blocks last (hours)*.
 
 Never blocked: the address of the browser you are using, OPNsense itself, loopback / link-local addresses and the
-*Never block* list. Internal addresses only by hand, after a warning - never automatically.
+*Internet addresses: never block* list. Internal addresses only by hand, after a warning - never automatically.
 
 ### More places to block: CrowdSec and UniFi
 
-*Settings › Blocking › Where a block is put* - tick one or more; every block and unblock goes to all of them, and
+*Settings › Blocking › Internet addresses and own devices: where a block is put* - tick one or more; every block and unblock goes to all of them, and
 *Detection & response › Blocked addresses* shows per block where it is in force (column **Where**) and what failed:
 
 * **opnsense** - the alias above (default).
@@ -193,14 +193,14 @@ For a device *inside* your network (a compromised camera, an unknown laptop). Se
    Save, **Apply**.
 2. **OPNsense web UI** › *Firewall › Rules* › each internal interface (LAN, IoT, …) › **+**: Action **Block**,
    Source **LookingGlass_quarantine**, Destination *any*, Save, drag it **to the top**, **Apply**.
-3. **Looking Glass web UI** › *Settings › Blocking › OPNsense alias for quarantined devices*: `LookingGlass_quarantine`,
+3. **Looking Glass web UI** › *Settings › Blocking › Own devices: OPNsense alias for quarantine*: `LookingGlass_quarantine`,
    Save.
 
 Then: an alert › **Block… › Quarantine**, a device's page › **Quarantine…**, or *Detection & response › Blocked addresses* with
 *Quarantine (internal device)* chosen. **Release** ends it. The device keeps its address but nothing from it passes
 the firewall (traffic inside the same VLAN does not pass the firewall - tick the *unifi* target above to cut that
-too). Settings: **Default quarantine duration (hours)**, **Never quarantine** (addresses, networks, MACs, `tag:name` -
-put your servers and your own PC here), and **Quarantine automatically** with **from severity** and **Only for these
+too). Settings: **Own devices: default quarantine duration (hours)**, **Own devices: never quarantine** (addresses, networks, MACs, `tag:name` -
+put your servers and your own PC here), and **Own devices: quarantine automatically** with **from severity** and **Only for these
 alert rules** - off by default, because a false alarm then cuts off one of your own devices.
 
 ## Snooze and maintenance windows

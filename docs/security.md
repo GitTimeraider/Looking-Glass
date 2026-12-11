@@ -32,7 +32,7 @@ How logins, secrets and the AI analyst are protected, and how to run Looking Gla
 * A **backup** file (*Settings › Data & detection › Backup*) contains the encryption key, so it opens every stored
   credential: making one needs your password, it is recorded in the audit log, the file is deleted from the server
   after the download (or after an hour), and you should keep it as safe as your passwords.
-* **Blocking** never blocks the address you are using, OPNsense itself or the *Never block* list, blocks internal
+* **Blocking** never blocks the address you are using, OPNsense itself or the *Internet addresses: never block* list, blocks internal
   addresses only by hand after a warning, and only fills an alias - your firewall rules decide what it does.
 * Set *Settings › Ingestion & network › Syslog allowed senders* to your OPNsense IP (and the other devices that
   send logs) so nobody else can inject log lines; *Setup & status* reminds you while the list is empty. Unlisted

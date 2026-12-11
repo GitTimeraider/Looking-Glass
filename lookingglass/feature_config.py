@@ -177,32 +177,36 @@ def _f(key: str, group: str, label: str, kind: str, help: str = "", **extra: Any
 
 FIELDS: list[dict[str, Any]] = [
     # ----------------------------------------------------------- blocking ---
-    _f("block_targets", "blocking", "Where a block is put", "multi",
-       "opnsense = the alias above. crowdsec = also a CrowdSec decision through the Local API of Settings › SWAG & "
-       "CrowdSec (needs its machine login), so SWAG's bouncer and every other bouncer refuse the address too. unifi = "
-       "an internal device is also blocked in UniFi by its MAC address (needs a UniFi local account or an API key "
-       "that may change clients). Every block and unblock goes to all ticked targets; Detection & response › Blocked addresses "
-       "shows per target whether it worked.", choices=("opnsense", "crowdsec", "unifi")),
-    _f("block_crowdsec_type", "blocking", "CrowdSec decision type", "choice",
-       "ban refuses the address; captcha lets a person through after a puzzle (only bouncers that support it).",
+    _f("block_targets", "blocking", "Internet addresses and own devices: where a block is put", "multi",
+       "opnsense = the OPNsense aliases of this page (internet addresses in the block alias, your own devices in the "
+       "quarantine alias). crowdsec = internet addresses only: also a CrowdSec decision through the Local API of "
+       "Settings › SWAG & CrowdSec (needs its machine login), so SWAG's bouncer and every other bouncer refuse the "
+       "address too. unifi = your own devices only: the device is also blocked in UniFi by its MAC address (needs a "
+       "UniFi local account or an API key that may change clients). Every block and unblock goes to all ticked "
+       "targets that apply; Detection & response › Blocked addresses shows per target whether it worked.",
+       choices=("opnsense", "crowdsec", "unifi")),
+    _f("block_crowdsec_type", "blocking", "Internet addresses: CrowdSec decision type", "choice",
+       "Only used when crowdsec is ticked above. ban refuses the address; captcha lets a person through after a puzzle (only bouncers that support it).",
        choices=("ban", "captcha")),
-    _f("quarantine_alias", "blocking", "OPNsense alias for quarantined devices", "str",
-       "A second alias of type 'External (advanced)', for devices INSIDE your network. Use it in a block rule at the "
+    _f("quarantine_alias", "blocking", "Own devices: OPNsense alias for quarantine", "str",
+       "For cutting off a device INSIDE your network. A second alias of type 'External (advanced)'. Use it in a block rule at the "
        "top of each internal interface (Firewall › Rules › LAN / VLAN: Block, source = this alias) - a device you "
        "quarantine (Alerts › Block… › Quarantine, or the device page) then reaches nothing that passes the firewall. "
        "Empty = quarantine is off.", placeholder="LookingGlass_quarantine"),
-    _f("quarantine_hours", "blocking", "Default quarantine duration (hours)", "int", "0 = until you release it.",
+    _f("quarantine_hours", "blocking", "Own devices: default quarantine duration (hours)", "int",
+       "Offered when you quarantine a device by hand, and used for automatic quarantines. 0 = until you release it.",
        min=0, max=8760),
-    _f("quarantine_auto", "blocking", "Quarantine automatically", "bool",
-       "Quarantine the internal device behind every new open alert whose severity is at least the one chosen in “Automatically quarantine from severity”. Off by "
+    _f("quarantine_auto", "blocking", "Own devices: quarantine automatically", "bool",
+       "Quarantine the internal device behind every new open alert whose severity is at least the one chosen in “Own devices: quarantine automatically from severity”. Off by "
        "default: "
        "a false alarm then cuts off one of your own devices."),
-    _f("quarantine_auto_severity", "blocking", "Automatically quarantine from severity", "choice", "",
+    _f("quarantine_auto_severity", "blocking", "Own devices: quarantine automatically from severity", "choice",
+       "Only used when “Own devices: quarantine automatically” is on.",
        choices=("critical", "high")),
-    _f("quarantine_auto_rules", "blocking", "Only for these alert rules", "list",
+    _f("quarantine_auto_rules", "blocking", "Own devices: quarantine automatically only for these alert rules", "list",
        "Rule names as shown in the Rule column of the Alerts page (attack_chain, infection_spread …). Empty = every rule.",
        placeholder="attack_chain, infection_spread"),
-    _f("quarantine_never", "blocking", "Never quarantine", "list",
+    _f("quarantine_never", "blocking", "Own devices: never quarantine", "list",
        "IP addresses, networks (CIDR) or MAC addresses that are never quarantined, by hand or automatically - your "
        "servers, the machine Looking Glass runs on."),
     # ---------------------------------------------------- vulnerabilities ---

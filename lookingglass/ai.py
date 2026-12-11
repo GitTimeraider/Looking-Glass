@@ -688,7 +688,7 @@ SETTINGS_PAGES = [
     {"path": "Settings › Data & detection › Backup / Delete collected data", "what": "Backup of Looking Glass, "
      "deleting collected data."},
     {"path": "Detection & response › Blocked addresses (/blocks)", "what": "Addresses blocked from Looking Glass: in "
-     "the OPNsense alias and, when ticked under Settings › Blocking › Where a block is put, also as a CrowdSec decision "
+     "the OPNsense alias and, when ticked under Settings › Blocking › 'Internet addresses and own devices: where a block is put', also as a CrowdSec decision "
      "and / or a UniFi client block. Quarantine cuts an internal device off through a second alias."},
     {"path": "Detection & response › Custom rules (/rules)", "what": "The user's own detections, built from Event "
      "search fields: 'when more than N events (or different values) match within M minutes per source / destination "

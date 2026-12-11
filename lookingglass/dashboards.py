@@ -103,6 +103,35 @@ F2B_STATE = ("(SELECT DISTINCT ON (data->>'jail', src_ip) data->>'jail' jail, sr
 # Suricata alerts: eve "tls", "flow", "dns", ... records (eve syslog output) are not alerts
 IDS = "(source = 'suricata' AND action IN ('alert', 'drop', 'blocked', 'reject'))"
 IDS_DROP = "action IN ('drop', 'blocked')"
+# Suricata's own class of an alert. The alerts read from OPNsense (API) come without one: then the rule set and
+# family at the start of the signature name say what kind of rule it is ("ET SCAN ..." -> "Scan (ET SCAN)").
+IDS_FAMILIES = {
+    "MALWARE": "Malware", "TROJAN": "Malware", "MOBILE_MALWARE": "Mobile malware", "COINMINER": "Crypto mining",
+    "CNC": "Command and control", "BOTCC": "Known botnet command server", "PHISHING": "Phishing",
+    "EXPLOIT": "Exploit attempt", "EXPLOIT_KIT": "Exploit kit", "SHELLCODE": "Shellcode", "WORM": "Worm",
+    "ATTACK_RESPONSE": "Response to an attack", "CURRENT_EVENTS": "Current attack campaign",
+    "WEB_SERVER": "Attack on a web server", "WEB_SPECIFIC_APPS": "Attack on a web application",
+    "WEB_CLIENT": "Attack on a browser", "SQL": "Attack on a database", "DOS": "Denial of service",
+    "SCAN": "Scan", "HUNTING": "Suspicious, not confirmed", "USER_AGENTS": "Suspicious user agent",
+    "DROP": "Known bad address (Spamhaus DROP)", "CINS": "Known bad address (CINS)", "CIARMY": "Known bad address (CINS)",
+    "COMPROMISED": "Known compromised host", "DSHIELD": "Known attacker (DShield)", "TOR": "Tor",
+    "POLICY": "Policy: unwanted, not hostile", "INFO": "Informational", "ADWARE_PUP": "Adware / unwanted program",
+    "REMOTE_ACCESS": "Remote access tool", "P2P": "Peer to peer", "GAMES": "Games", "CHAT": "Chat", "DNS": "DNS",
+    "JA3": "TLS fingerprint (JA3)", "NETBIOS": "Windows file sharing (SMB / NetBIOS)", "INAPPROPRIATE": "Inappropriate content",
+}
+_IDS_FAM = "upper(substring(message from '^(?:ET|ETPRO|GPL) +([A-Za-z_0-9]+)'))"
+_IDS_SET = "substring(message from '^((?:ET|ETPRO|GPL) +[A-Za-z_0-9]+)')"
+IDS_CLASS = (
+    "coalesce(nullif(data->>'classification', ''), nullif(data->>'category', ''), "
+    "CASE " + " ".join(f"WHEN {_IDS_FAM} = '{k}' THEN '{v.replace(chr(39), chr(39) * 2)} (' || {_IDS_SET} || ')'" for k, v in IDS_FAMILIES.items()) +
+    f" WHEN {_IDS_SET} IS NOT NULL THEN {_IDS_SET} "
+    "WHEN message ~ '^SURICATA +[A-Za-z0-9_]+' THEN 'Protocol anomaly (' || substring(message from '^(SURICATA +[A-Za-z0-9_]+)') || ')' "
+    "WHEN message ~* '^(ABUSECH|SSLBL|ThreatFox|URLhaus|Feodo)' THEN 'abuse.ch threat feed' "
+    "ELSE 'Not classified by the rule' END)")
+# what to search the events for when the class was derived from the signature name
+IDS_CLASS_Q = ("CASE WHEN nullif(data->>'classification', '') IS NULL AND nullif(data->>'category', '') IS NULL THEN "
+               f"coalesce({_IDS_SET}, substring(message from '^(SURICATA +[A-Za-z0-9_]+)'), "
+               "substring(message from '^(ABUSECH|SSLBL|ThreatFox|URLhaus|Feodo)')) END")
 IDS_PRIO = "coalesce('priority ' || (data->>'priority'), '?')"
 # Event search for Q-Feeds blocks (firewall log lines of its rules + the plugin's events, both tagged)
 QF_DRILL = {"source": "firewall,qfeeds", "d_blocklist": "Q-Feeds"}
@@ -562,7 +591,7 @@ DASHBOARDS: dict[str, dict[str, Any]] = {
             {"id": "ids_act", "tab": "suricata", "title": "Alerted vs dropped", "type": "pie", "drill": {"by": "action"},
              "sql": f"SELECT action label, count(*) v FROM events WHERE {IDS} AND {W} GROUP BY 1 ORDER BY 2 DESC"},
             {"id": "ids_cls", "tab": "suricata", "title": "Classifications", "type": "pie",
-             "sql": f"SELECT coalesce(data->>'classification', data->>'category', '?') label, count(*) v, data->>'classification' o_d_classification, data->>'category' o_d_category FROM events WHERE {IDS} AND {W} GROUP BY 1, 3, 4 ORDER BY 2 DESC LIMIT 10"},
+             "sql": f"SELECT {IDS_CLASS} label, count(*) v, nullif(data->>'classification', '') o_d_classification, nullif(data->>'category', '') o_d_category, {IDS_CLASS_Q} o_q FROM events WHERE {IDS} AND {W} GROUP BY 1, 3, 4, 5 ORDER BY 2 DESC LIMIT 12"},
             {"id": "ids_app", "tab": "suricata", "title": "Application protocols", "type": "hbar", "drill": {"by": "d_app_proto"},
              "sql": f"SELECT coalesce(data->>'app_proto', proto, '?') label, count(*) v FROM events WHERE {IDS} AND {W} GROUP BY 1 ORDER BY 2 DESC LIMIT 12"},
             {"id": "ids_countries", "tab": "suricata", "title": "Source countries", "type": "hbar", "drill": {"by": "country"},
@@ -572,7 +601,7 @@ DASHBOARDS: dict[str, dict[str, Any]] = {
              "cols": [["sig", "Signature"], ["sid", "SID"], ["prio", "Prio"], ["cls", "Classification"], ["srcs", "Srcs", "num"],
                       ["dropped", "Dropped", "num"], ["n", "Hits", "num"], ["last", "Last", "ago"]],
              "sql": f"SELECT message sig, max(data->>'sid') sid, min(data->>'priority') prio, "
-                    f"max(coalesce(data->>'classification', data->>'category')) cls, count(DISTINCT src_ip) srcs, "
+                    f"max({IDS_CLASS}) cls, count(DISTINCT src_ip) srcs, "
                     f"count(*) FILTER (WHERE {IDS_DROP}) dropped, count(*) n, max(ts) last "
                     f"FROM events WHERE {IDS} AND {W} GROUP BY 1 ORDER BY 7 DESC LIMIT 50"},
             {"id": "ids_iface", "tab": "suricata", "title": "Interfaces", "type": "pie", "drill": {"by": "iface"},

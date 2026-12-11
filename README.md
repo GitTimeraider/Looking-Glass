@@ -25,11 +25,11 @@ the default look: dark theme, purple accent, menu bar at the top and square corn
 |---|---|
 | **Alerts** - every alert says why it got its severity, which device it is and where it is connected; mute, re-rate or ask the AI | **AI analyst** - asks the database itself and answers with findings and actions |
 | ![Alerts](docs/screenshots/alerts.png) | ![AI analyst](docs/screenshots/ai-analyst.png) |
-| **Firewall dashboard** - one of eight dashboards (DNS, web server, threats, logins, VPN, Wi-Fi, logs) | **Devices** - inventory from ARP, DHCP and UniFi, with risk score and learned behaviour |
+| **Firewall dashboard** - one of seven dashboards (DNS, SWAG & CrowdSec, threats, logins, VPN, system logs) | **Devices** - inventory from ARP, DHCP and UniFi, with risk score and learned behaviour |
 | ![Firewall dashboard](docs/screenshots/firewall.png) | ![Devices](docs/screenshots/devices.png) |
 | **OPNsense** - hardware, load, temperatures, gateways, interfaces and services | **UniFi** - access points, switches, Wi-Fi and wired clients, neighbouring Wi-Fi |
 | ![OPNsense](docs/screenshots/opnsense.png) | ![UniFi](docs/screenshots/unifi.png) |
-| **Unraid** - array, disks (never woken up), Docker, VMs, UPS, packages inside every container | **Reports** - daily / weekly / monthly, all or per part (OPNsense, UniFi, Unraid, Backups), with an AI analysis |
+| **Unraid** - array, disks (never woken up), Docker, VMs, UPS, packages, vulnerabilities and setup changes of every container | **Reports** - daily / weekly / monthly, all or per part (OPNsense, UniFi, Unraid, Backups), with an AI analysis |
 | ![Unraid](docs/screenshots/unraid.png) | ![Report](docs/screenshots/report.png) |
 | **Setup & status** - checks every data source and says exactly what to change where | **Settings** - everything in the web UI (secrets encrypted), every detection with its own switches and exceptions |
 | ![Setup & status](docs/screenshots/setup-status.png) | ![Settings](docs/screenshots/settings-behaviour.png) |
