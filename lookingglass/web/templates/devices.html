@@ -167,6 +167,8 @@ const LIM = [
   { k: "coordination", l: "Coordinated attack checks", t: "choice", opts: [["alert", "counted"], ["off", "off - never counted"]],
     fmt: v => v === "off" ? "never counted" : "counted",
     hint: "off for devices that act together with others on purpose: a network scanner, monitoring, a backup server." },
+  { k: "young_domain", l: "Newly registered domain looked up", t: "choice", opts: MODE, fmt: modeFmt,
+    hint: "Settings › Threat intel & traps › RDAP. Off by default for laptops / desktops and phones / tablets: they visit new shops, campaign sites and links in mails all the time." },
   { group: "Upload volume", hint: "Settings › Upload volume - far more data sent than this device normally sends (possible data theft)" },
   { k: "upload", l: "Upload volume alerts", t: "choice", opts: MODE, fmt: modeFmt,
     hint: "off for a device that uploads a lot on purpose (the backup server, a camera recorder that syncs to the cloud)." },

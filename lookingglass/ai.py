@@ -66,7 +66,7 @@ devices(mac, ip, hostname, name_source, vendor, interface, sources text[], lease
         conn_type /*wifi|wired, from UniFi*/, conn_where /*'AP Living room · Home (5 GHz)' / 'Switch Office port 5'*/,
         conn_signal /*dBm*/, conn_seen, first_seen, last_seen,
         limits jsonb /*per-device overrides (volume_factor, ml_sensitivity, risk_threshold, new_country..., alert modes alert|silent|off;
-        risky_services alert|silent|off, coordination alert|off = never counted in the coordinated attack checks); missing = device type default, else global*/, device_type text /*computer|phone|server|iot|network|other*/,
+        risky_services alert|silent|off, young_domain alert|silent|off (default off for computer|phone), coordination alert|off = never counted in the coordinated attack checks); missing = device type default, else global*/, device_type text /*computer|phone|server|iot|network|other*/,
         tags text[] /*the user's own labels, e.g. {iot,kids,servers}: 'kids' = ANY(tags)*/)   -- network inventory: ARP, DHCP leases, UniFi clients
 device_profile(key /*MAC or IP*/, kind /*country|port|domain|tls|hour*/, value, first_seen, last_seen, hits)
        -- what is NORMAL for each device (learned); device_hourly(key, hour, ip, features jsonb: connections, destinations,

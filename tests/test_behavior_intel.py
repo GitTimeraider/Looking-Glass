@@ -646,6 +646,19 @@ def test_feed_download_and_rdap(monkeypatch):
         await Intel(s).rdap(DetectionEngine(s).internal)
         young = await rules(pool, "young_domain")
         assert young and "3-day-old domain: fresh.example" in young[0]["title"]
+        # per device (Devices › settings): off by default for computers and phones, silent / alert on request
+        await pool.execute("INSERT INTO devices (mac, ip, device_type, limits) VALUES "
+                           "('aa:bb:cc:00:00:06', '192.168.1.6', 'phone', '{}'), "
+                           "('aa:bb:cc:00:00:07', '192.168.1.7', 'computer', '{\"young_domain\": \"alert\"}'), "
+                           "('aa:bb:cc:00:00:08', '192.168.1.8', 'server', '{\"young_domain\": \"silent\"}')")
+        await pool.execute("INSERT INTO seen_domains (domain, first_client) VALUES ('phone.example', '192.168.1.6'), "
+                           "('pc.example', '192.168.1.7'), ('nas.example', '192.168.1.8')")
+        await Intel(s).rdap(DetectionEngine(s).internal)
+        got = {r["domain"]: r for r in await pool.fetch(
+            "SELECT split_part(title, ': ', 2) domain, status, close_reason FROM alerts WHERE rule = 'young_domain'")}
+        assert "phone.example" not in got
+        assert got["pc.example"]["status"] == "open"
+        assert got["nas.example"]["status"] == "closed" and got["nas.example"]["close_reason"] == "muted"
     run(body)
 
 

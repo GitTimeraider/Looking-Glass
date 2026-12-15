@@ -30,7 +30,7 @@ from typing import Any
 import httpx
 
 from . import db
-from .behavior import Matcher
+from .behavior import Matcher, as_mode, device_limits, limit
 from .config import SHARED_ENDPOINTS, SHARED_SITES, Settings
 from .detections import (ALLOWED_AGG, FW_BLOCKED_AGG, FW_NAT_OUT, FW_RULE_AGG, Rating, corroborate, dga_like, evidence, ignore_list,
                          ignored_domain, raise_alert, registered_domain, verdict, was_blocked)
@@ -564,6 +564,7 @@ class Intel:
         todo = await pool.fetch("SELECT domain, host(first_client) client FROM seen_domains WHERE NOT rdap_checked "
                                 "AND first_seen > now() - interval '2 days' ORDER BY first_seen LIMIT $1", min(budget, 20))
         allow = ignore_list(self.s.intel_allow) + ignore_list(self.s.dns_ignore_domains)
+        limits = await device_limits() if todo else {}
         async with httpx.AsyncClient(timeout=15, follow_redirects=True) as client:
             for r in todo:
                 self._rdap_times.append(time.time())
@@ -584,15 +585,20 @@ class Intel:
                 if age > timedelta(days=self.s.nod_young_days):
                     continue
                 ip = r["client"]
+                # Devices page › settings (or the device type's default: off for computers and phones)
+                mode = as_mode(limit(limits, "", ip, "young_domain", "alert"))
+                if mode == "off":
+                    continue
                 rating = Rating("low", f"the domain was registered only {age.days} day(s) ago - new domains are a favourite "
                                        "of phishing and malware", sticky=True)
                 if dga_like(r["domain"]):
                     rating.up("and its name looks random (DGA)")
                 corroborate(rating, await evidence(ip, "young_domain"), 1)
                 await raise_alert("young_domain", rating, f"{ip} looked up a {age.days}-day-old domain: {r['domain']}",
-                                  f"young:{r['domain']}", src_ip=ip, events={"q": r["domain"]},
+                                  f"young:{r['domain']}", src_ip=ip, events={"q": r["domain"]}, silent=mode == "silent",
                                   description=f"{r['domain']} was registered on {registered:%Y-%m-%d} and first looked up "
-                                              f"on your network by {ip}. Threshold and on/off: Settings › Threat intel & traps.")
+                                              f"on your network by {ip}. Threshold and on/off: Settings › Threat intel & traps; "
+                                              "per device: Devices page › settings.")
 
     # --------------------------------------------------------------- canary ---
     async def canary(self, internal, watermark, commit) -> None:

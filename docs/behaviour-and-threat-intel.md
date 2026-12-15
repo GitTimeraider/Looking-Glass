@@ -31,7 +31,7 @@ the global setting (also when that changes later); unticked, the value next to i
 * **Device type** - *Laptop / desktop*, *Phone / tablet*, *Server / NAS*, *IoT*, *Network equipment* or *Other*, for
   every device. Laptops / desktops and phones / tablets
   reach new countries, domains and apps all the time (travel, a VPN, updates), so their *new country*, *new port* and
-  *odd hours* alerts are **silent** and *new domain* / *new TLS program* **off** by default. The other types use the
+  *odd hours* alerts are **silent** and *new domain* / *new TLS program* / *newly registered domain* **off** by default. The other types use the
   global settings. A device's own setting wins over its type.
 * **Alert limits** - the **traffic spike** factor (0 = no spike alerts for it), the **machine learning** sensitivity
   (off, or one of the seven levels from very low to very high) and the **risk score** threshold (0 = never alert, the score is still kept). Raise them
@@ -44,6 +44,9 @@ the global setting (also when that changes later); unticked, the value next to i
 * **Newer techniques** - *Risky services* (alert / silent / off for this device: the PC you run AnyDesk on, the
   server with cloudflared) and *Coordinated attack checks* (off = never counted when Looking Glass looks for devices
   acting together: a scanner, monitoring, a backup server).
+* **Newly registered domain looked up** - alert / silent / off for this device's lookups of young domains (RDAP, see
+  *Newly seen domains* below). Off by default for laptops / desktops and phones / tablets, which visit new shops,
+  campaign sites and links in mails all the time; turn it back on per device if you want it.
 * Also per device: **predictable** (max. new things per day) and the **quiet period** before a device is judged.
 * **Normal hour** - what the traffic spike and machine learning checks take as this device's normal hour, per
   category (connections, destinations, ports, countries, DNS lookups, failed lookups, blocked connections): the
