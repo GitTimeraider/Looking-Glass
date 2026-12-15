@@ -167,8 +167,8 @@ def test_new_behavior_respects_learning_peers_and_predictability():
         await Behavior(Settings(), DetectionEngine(Settings()).internal).update_profiles()
         alerts = await rules(pool, "new_behavior")
         titles = " | ".join(a["title"] for a in alerts)
-        assert "new country: RU" in titles and "US" not in titles          # the US is normal for Reolink cameras
-        assert "new port / protocol: tcp/22" in titles
+        assert "new to this device: country RU" in titles and "US" not in titles          # the US is normal for Reolink cameras
+        assert "new to this device: port / protocol tcp/22" in titles
         port = next(a for a in alerts if "tcp/22" in a["title"])
         assert port["severity"] == "high"  # low + no peer does it + SSH
         assert "cam1 (192.168.30.11)" in port["title"]

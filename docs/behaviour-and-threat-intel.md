@@ -11,8 +11,8 @@ excludes devices from all of them.
 
 | Check | What it does | Tune it with |
 |---|---|---|
-| **Device profiles** | learns per device (MAC) which countries, ports, domains, TLS programs (JA3/JA4) and hours are normal; alerts on the first use of something new | learning period, quiet period for new devices, one switch per kind; per device / device type on the Devices page |
-| **Predictable devices only** | "new …" alerts only for devices that rarely pick up anything new (cameras, TVs, plugs) - PCs and phones are skipped automatically | *max. new things per day* (0 = all devices) |
+| **Device profiles** | learns per device (MAC) which countries, ports, domains, TLS programs (JA3/JA4) and hours are normal; alerts when a device does something it never did before (new to that device, not newly created) | learning period, quiet period for new devices, one switch per kind; per device / device type on the Devices page |
+| **Predictable devices only** | "new to this device" alerts only for devices that rarely do anything new to them (cameras, TVs, plugs) - PCs and phones are skipped automatically | *max. things new to it per day* (0 = all devices) |
 | **Similar devices** | devices of the same vendor form a group: what the others do too is normal, what none of them do weighs heavier - unless other devices on the network do it too (a phone and a PC both using WhatsApp or IMAP) | on / off |
 | **Odd hours** | activity at an hour the device has never been active | on / off |
 | **Traffic spike** | connections or DNS lookups of one hour N× the device's median (or its normal hour set by hand) | factor (0 = off); per device on the Devices page |
@@ -30,14 +30,14 @@ the global setting (also when that changes later); unticked, the value next to i
 
 * **Device type** - *Laptop / desktop*, *Phone / tablet*, *Server / NAS*, *IoT*, *Network equipment* or *Other*, for
   every device. Laptops / desktops and phones / tablets
-  reach new countries, domains and apps all the time (travel, a VPN, updates), so their *new country*, *new port* and
-  *odd hours* alerts are **silent** and *new domain* / *new TLS program* / *newly registered domain* **off** by default. The other types use the
+  reach new countries, domains and apps all the time (travel, a VPN, updates), so their *country / port new to this device* and
+  *odd hours* alerts are **silent** and *domain / TLS program new to this device* and *newly registered domain* **off** by default. The other types use the
   global settings. A device's own setting wins over its type.
 * **Alert limits** - the **traffic spike** factor (0 = no spike alerts for it), the **machine learning** sensitivity
   (off, or one of the seven levels from very low to very high) and the **risk score** threshold (0 = never alert, the score is still kept). Raise them
   for devices that are busy at random (a gaming PC, a backup or download server), lower them for very steady ones
   (cameras, plugs, TVs) so smaller changes already alert.
-* **Alert modes** - per kind (*new country*, *new port*, *new domain*, *new TLS program*, *odd hours*: alert / silent
+* **Alert modes** - per kind (country, port / protocol, domain or TLS program *new to this device*, *odd hours*: alert / silent
   / off; *traffic spike*, *machine learning*: alert / silent). **Silent** alerts are stored closed (marked *silent* on
   the Alerts page), never shown as open and never notified. They still count for combined alerts: attack chains, the
   risk score and the corroboration of other alerts about the device. You hear about them only when they add up.
@@ -47,7 +47,7 @@ the global setting (also when that changes later); unticked, the value next to i
 * **Newly registered domain looked up** - alert / silent / off for this device's lookups of young domains (RDAP, see
   *Newly seen domains* below). Off by default for laptops / desktops and phones / tablets, which visit new shops,
   campaign sites and links in mails all the time; turn it back on per device if you want it.
-* Also per device: **predictable** (max. new things per day) and the **quiet period** before a device is judged.
+* Also per device: **predictable** (max. things new to it per day) and the **quiet period** before a device is judged.
 * **Normal hour** - what the traffic spike and machine learning checks take as this device's normal hour, per
   category (connections, destinations, ports, countries, DNS lookups, failed lookups, blocked connections): the
   **learned median** of all its hours in the learning period (*Settings › Behaviour & ML › Learning period*, default 14

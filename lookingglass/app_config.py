@@ -354,13 +354,13 @@ FIELDS: list[Field] = [
           "device is taken from. Things not seen for longer count as new again.", min=3, max=90),
     Field("behavior_min_days", "behavior", "Quiet period for new devices (days)", "int", "A device is only judged after "
           "it has been seen for this many days - before that everything it does is new.", min=1, max=60),
-    Field("behavior_stable_max", "behavior", "Predictable devices: max. new things per day", "int", "'New …' alerts "
-          "only for devices that picked up at most this many new destinations per day while learning (cameras, TVs, "
+    Field("behavior_stable_max", "behavior", "Predictable devices: max. things new to it per day", "int", "'New to this device' "
+          "alerts only for devices that reached at most this many destinations a day that were new to them while learning (cameras, TVs, "
           "plugs). PCs and phones that constantly reach new places are skipped. 0 = judge every device.", min=0, max=1000),
-    Field("behavior_new_country", "behavior", "Alert: first contact with a new country", "bool"),
-    Field("behavior_new_port", "behavior", "Alert: first use of a new port / protocol", "bool"),
-    Field("behavior_new_domain", "behavior", "Alert: first lookup of a new domain", "bool"),
-    Field("behavior_new_tls", "behavior", "Alert: new TLS program (JA3/JA4)", "bool", "Needs TLS fingerprints from "
+    Field("behavior_new_country", "behavior", "Alert: country new to this device", "bool"),
+    Field("behavior_new_port", "behavior", "Alert: port / protocol new to this device", "bool"),
+    Field("behavior_new_domain", "behavior", "Alert: domain new to this device", "bool"),
+    Field("behavior_new_tls", "behavior", "Alert: TLS program (JA3/JA4) new to this device", "bool", "Needs TLS fingerprints from "
           "Suricata. OPNsense only sends them with alerts on TLS connections, so this sees those connections only."),
     Field("behavior_odd_hours", "behavior", "Alert: activity at hours the device is never active", "bool"),
     Field("behavior_peers", "behavior", "Compare with similar devices", "bool", "Devices of the same vendor form a "
