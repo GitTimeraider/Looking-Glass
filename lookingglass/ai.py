@@ -720,7 +720,7 @@ SETTINGS_PAGES = [
     {"path": "Ctrl+K / the Search field in the menu", "what": "Search pages, devices, alerts and settings."},
     {"path": "Devices page › a device › settings", "what": "Per device (devices.limits; a missing one = the device "
      "type's default, else the global setting): device type, alert limits (traffic volume factor, ML sensitivity, risk "
-     "threshold), the 'new country / port / domain / TLS program / odd hours' alerts (alert, silent = stored muted but "
+     "threshold), the 'never seen before for this device: country / port / domain / TLS program' and 'odd hours' alerts (alert, silent = stored muted but "
      "still counted, off), Risky services (alert / silent / off) and Coordinated attack checks (counted / off - never "
      "counted, for a scanner or backup server). Also: Trusted (tick box), name and notes."},
     {"path": "Setup & status page (/setup)", "what": "What arrives from each source and what to do about it; the "
