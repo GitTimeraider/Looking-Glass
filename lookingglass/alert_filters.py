@@ -59,7 +59,7 @@ RULES: dict[str, list[tuple[str, str]]] = {
                        ("oast_callback", "Out-of-band exploit test domain"),
                        ("exfil_service", "Paste site / file drop / bot API"),
                        ("remote_access_tool", "Remote access tool"), ("doh_bypass", "Encrypted DNS (DoH / DoQ)")],
-    "Behaviour & ML": [("new_behavior", "New behaviour of a device"), ("odd_hours", "Active at an unusual hour"),
+    "Behaviour & ML": [("new_behavior", "Behaviour new to a device"), ("odd_hours", "Active at an unusual hour"),
                        ("volume_spike", "Traffic spike of a device"), ("ml_anomaly", "Machine learning anomaly"),
                        ("unusual_volume", "Unusual for this hour of the week"), ("risk_score", "High risk score")],
     "Threat intel & traps": [("threat_feed", "Threat feed match (abuse.ch)"), ("malicious_tls", "Malware TLS fingerprint"),

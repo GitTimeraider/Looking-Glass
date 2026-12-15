@@ -576,7 +576,7 @@ class Behavior:
                     "ORDER BY first_seen LIMIT 30", key, kind)]
                 shown = sorted(set(values) | (set(today) - common))[:12]
                 await raise_alert(
-                    "new_behavior", rating, f"{label}: new {KINDS[kind]}: {', '.join(shown[:4])}"
+                    "new_behavior", rating, f"{label}: first time for this device: {KINDS[kind]} {', '.join(shown[:4])}"
                                             + (f" +{len(shown) - 4}" if len(shown) > 4 else ""),
                     f"newbeh:{key}:{kind}:{day}", src_ip=ip, events={"ip": ip}, count=len(values),
                     data={"key": key, "kind": kind, "values": shown}, silent=silent,
