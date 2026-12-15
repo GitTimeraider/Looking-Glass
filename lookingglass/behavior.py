@@ -76,6 +76,8 @@ LIMITS: dict[str, tuple[str, Any, str | None]] = {
     "min_days": ("int", (1, 60), "behavior_min_days"),
     # services.py: proxyware, reverse tunnels, remote access tools, encrypted DNS ... (all kinds, for this device)
     "risky_services": ("mode", MODES, None),
+    # intel.py: a lookup of a newly registered domain (Settings › Threat intel & traps › RDAP)
+    "young_domain": ("mode", MODES, None),
     # coordination.py: "off" = this device is never counted in the coordinated-attack checks (a scanner, a backup server)
     "coordination": ("choice", ("alert", "off"), None),
     # exfil.py: far more upload than this device normally sends (Settings › Upload volume)
@@ -86,12 +88,15 @@ LIMITS: dict[str, tuple[str, Any, str | None]] = {
 }
 # device types (Devices page): defaults between a device's own settings and the global ones. Laptops / desktops and
 # phones / tablets reach new countries, domains and programs all the time (travel, apps, updates, a VPN): their "new ..."
-# alerts are silent (they still count for attack chains and the risk score) or off. Other types keep the global settings.
+# alerts are silent (they still count for attack chains and the risk score) or off, and so are lookups of newly registered
+# domains (shops, campaign sites, links in mails). Other types keep the global settings.
 DEVICE_TYPES: dict[str, dict[str, Any]] = {
     "computer": {"label": "Laptop / desktop", "limits": {
-        "new_country": "silent", "new_port": "silent", "new_domain": "off", "new_tls": "off", "odd_hours": "silent"}},
+        "new_country": "silent", "new_port": "silent", "new_domain": "off", "new_tls": "off", "odd_hours": "silent",
+        "young_domain": "off"}},
     "phone": {"label": "Phone / tablet", "limits": {
-        "new_country": "silent", "new_port": "silent", "new_domain": "off", "new_tls": "off", "odd_hours": "silent"}},
+        "new_country": "silent", "new_port": "silent", "new_domain": "off", "new_tls": "off", "odd_hours": "silent",
+        "young_domain": "off"}},
     "server": {"label": "Server / NAS", "limits": {}},
     "iot": {"label": "IoT (camera, plug, TV, speaker)", "limits": {}},
     "network": {"label": "Network equipment", "limits": {}},
