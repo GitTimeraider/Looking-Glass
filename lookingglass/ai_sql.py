@@ -61,7 +61,9 @@ async def _prepare() -> asyncpg.Connection:
             await conn.execute(f"REVOKE ALL ON ALL TABLES IN SCHEMA {_q(schema)} FROM {_q(role)}")
             await conn.execute(f"REVOKE ALL ON ALL SEQUENCES IN SCHEMA {_q(schema)} FROM {_q(role)}")
             tables = [r["tablename"] for r in await conn.fetch(
-                "SELECT tablename FROM pg_tables WHERE schemaname = $1", schema)]
+                # not the daily partitions of events: the role reads them through the parent
+                "SELECT c.relname AS tablename FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+                "WHERE n.nspname = $1 AND c.relkind IN ('r', 'p') AND NOT c.relispartition", schema)]
             allowed = [t for t in tables if t not in DENIED]
             if allowed:
                 await conn.execute(f"GRANT SELECT ON {', '.join(_q(schema) + '.' + _q(t) for t in allowed)} TO {_q(role)}")

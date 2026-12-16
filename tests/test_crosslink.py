@@ -46,7 +46,7 @@ def test_cross_source_rules():
         await db.connect(DSN)
         try:
             pool = db.pool()
-            await pool.execute("TRUNCATE events, alerts, devices, blocks")
+            await pool.execute("TRUNCATE events, event_uids, alerts, devices, blocks")
             await pool.execute("DELETE FROM kv WHERE key LIKE 'wm:%'")
             evs = [
                 # an RCE attempt on SWAG that got a 200, then the server opens a connection back to the attacker
@@ -128,7 +128,7 @@ def test_cross_source_rules():
             await eng.attack_chains()
             chain = {a["ip"]: a for a in await alerts(pool, "attack_chain")}
             assert ATTACKER in chain and chain[ATTACKER]["data"]["stages"][-1] == "Impact"
-            await pool.execute("TRUNCATE events, alerts, devices, blocks")
+            await pool.execute("TRUNCATE events, event_uids, alerts, devices, blocks")
         finally:
             await db.close()
 

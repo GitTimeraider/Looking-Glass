@@ -25,7 +25,7 @@ def test_ids_alert_priority_ignored_sids_and_tls():
         await db.connect(DSN)
         try:
             pool = db.pool()
-            await pool.execute("TRUNCATE events, alerts")
+            await pool.execute("TRUNCATE events, event_uids, alerts")
             now = datetime.now(timezone.utc)
             evs = [suricata_from_eve({"timestamp": now.isoformat(), "event_type": "alert", "src_ip": "192.168.1.30",
                                       "dest_ip": "198.51.100.9", "alert": {"signature": sig, "signature_id": sid, "severity": prio}}, now)

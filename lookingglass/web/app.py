@@ -27,7 +27,7 @@ from ..ai import Analyst, request_log
 from ..config import Settings
 from . import asset_version
 from ..ingest import STATS
-from .. import rollup
+from .. import partitions, rollup
 from ..cache import ResultCache, stale_for, ttl_for
 from ..periods import Gone as PeriodGone, Periods, is_long, key_of
 from ..event_filter import SCOPE_SQL, scoped_sql
@@ -58,6 +58,7 @@ PAGES = {
     "/": ("dashboard.html", "Overview"),
     "/events": ("events.html", "Events"),
     "/alerts": ("alerts.html", "Alerts"),
+    "/incidents": ("incidents.html", "Incidents"),
     "/timeline": ("timeline.html", "Timeline"),
     "/blocks": ("blocks.html", "Blocked addresses"),
     "/snooze": ("snooze.html", "Snooze & maintenance"),
@@ -556,7 +557,7 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
         if custom:
             cond += f" AND data->>'rule_name' = {arg(custom)}"
         rows = await db.pool().fetch(
-            f"SELECT id, created_at, last_seen, rule, severity, title, description, host(src_ip) src_ip, host(dst_ip) dst_ip, count, status, close_reason, data "
+            f"SELECT id, created_at, last_seen, rule, severity, title, description, host(src_ip) src_ip, host(dst_ip) dst_ip, count, status, close_reason, incident_id, data "
             f"FROM alerts WHERE last_seen > now() - make_interval(secs => $1) {cond} "
             f"ORDER BY {ALERT_SORT.get(sort, ALERT_SORT['priority'])} LIMIT {arg(50000 if technique else limit)}", *args)
         if technique:  # the same decision per alert as the matrix made (mitre.techniques)
@@ -951,13 +952,13 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
                 "ai_base_url": settings.ai_base_url, "retention_days": settings.retention_days,
                 "syslog": {"udp": settings.syslog_udp_port, "tcp": settings.syslog_tcp_port, "enabled": settings.syslog_enabled},
                 "db_size": await db.pool().fetchval("SELECT pg_size_pretty(pg_database_size(current_database()))"),
-                "events_total": await db.pool().fetchval("SELECT reltuples::bigint FROM pg_class WHERE relname = 'events'")}
+                "events_total": (await db.pool().fetchrow(partitions.SIZE_SQL, ["events"]))["approx"]}
 
     # ------------------------------------------------- delete collected data ---
     # What can be wiped. Never touched: settings, credentials, accounts / MFA, Unraid servers, encryption key.
     PURGE = {
-        "events": ("events, event_rollup, period_results", "Logs / events"),
-        "alerts": ("alerts, alert_comments", "Alerts (and your comments on them)"),
+        "events": ("events, event_uids, event_rollup, period_results", "Logs / events"),
+        "alerts": ("alerts, alert_comments, incidents, incident_notes", "Alerts and incidents (and your comments and notes on them)"),
         "metrics": ("metrics", "Graphs (metrics history)"),
         "reports": ("reports", "Reports"),
         "ai_chats": ("ai_chats, ai_pseudonyms", "AI analyst conversations (and the privacy mode pseudonyms)"),
@@ -978,13 +979,14 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
         out = []
         for key, (table, label) in PURGE.items():
             tables = [t.strip() for t in table.split(",")]
-            row = await db.pool().fetchrow(
-                "SELECT pg_size_pretty(sum(pg_total_relation_size(t::regclass))) size, "
-                "(SELECT sum(greatest(reltuples, 0))::bigint FROM pg_class WHERE relname = ANY($1::text[])) approx "
-                "FROM unnest($1::text[]) t", tables)
-            exact = sum([await db.pool().fetchval(f"SELECT count(*) FROM {t}") for t in tables]) \
-                if (row["approx"] or 0) < 100000 else None
-            out.append({"key": key, "label": label, "size": row["size"], "rows": exact if exact is not None else max(0, row["approx"])})
+            # with their partitions (events): a partitioned table itself holds nothing. event_uids are keys, not rows
+            row = await db.pool().fetchrow(partitions.SIZE_SQL, tables)
+            counted = [t for t in tables if t != "event_uids"]
+            approx = (await db.pool().fetchrow(partitions.SIZE_SQL, counted))["approx"]
+            exact = sum([await db.pool().fetchval(f"SELECT count(*) FROM {t}") for t in counted]) \
+                if (approx or 0) < 100000 else None
+            size = await db.pool().fetchval("SELECT pg_size_pretty($1::bigint)", row["bytes"])
+            out.append({"key": key, "label": label, "size": size, "rows": exact if exact is not None else max(0, approx)})
         row = await db.pool().fetchrow("SELECT pg_size_pretty(pg_total_relation_size('backup_runs') + "
                                        "pg_total_relation_size('backup_runs_removed')) size, "
                                        "(SELECT count(*) FROM backup_runs) rows")

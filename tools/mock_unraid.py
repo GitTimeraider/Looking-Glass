@@ -24,7 +24,7 @@ app = FastAPI()
 KEY = "test-key"
 SYSLOG = [f"Oct 18 22:{i % 60:02d}:00 Tower kernel: eth0: link up {i}" for i in range(50)]
 SYSLOG.append("Oct 18 23:00:00 Tower zed[4242]: eid=77 class=statechange pool='ssd' vdev=nvme1n1p1 vdev_state=DEGRADED")
-STATE = {"api": "4.25.0", "spinning": True, "wakeups": 0, "queries": {}}
+STATE = {"api": "4.25.0", "spinning": True, "wakeups": 0, "queries": {}, "ctr": {}}  # ctr: states set by a mutation
 
 
 def disk(idx, name, typ, temp, status="DISK_OK", errors=0, rotational=True, fs="xfs", size=8_000_000_000, fs_size=True):
@@ -98,11 +98,18 @@ def answer(q: str, variables: dict) -> dict:
                                      disk(32, "ssd", "CACHE", 38, rotational=False, fs="zfs", size=2_000_000_000),
                                      disk(33, "ssd2", "CACHE", 37, rotational=False, fs="zfs", size=2_000_000_000, fs_size=False)],
                           "boot": {**disk(40, "flash", "FLASH", None, rotational=False, fs="vfat", size=32_000_000), "device": "sda"}}}
+    if q.lstrip().startswith("mutation") and "docker" in q:  # stop / pause / start / unpause a container
+        field = next(f for f in ("unpause", "pause", "stop", "start") if f + "(" in q)
+        cid = str(variables.get("id") or "").rsplit(":", 1)[-1]
+        STATE["ctr"][cid] = {"stop": "EXITED", "pause": "PAUSED", "start": "RUNNING", "unpause": "RUNNING"}[field]
+        return {"docker": {field: {"id": "srv1:" + cid, "names": ["/" + cid], "image": "", "state": STATE["ctr"][cid],
+                                   "status": "Exited (0) 1 second ago" if field == "stop" else "Up 1 second (Paused)" if field == "pause" else "Up 1 second"}}}
     if "networks" in q:
         return {"docker": {"networks": [{"id": "srv:0a1b2c3d4e5f" + "0" * 52, "name": "proxynet", "driver": "bridge"},
                                         {"id": "srv:" + "f" * 64, "name": "bridge", "driver": "bridge"}]}}
     if "docker" in q:
         def c(cid, name, image, state, auto=True):
+            state = STATE["ctr"].get(cid, state)
             return {"id": "srv1:" + cid, "names": ["/" + name], "image": image, "state": state, "status": "Up 3 days" if state == "RUNNING" else "Exited (1) 2 hours ago",
                     "autoStart": auto, "webUiUrl": f"http://tower:8080/{name}" if state == "RUNNING" else None,
                     "iconUrl": None, "created": int(time.time()) - 86400 * 30,

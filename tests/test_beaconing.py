@@ -31,7 +31,7 @@ def test_beaconing_found_while_it_runs_despite_an_irregular_start():
         await db.connect(DSN)
         try:
             pool = db.pool()
-            await pool.execute("TRUNCATE events, alerts, devices")
+            await pool.execute("TRUNCATE events, event_uids, alerts, devices")
             now = datetime.now(timezone.utc)
             beats = rhythm(now - timedelta(seconds=30), 34)  # ~66 minutes of 2-minute check-ins
             start = beats[0] - timedelta(minutes=20)
@@ -55,7 +55,7 @@ def test_stopped_beaconing_does_not_keep_moving_last_seen():
         await db.connect(DSN)
         try:
             pool = db.pool()
-            await pool.execute("TRUNCATE events, alerts, devices")
+            await pool.execute("TRUNCATE events, event_uids, alerts, devices")
             now = datetime.now(timezone.utc)
             await lookups(rhythm(now - timedelta(hours=2), 40))  # stopped 2 hours ago
             eng = DetectionEngine(Settings(internal_networks="192.168.0.0/16"))
@@ -66,7 +66,7 @@ def test_stopped_beaconing_does_not_keep_moving_last_seen():
             await eng.beaconing()  # already alerted and still stopped: left alone
             assert await pool.fetchval("SELECT last_seen FROM alerts WHERE rule = 'beaconing'") == first
             # a device that really checks in irregularly is still not beaconing
-            await pool.execute("TRUNCATE events, alerts")
+            await pool.execute("TRUNCATE events, event_uids, alerts")
             t, times = now - timedelta(hours=3), []
             for i in range(60):
                 t += timedelta(seconds=60 + (i * 37) % 180)

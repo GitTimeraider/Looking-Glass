@@ -273,6 +273,27 @@ function storageView(d) {
     {k: "checked", l: "Checked", f: v => v ? LG.ago(v) : ""}], D("disks") || [],
     "SMART check is off. Turn it on per array/pool under Settings › Unraid servers › arrays & pools – it only runs while all disks spin, so it never wakes one.");
 }
+/* stop / pause / start a container (Settings › Blocking › Unraid: stop and pause containers) */
+let ctrActions = false;
+LG.api("/api/container-actions").then(r => { ctrActions = r.enabled; if (ctrActions && snap.docker) load(); }).catch(() => {});
+function ctrButtons(r) {
+  const h = (D("held") || {})[r.name], b = (act, label, title, cls = "secondary") =>
+    `<button type="button" class="${cls} small" data-ctr="${LG.esc(r.name)}" data-act="${act}" title="${LG.esc(title)}">${label}</button>`;
+  const note = h ? `<div class="small muted" title="${LG.esc(h.reason || "")}">${LG.esc(h.action === "pause" ? "paused" : "stopped")} by ${LG.esc(h.by || "?")} ${LG.ago(h.at)}</div>` : "";
+  if (r.state === "RUNNING") return `<span class="nowrap">${b("stop", "Stop", "Stop this container on Unraid")} ${b("pause", "Pause", "Freeze this container: it keeps its memory but does nothing until you resume it")}</span>`;
+  if (r.state === "PAUSED") return `<span class="nowrap">${b("unpause", "Resume", "Let this container run again")} ${b("stop", "Stop", "Stop this container on Unraid")}</span>${note}`;
+  return b("start", "Start", "Start this container on Unraid") + note;
+}
+async function ctrAct(name, act) {
+  let reason = "";
+  if (act === "stop" || act === "pause") {
+    reason = prompt(`${act === "stop" ? "Stop" : "Pause"} container ${name}?\n\nOptional: why (kept with the container and in the audit log).`, "");
+    if (reason === null) return;
+  }
+  try { await LG.api("/api/container-actions", { method: "POST", body: { server_id: sid, container: name, action: act, reason } }); }
+  catch (e) { alert(e.message); }
+  load();
+}
 function dockerView(d) {
   const st = d.status || {}, k = (l, v, c = "") => `<div class="card kpi ${c}"><div class="v">${v}</div><div class="l">${l}</div></div>`;
   const stats = D("docker_stats") || [], sByName = Object.fromEntries(stats.map(s => [s.name, s]));
@@ -296,7 +317,9 @@ function dockerView(d) {
     {k: "st", l: "CPU", num: true, s: r => r.st ? r.st.cpu_pct : null, f: v => v ? `<span title="Share of the whole CPU (all threads)">${v.cpu_pct.toFixed(v.cpu_pct < 10 ? 2 : 1)}%</span>` : ""},
     {k: "st", l: "Memory", num: true, s: r => r.st ? r.st.mem_bytes : null, f: v => v ? LG.bytes(v.mem_bytes) + (v.mem_pct ? `<span class="small muted"> ${v.mem_pct.toFixed(1)}%</span>` : "") : ""},
     {k: "name", l: "", f: v => `<a href="#" class="nowrap" data-logs="${LG.esc(v)}">logs</a><div class="small"><a href="#" class="nowrap" data-newrule="${LG.esc(v)}" title="Log alert rule: which log lines of this container should alert">rule</a></div>`},
-    {k: "webUiUrl", l: "", f: v => v ? `<a href="${LG.esc(v)}" target="_blank" rel="noopener">web UI</a>` : ""}], ctrs, "No container data");
+    {k: "webUiUrl", l: "", f: v => v ? `<a href="${LG.esc(v)}" target="_blank" rel="noopener">web UI</a>` : ""},
+    ...(ctrActions ? [{k: "name", l: "", f: (v, r) => ctrButtons(r)}] : [])], ctrs, "No container data");
+  document.querySelectorAll("[data-ctr]").forEach(b => b.onclick = () => ctrAct(b.dataset.ctr, b.dataset.act));
   document.querySelectorAll("[data-newrule]").forEach(a => a.onclick = e => { e.preventDefault(); const n = a.dataset.newrule;
     const own = logRules.rules.find(r => r.containers.length === 1 && r.containers[0] === n); editLogRule(own || null, own ? null : n); });
   document.querySelectorAll("[data-logs]").forEach(a => a.onclick = e => { e.preventDefault(); document.getElementById("lg-kind").value = "docker"; ctrSel(a.dataset.logs); document.querySelector('#tabs [data-t="logs"]').click(); });

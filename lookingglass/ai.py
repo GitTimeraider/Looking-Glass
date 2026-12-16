@@ -60,6 +60,10 @@ alerts(id, created_at, last_seen, rule, severity /*info|low|medium|high|critical
        -- first / last time of the activity; (data->>'events_to')::timestamptz in SQL. Also in data: device, events
        -- (the filter that finds its log lines), ports, and for the coordinated rules devices[] / alerts[] (alert ids)
 alert_comments(id, alert_id /*alerts.id*/, created_at, updated_at, author, body)  -- the user's own notes on alerts
+incidents(id, created_at, updated_at, closed_at, title, status /*open|investigating|contained|closed*/,
+          subject /*'device:<mac>' | 'ip:<address>' | NULL*/, auto bool, created_by)  -- related alerts as one case:
+          -- alerts.incident_id = incidents.id
+incident_notes(id, incident_id, created_at, author, kind /*note = the user's own | status = history*/, body)
 metrics(ts, name, labels, value)  names: memory_used_pct, load1, pf_states, pf_states_pct, disk_used_pct, temperature,
        gateway_delay_ms, gateway_loss_pct, if_rx_bps, if_tx_bps (labels = interface), if_received_errors, ...
 devices(mac, ip, hostname, name_source, vendor, interface, sources text[], lease_type, lease_expires, online, trusted, notes,

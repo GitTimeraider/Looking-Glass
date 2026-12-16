@@ -81,6 +81,13 @@ alerts for gets no second "error lines" alert. **Test against the last 24 hours*
 busiest window and how often it would have alerted. Alerts show the newest matching lines, link to them in Event
 search, and close by themselves once three windows of the rule together stay below the limit.
 
+## Stopping and pausing containers
+
+Off by default, because it needs an API key that may change Docker instead of the read-only **Viewer** key above:
+[Stopping a container on Unraid](user-guide.md#stopping-a-container-on-unraid) has the steps (Unraid web UI: the key's
+permissions; Looking Glass web UI: *Settings › Blocking › Unraid: stop and pause containers*). The Docker socket proxy
+is not used for it and can stay read-only.
+
 ## Spun-down disks are never woken
 
 Array and pool status (including disk temperatures, which Unraid itself only reads while a disk spins) comes from

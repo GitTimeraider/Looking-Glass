@@ -30,7 +30,7 @@ def test_port_filters_and_alert_ports():
         await db.connect(DSN)
         try:
             pool = db.pool()
-            await pool.execute("TRUNCATE events, alerts")
+            await pool.execute("TRUNCATE events, event_uids, alerts")
             now = datetime.now(timezone.utc)
             await db.copy_events([event(now, "firewall", severity=6, action="block", src_ip="45.9.9.9", src_port=sp,
                                         dst_ip="192.168.1.2", dst_port=dp)
@@ -52,7 +52,7 @@ def test_port_filters_and_alert_ports():
             await raise_alert("arp_spoofing", "medium", "ARP", "t:2", events={"source": "arp"})
             assert "ports" not in await pool.fetchval("SELECT data FROM alerts WHERE fingerprint = 't:2'")
         finally:
-            await db.pool().execute("TRUNCATE events, alerts")
+            await db.pool().execute("TRUNCATE events, event_uids, alerts")
             await db.close()
     asyncio.run(main())
 
@@ -72,7 +72,7 @@ def test_events_endpoint_port_filters():
         await db.connect(DSN)
         try:
             pool = db.pool()
-            await pool.execute("TRUNCATE events")
+            await pool.execute("TRUNCATE events, event_uids")
             now = datetime.now(timezone.utc)
             await db.copy_events([event(now, "firewall", severity=6, action="block", src_ip="45.9.9.9", src_port=40000 + i,
                                         dst_ip="192.168.1.2", dst_port=dp) for i, dp in enumerate((22, 443, 8080))])
@@ -85,7 +85,7 @@ def test_events_endpoint_port_filters():
                 await call("dport=ssh")
             assert exc.value.status_code == 400 and "not a port" in exc.value.detail
         finally:
-            await db.pool().execute("TRUNCATE events")
+            await db.pool().execute("TRUNCATE events, event_uids")
             await db.close()
     asyncio.run(main())
 
@@ -117,7 +117,7 @@ def test_web_status_and_pattern_filters_on_the_database():
         await db.connect(DSN)
         try:
             pool = db.pool()
-            await pool.execute("TRUNCATE events")
+            await pool.execute("TRUNCATE events, event_uids")
             now = datetime.now(timezone.utc)
             rows = [("http_200", []), ("http_301", []), ("http_404", ["scanner_probe"]), ("http_403", ["sqli", "scanner_ua"]),
                     ("http_502", []), ("waf_block", ["rce"])]
@@ -136,6 +136,6 @@ def test_web_status_and_pattern_filters_on_the_database():
             assert await actions({"tag": "sqli,rce"}) == ["http_403", "waf_block"]
             assert await actions({"tag": "any", "status": "2xx"}) == []
         finally:
-            await db.pool().execute("TRUNCATE events")
+            await db.pool().execute("TRUNCATE events, event_uids")
             await db.close()
     asyncio.run(main())

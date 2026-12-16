@@ -53,7 +53,7 @@ def test_threats_dashboard_crowdsec_and_switched_off_sources():
         await db.connect(DSN)
         try:
             pool = db.pool()
-            await pool.execute("TRUNCATE events")
+            await pool.execute("TRUNCATE events, event_uids")
             now = datetime.now(timezone.utc)
             await db.copy_events([
                 event(now, "firewall", severity=6, action="block", src_ip="45.9.9.9", data={"label": "x", "blocklist": "CrowdSec"}),
@@ -88,7 +88,7 @@ def test_threats_dashboard_crowdsec_and_switched_off_sources():
             kpi = {p["id"]: p for p in res["panels"]}["kpi"]["rows"][0]
             assert "CrowdSec alerts" not in kpi and "Q-Feeds hits" in kpi
         finally:
-            await db.pool().execute("TRUNCATE events")
+            await db.pool().execute("TRUNCATE events, event_uids")
             await db.pool().execute("DELETE FROM snapshots WHERE key = 'crowdsec_decisions'")
             await db.close()
     asyncio.run(main())
@@ -102,7 +102,7 @@ def test_crowdsec_alert_pulled_late_counts_in_the_period():
         await db.connect(DSN)
         try:
             pool = db.pool()
-            await pool.execute("TRUNCATE events")
+            await pool.execute("TRUNCATE events, event_uids")
             # CrowdSec detected it 12 days ago, Looking Glass received it 2 days ago
             old = datetime.now(timezone.utc) - timedelta(days=12)
             await db.copy_events([event(old, "crowdsec", severity=4, action="alert", src_ip="217.138.199.210",
@@ -113,7 +113,7 @@ def test_crowdsec_alert_pulled_late_counts_in_the_period():
             by = {p["id"]: p for p in (await run_dashboard("threats", 24))["panels"]}  # neither happened nor arrived today
             assert by["kpi"]["rows"][0]["CrowdSec alerts"] == 0
         finally:
-            await db.pool().execute("TRUNCATE events")
+            await db.pool().execute("TRUNCATE events, event_uids")
             await db.close()
     asyncio.run(main())
 
@@ -157,7 +157,7 @@ def test_opnsense_and_docker_crowdsec_stay_apart():
         await db.connect(DSN)
         pool = db.pool()
         try:
-            await pool.execute("TRUNCATE events, alerts")
+            await pool.execute("TRUNCATE events, event_uids, alerts")
             now = datetime.now(timezone.utc)
             await db.copy_events([
                 event(now, "crowdsec", program="crowdsec", severity=4, action="alert", src_ip="45.9.9.9",
@@ -186,7 +186,7 @@ def test_opnsense_and_docker_crowdsec_stay_apart():
             assert got == {"CrowdSec (OPNsense): crowdsecurity/ssh-bf from 45.9.9.9": "crowdsec:45.9.9.9:crowdsecurity/ssh-bf",
                            "CrowdSec (SWAG): crowdsecurity/http-probing from 45.8.8.8": "crowdsec-lapi:45.8.8.8:crowdsecurity/http-probing"}
         finally:
-            await pool.execute("TRUNCATE events, alerts")
+            await pool.execute("TRUNCATE events, event_uids, alerts")
             await pool.execute("DELETE FROM snapshots WHERE key IN ('crowdsec_decisions', 'crowdsec_lapi_decisions')")
             await db.close()
     asyncio.run(main())
@@ -204,7 +204,7 @@ def test_opnsense_pages_only_count_opnsense():
         await db.connect(DSN)
         pool = db.pool()
         try:
-            await pool.execute("TRUNCATE events, alerts")
+            await pool.execute("TRUNCATE events, event_uids, alerts")
             now = datetime.now(timezone.utc)
             await db.copy_events([
                 event(now, "auth", program="sshd", severity=4, action="login_failed", src_ip="45.1.1.1", username="root"),
@@ -224,7 +224,7 @@ def test_opnsense_pages_only_count_opnsense():
             assert {r["label"]: r["v"] for r in thr["alerts"]["rows"]} == {"ids": 1, "crowdsec": 1}
             assert sum(r["v"] for r in thr["sev"]["rows"]) == 2
         finally:
-            await pool.execute("TRUNCATE events, alerts")
+            await pool.execute("TRUNCATE events, event_uids, alerts")
             await db.close()
     asyncio.run(main())
 
@@ -240,7 +240,7 @@ def test_crowdsec_swag_alert_setting():
 
     async def run(level, rows):
         pool = db.pool()
-        await pool.execute("TRUNCATE events")
+        await pool.execute("TRUNCATE events, event_uids")
         await db.copy_events(rows)
         await db.kv_set("wm:crowdsec", 0)
         await DetectionEngine(Settings(crowdsec_lapi_alerts=level)).crowdsec_alerts()
@@ -250,7 +250,7 @@ def test_crowdsec_swag_alert_setting():
     async def main():
         await db.connect(DSN)
         try:
-            await db.pool().execute("TRUNCATE events, alerts")
+            await db.pool().execute("TRUNCATE events, event_uids, alerts")
             now = datetime.now(timezone.utc)
             ev = lambda prog, ip, sc: event(now, "crowdsec", program=prog, severity=4, action="ban", src_ip=ip,  # noqa: E731
                                             data={"scenario": sc})
@@ -265,7 +265,7 @@ def test_crowdsec_swag_alert_setting():
             got = await run("info", [ev("crowdsec-lapi", "45.5.5.5", "crawl")])
             assert got["crowdsec-lapi:45.5.5.5:crawl"] == ("info", "open")
         finally:
-            await db.pool().execute("TRUNCATE events, alerts")
+            await db.pool().execute("TRUNCATE events, event_uids, alerts")
             await db.close()
     asyncio.run(main())
 
@@ -281,7 +281,7 @@ def test_crowdsec_opnsense_alert_setting():
 
     async def run(level, rows):
         pool = db.pool()
-        await pool.execute("TRUNCATE events")
+        await pool.execute("TRUNCATE events, event_uids")
         await db.copy_events(rows)
         await db.kv_set("wm:crowdsec", 0)
         await DetectionEngine(Settings(crowdsec_opnsense_alerts=level)).crowdsec_alerts()
@@ -291,7 +291,7 @@ def test_crowdsec_opnsense_alert_setting():
     async def main():
         await db.connect(DSN)
         try:
-            await db.pool().execute("TRUNCATE events, alerts")
+            await db.pool().execute("TRUNCATE events, event_uids, alerts")
             now = datetime.now(timezone.utc)
             ev = lambda prog, ip, sc: event(now, "crowdsec", program=prog, severity=4, action="ban", src_ip=ip,  # noqa: E731
                                             data={"scenario": sc})
@@ -306,6 +306,6 @@ def test_crowdsec_opnsense_alert_setting():
             got = await run("info", [ev("crowdsec", "45.5.5.5", "crawl")])
             assert got["crowdsec:45.5.5.5:crawl"] == ("info", "open")
         finally:
-            await db.pool().execute("TRUNCATE events, alerts")
+            await db.pool().execute("TRUNCATE events, event_uids, alerts")
             await db.close()
     asyncio.run(main())

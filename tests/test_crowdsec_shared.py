@@ -49,7 +49,7 @@ def test_shared_local_api_is_recognised_and_counted_once():
         await db.connect(DSN)
         pool = db.pool()
         try:
-            await pool.execute("TRUNCATE events, alerts, event_rollup")
+            await pool.execute("TRUNCATE events, event_uids, alerts, event_rollup")
             await pool.execute("DELETE FROM snapshots WHERE key = $1", crowdsec_shared.KEY)
             crowdsec_shared._cache = (0.0, {})
             await pool.execute("UPDATE event_rollup_state SET upto = 0, seen = 0")
@@ -97,7 +97,7 @@ def test_shared_local_api_is_recognised_and_counted_once():
             thr = {p["id"]: p for p in (await run_dashboard("threats", 24, tab="crowdsec"))["panels"]}
             assert thr["cs_kpi"]["rows"][0]["Alerts"] == 0
         finally:
-            await pool.execute("TRUNCATE events, alerts, event_rollup")
+            await pool.execute("TRUNCATE events, event_uids, alerts, event_rollup")
             await pool.execute("DELETE FROM snapshots WHERE key = $1", crowdsec_shared.KEY)
             await db.close()
     asyncio.run(main())
@@ -109,7 +109,7 @@ def test_two_separate_crowdsecs_stay_apart():
         await db.connect(DSN)
         pool = db.pool()
         try:
-            await pool.execute("TRUNCATE events, alerts")
+            await pool.execute("TRUNCATE events, event_uids, alerts")
             await pool.execute("DELETE FROM snapshots WHERE key = $1", crowdsec_shared.KEY)
             crowdsec_shared._cache = (0.0, {})
             # each numbers its alerts itself: id 41 here is another address there
@@ -124,7 +124,7 @@ def test_two_separate_crowdsecs_stay_apart():
             forced = Settings(**BOTH, crowdsec_shared_lapi="opnsense")
             assert await crowdsec_shared.sync(forced, plugin) and await crowdsec_shared.shared_primary(forced) == "opnsense"
         finally:
-            await pool.execute("TRUNCATE events, alerts")
+            await pool.execute("TRUNCATE events, event_uids, alerts")
             await pool.execute("DELETE FROM snapshots WHERE key = $1", crowdsec_shared.KEY)
             await db.close()
     asyncio.run(main())
@@ -144,7 +144,7 @@ def test_ai_crowdsec_status(monkeypatch):
         await db.connect(DSN)
         pool = db.pool()
         try:
-            await pool.execute("TRUNCATE events")
+            await pool.execute("TRUNCATE events, event_uids")
             crowdsec_shared._cache = (0.0, {})
             await db.set_snapshot("crowdsec_lapi_decisions", [
                 {"id": 1, "value": "203.0.113.7", "type": "ban", "scenario": "crowdsecurity/http-probing", "origin": "crowdsec",
@@ -165,7 +165,7 @@ def test_ai_crowdsec_status(monkeypatch):
             one = _json.loads(await ai.run_tool("crowdsec_status", {"ip": "198.51.100.8"}))
             assert [b["value"] for b in one["active_bans_docker"]["bans"]] == ["198.51.100.8"] and "metrics" not in one
         finally:
-            await pool.execute("TRUNCATE events")
+            await pool.execute("TRUNCATE events, event_uids")
             await pool.execute("DELETE FROM snapshots WHERE key IN ('crowdsec_lapi_decisions', 'crowdsec_decisions')")
             await db.close()
     asyncio.run(main())

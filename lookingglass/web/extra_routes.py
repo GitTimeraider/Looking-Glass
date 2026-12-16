@@ -11,7 +11,7 @@ from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 
-from .. import audit, auth, backup, blocking, db, snooze, timeline, wan
+from .. import audit, auth, backup, blocking, container_actions, db, incidents, snooze, timeline, wan
 from ..config import Settings
 from .auth_routes import client_ip
 
@@ -127,6 +127,116 @@ def register(app: FastAPI, settings: Settings) -> None:
         await db.pool().execute("DELETE FROM snoozes WHERE id = $1", sid)
         snooze.invalidate()
         return {"ok": True}
+
+    # ------------------------------------------------ Unraid container actions ---
+    @app.get("/api/container-actions")
+    async def container_actions_info(sid: int | None = None):
+        """Whether containers can be stopped from here, and which ones are held (stopped / paused from Looking Glass)."""
+        return {"enabled": container_actions.enabled(settings), "never": settings.unraid_container_never,
+                "held": await container_actions.held(sid) if sid else {}}
+
+    @app.post("/api/container-actions")
+    async def container_action(request: Request, payload: dict = Body(...)):
+        try:
+            sid, aid = int(payload.get("server_id") or 0), payload.get("alert_id")
+            aid = int(aid) if aid else None
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(400, "server_id and alert_id must be numbers") from exc
+        name, action = str(payload.get("container") or ""), str(payload.get("action") or "")
+        request.state.audit = {"server": sid, "container": name, "action": action, **({"alert": aid} if aid else {})}
+        try:
+            return await container_actions.run(settings, sid, name, action, by=_user(request),
+                                               reason=str(payload.get("reason") or "").strip(), alert_id=aid)
+        except container_actions.ContainerActionError as exc:
+            request.state.audit["error"] = str(exc)[:200]
+            raise HTTPException(400, str(exc)) from exc
+
+    # -------------------------------------------------------------- incidents ---
+    def _ids(payload: dict, key: str = "alert_ids") -> list[int]:
+        try:
+            return [int(i) for i in payload.get(key) or []][:5000]
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(400, "alert ids must be numbers") from exc
+
+    def _internal(ip: str) -> bool:
+        from ..parsers.common import is_internal_ip, parse_networks
+        return is_internal_ip(ip, parse_networks(settings.internal_networks))
+
+    @app.get("/api/incidents")
+    async def incidents_list(status: str = "active"):
+        return {"incidents": await incidents.listing(status), "counts": await incidents.counts(),
+                "auto_close": settings.incident_auto_close,
+                "auto": {"on": settings.incident_auto, "alerts": settings.incident_min_alerts,
+                         "severity": settings.incident_min_severity, "hours": settings.incident_window_hours}}
+
+    @app.post("/api/incidents")
+    async def incidents_create(request: Request, payload: dict = Body(...)):
+        ids = _ids(payload)
+        try:
+            iid = await incidents.create(payload.get("title"), ids, _user(request), internal=_internal)
+        except incidents.IncidentError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        request.state.audit = {"incident": iid, "alerts": ids[:50]}
+        return {"ok": True, "id": iid}
+
+    @app.post("/api/incidents/group")
+    async def incidents_group():
+        """Run the automatic grouping now (it runs every minute by itself)."""
+        closed = await incidents.close_finished(settings)
+        return {**await incidents.group_once(settings), "closed": closed}
+
+    @app.get("/api/incidents/{iid}")
+    async def incidents_detail(iid: int):
+        try:
+            return await incidents.detail(iid)
+        except incidents.IncidentError as exc:
+            raise HTTPException(404, str(exc)) from exc
+
+    @app.put("/api/incidents/{iid}")
+    async def incidents_update(iid: int, request: Request, payload: dict = Body(...)):
+        request.state.audit = {"incident": iid, **{k: payload[k] for k in ("title", "status", "close_alerts", "reason")
+                                                   if payload.get(k) not in (None, "")}}
+        try:
+            return await incidents.update(iid, _user(request), title=payload.get("title"), status=payload.get("status"),
+                                          close_alerts=bool(payload.get("close_alerts")), reason=payload.get("reason"))
+        except incidents.IncidentError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.delete("/api/incidents/{iid}")
+    async def incidents_delete(iid: int, request: Request):
+        request.state.audit = {"incident": iid}
+        await incidents.delete(iid)
+        return {"ok": True}
+
+    @app.post("/api/incidents/{iid}/notes")
+    async def incidents_note(iid: int, request: Request, payload: dict = Body(...)):
+        try:
+            nid = await incidents.add_note(iid, payload.get("body"), _user(request))
+        except incidents.IncidentError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        request.state.audit = {"incident": iid, "note": nid}
+        return {"ok": True, "id": nid}
+
+    @app.delete("/api/incidents/notes/{nid}")
+    async def incidents_note_delete(nid: int, request: Request):
+        request.state.audit = {"note": nid}
+        await incidents.delete_note(nid)
+        return {"ok": True}
+
+    @app.post("/api/incidents/{iid}/alerts")
+    async def incidents_add_alerts(iid: int, request: Request, payload: dict = Body(...)):
+        ids = _ids(payload)
+        request.state.audit = {"incident": iid, "alerts": ids[:50]}
+        try:
+            return {"ok": True, "added": await incidents.add_alerts(iid, ids, _user(request))}
+        except incidents.IncidentError as exc:
+            raise HTTPException(404, str(exc)) from exc
+
+    @app.post("/api/incidents/{iid}/alerts/remove")
+    async def incidents_remove_alerts(iid: int, request: Request, payload: dict = Body(...)):
+        ids = _ids(payload)
+        request.state.audit = {"incident": iid, "alerts": ids[:50]}
+        return {"ok": True, "removed": await incidents.remove_alerts(iid, ids, _user(request))}
 
     # --------------------------------------------------------------- timeline ---
     @app.get("/api/timeline")

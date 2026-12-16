@@ -96,7 +96,7 @@ def test_timeline_merges_alerts_events_and_blocks():
         await db.connect(DSN)
         try:
             pool = db.pool()
-            await pool.execute("TRUNCATE events, alerts, devices, blocks, snoozes")
+            await pool.execute("TRUNCATE events, event_uids, alerts, devices, blocks, snoozes")
             await pool.execute("INSERT INTO devices (mac, ip, ips, hostname, first_seen) VALUES "
                                "('aa:bb:cc:dd:ee:ff', '192.168.1.20', '{192.168.1.20,192.168.20.5}', 'laptop', "
                                "now() - interval '2 hours')")
@@ -128,7 +128,7 @@ def test_timeline_merges_alerts_events_and_blocks():
             assert not any(i["kind"] == "block" for i in out["items"])  # the block is for the remote side
             by_ip = await timeline.build(ip="203.0.113.9", hours=6)
             assert any(i["kind"] == "block" for i in by_ip["items"])
-            await pool.execute("TRUNCATE events, alerts, devices, blocks")
+            await pool.execute("TRUNCATE events, event_uids, alerts, devices, blocks")
         finally:
             await db.close()
 

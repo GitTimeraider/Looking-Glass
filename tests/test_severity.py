@@ -30,7 +30,7 @@ def test_scan_severity_depends_on_outcome_and_origin_not_size():
         await db.connect(DSN)
         try:
             pool = db.pool()
-            await pool.execute("TRUNCATE events, alerts")
+            await pool.execute("TRUNCATE events, event_uids, alerts")
             now = datetime.now(timezone.utc)
             evs = scan("203.0.113.50", 20, now) + scan("203.0.113.51", 400, now) + scan("203.0.113.52", 20, now) \
                 + scan("192.168.1.66", 20, now) + scan("192.168.1.67", 20, now)
@@ -53,7 +53,7 @@ def test_scan_severity_depends_on_outcome_and_origin_not_size():
             assert "203.0.113.50" not in sev and "203.0.113.51" not in sev and "203.0.113.52" not in sev
             assert sev["203.0.113.53"] == "high"  # but it also logged in
             assert sev["192.168.1.66"] == "medium" and sev["192.168.1.67"] == "high" and sev["192.168.1.68"] == "medium"
-            await pool.execute("TRUNCATE events, alerts")
+            await pool.execute("TRUNCATE events, event_uids, alerts")
         finally:
             await db.close()
 
