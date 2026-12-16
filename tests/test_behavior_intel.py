@@ -119,7 +119,7 @@ def test_nat_redirects_any_port():
 
 # ------------------------------------------------------------------- DB ---
 async def reset(pool):
-    await pool.execute("TRUNCATE events, alerts, devices, device_profile, device_hourly, hourly_stats, intel_indicators, "
+    await pool.execute("TRUNCATE events, event_uids, alerts, devices, device_profile, device_hourly, hourly_stats, intel_indicators, "
                        "seen_domains, risk_scores, alert_filters")
     await pool.execute("DELETE FROM kv WHERE key LIKE 'wm:%' OR key LIKE 'beh:%' OR key LIKE 'feedback:%' OR key LIKE 'intel:%' "
                        "OR key LIKE 'nod:%'")

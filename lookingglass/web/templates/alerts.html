@@ -40,6 +40,7 @@
   <button type="button" class="secondary" id="bulk-comment" title="Add the same comment to every selected alert">Comment…</button>
   <button type="button" class="secondary" id="bulk-sev" title="Change the severity of the selected alerts">Severity…</button>
   <button type="button" class="secondary" id="bulk-snooze" title="Snooze what the selected alerts are about (their rules and source addresses) for a while">Snooze…</button>
+  <button type="button" class="secondary" id="bulk-incident" title="Put the selected alerts together in one incident: a case with its own status, notes and timeline">Incident…</button>
   <button type="button" class="secondary" id="bulk-export" title="Download the selected alerts as CSV">Export</button>
   <button type="button" class="danger" id="del-sel" title="Permanently delete the selected closed alerts">Delete</button>
   <button type="button" class="secondary" id="sel-clear" title="Clear the selection" aria-label="Clear the selection">✕</button>
@@ -193,6 +194,26 @@ function timelineUrl(a) {
 }
 const snoozeUrl = a => "/snooze?" + new URLSearchParams({ rule: a.rule, ...(a.src_ip ? { ip: a.src_ip } : {}),
   name: `${a.rule}${a.src_name || a.src_ip ? " " + (a.src_name || a.src_ip) : ""}`, minutes: 120 });
+/* an alert about an Unraid container: stop or pause that container (Settings › Blocking › Unraid: stop and pause containers) */
+let ctrActions = false;
+LG.api("/api/container-actions").then(r => { ctrActions = r.enabled; }).catch(() => {});
+function containerButton(a) {
+  const d = a.data || {};
+  if (!ctrActions || !d.container || !d.server_id || a.status === "closed") return "";
+  return `<button type="button" class="secondary small" data-ctr-stop="${a.id}" title="Stop or pause the container ${LG.esc(d.container)} on Unraid">Stop container…</button>`;
+}
+async function stopContainer(a) {
+  const d = a.data || {};
+  const act = await LG.choose(`Container ${d.container}`, `Alert #${a.id}: ${LG.esc(a.title)}`, [
+    { v: "stop", label: "Stop it", hint: "The container is stopped on Unraid. Start it again under Systems & devices › Unraid › Docker.", primary: true },
+    { v: "pause", label: "Pause it", hint: "Frozen as it is: it does nothing, but its memory is kept for a look inside. Resume it on the same page." }]);
+  if (!act) return;
+  try {
+    const r = await LG.api("/api/container-actions", { method: "POST", body: { server_id: d.server_id, container: d.container, action: act, alert_id: a.id, reason: `Alert #${a.id}: ${a.title}` } });
+    alert(`${r.container} on ${r.server}: ${r.done}.`);
+  } catch (e) { alert(e.message); }
+  load();
+}
 function blockButton(a) {
   if (!a.src_ip) return "";
   if (a.blocked) return `<button type="button" class="secondary small" data-unblock="${a.blocked.id}" title="${a.blocked.kind === "quarantine" ? "Quarantined" : "Blocked"} ${a.blocked.expires_at ? "until " + LG.esc(LG.time(a.blocked.expires_at)) : "until removed"} - click to unblock">${a.blocked.kind === "quarantine" ? "Release" : "Unblock"}</button>`;
@@ -283,8 +304,9 @@ function details(a) {
       <div>Count</div><div>${LG.num(a.count)}</div>
       ${timeRows(a)}
       <div>Status</div><div>${statusPills(a)}</div>
+      ${a.incident_id ? `<div>Incident</div><div><a href="/incidents?id=${a.incident_id}" title="The case this alert belongs to: its other alerts, notes and timeline">incident #${a.incident_id}</a></div>` : ""}
     </div>
-    <div class="al-actions">${ev ? `<a class="btn secondary small" href="${ev}" title="Show the events behind this alert">Events</a>` : ""}${timelineUrl(a) ? `<a class="btn secondary small" href="${timelineUrl(a)}" title="Everything this address did around the time of the alert">Timeline</a>` : ""}${blockButton(a)}<a class="btn secondary small" href="${snoozeUrl(a)}" title="Store alerts like this silently for a while (maintenance)">Snooze…</a>${a.muted_by ? `<button type="button" class="secondary small" data-unmute="${a.muted_by.id}" title="Delete the filter “${LG.esc(a.muted_by.name)}” so alerts like this are created again">Unmute</button>`
+    <div class="al-actions">${ev ? `<a class="btn secondary small" href="${ev}" title="Show the events behind this alert">Events</a>` : ""}${timelineUrl(a) ? `<a class="btn secondary small" href="${timelineUrl(a)}" title="Everything this address did around the time of the alert">Timeline</a>` : ""}${blockButton(a)}${containerButton(a)}<a class="btn secondary small" href="${snoozeUrl(a)}" title="Store alerts like this silently for a while (maintenance)">Snooze…</a>${a.muted_by ? `<button type="button" class="secondary small" data-unmute="${a.muted_by.id}" title="Delete the filter “${LG.esc(a.muted_by.name)}” so alerts like this are created again">Unmute</button>`
       : `<a class="btn secondary small" href="${muteUrl(a)}" title="Create a filter that stops alerts like this one">Mute similar…</a>`}<a class="btn secondary small" href="${muteUrl(a, "severity")}" title="Give alerts like this one your own severity from now on">Change severity…</a>{% if ai_enabled %}<a class="btn secondary small" href="/ai?q=${encodeURIComponent(`Investigate alert #${a.id}: "${a.title}". Determine whether it is a real threat, what happened, the impact and what I should do. Take my comments on it and on earlier similar alerts into account.`)}" title="Let the AI analyst investigate this alert in a conversation (it also reads the comments)">Ask AI</a><button type="button" class="secondary small" data-triage="${a.id}" title="Let the AI analyst give a short verdict on this alert right here (likely benign / needs attention / likely malicious)" ${(a.data || {}).triage_running ? "disabled" : ""}>${(a.data || {}).triage ? "AI triage again" : "AI triage"}</button>{% endif %}</div>
     ${comments(a)}
   </div>`;
@@ -374,7 +396,7 @@ function item(a) {
       <input type="checkbox" value="${a.id}" ${picked.has(a.id) ? "checked" : ""} aria-label="Select this alert">
       <div class="al-sum" role="button" tabindex="0" aria-expanded="${open}" data-toggle="${a.id}">
         <div class="al-title">${LG.sev(a.severity)} <b>${LG.esc(a.title)}</b>${a.count > 1 ? ` <span class="al-n" title="${LG.num(a.count)} times">×${LG.num(a.count)}</span>` : ""}${triPill(a)}</div>
-        <div class="al-meta small muted">${meta}${status === "all" || status.includes(",") || a.close_reason ? " " + statusPills(a) : ""}${a.muted_by ? ` <span title="Muted by ${LG.esc(a.muted_by.name)}">🔇</span>` : ""}${(a.comments || []).length ? ` <span class="al-cm-n" title="${a.comments.length} comment(s): ${LG.esc(a.comments[a.comments.length - 1].body.slice(0, 120))}">💬 ${a.comments.length}</span>` : ""}</div>
+        <div class="al-meta small muted">${meta}${status === "all" || status.includes(",") || a.close_reason ? " " + statusPills(a) : ""}${a.incident_id ? ` <span class="pill" title="Part of incident #${a.incident_id} (General › Incidents)">incident #${a.incident_id}</span>` : ""}${a.muted_by ? ` <span title="Muted by ${LG.esc(a.muted_by.name)}">🔇</span>` : ""}${(a.comments || []).length ? ` <span class="al-cm-n" title="${a.comments.length} comment(s): ${LG.esc(a.comments[a.comments.length - 1].body.slice(0, 120))}">💬 ${a.comments.length}</span>` : ""}</div>
       </div>
       <span class="al-chev" data-toggle="${a.id}" aria-hidden="true">▸</span>
     </div>
@@ -408,6 +430,7 @@ function renderList() {
   wireComments(el);
   el.querySelectorAll("[data-unmute]").forEach(b => b.onclick = () => unmute(Number(b.dataset.unmute)));
   el.querySelectorAll("[data-block]").forEach(b => b.onclick = () => block(alerts.find(x => x.id === Number(b.dataset.block))));
+  el.querySelectorAll("[data-ctr-stop]").forEach(b => b.onclick = () => stopContainer(alerts.find(x => x.id === Number(b.dataset.ctrStop))));
   el.querySelectorAll("[data-triage]").forEach(b => b.onclick = async () => {
     b.disabled = true;
     try { await LG.api(`/api/alerts/${b.dataset.triage}/triage`, { method: "POST" }); } catch (e) { alert(e.message); }
@@ -500,6 +523,22 @@ document.getElementById("bulk-snooze").onclick = () => {
   const h = prompt("Snooze the rules and source addresses of the selected alerts for how many hours? (e.g. 4, 24, 168)\n\nNew alerts of these rules from these addresses are then stored silently. End it early on Snooze & maintenance.", "24");
   if (h === null) return;
   bulk({ action: "snooze", hours: Number(h) }, r => alert(`Snoozed: ${r.rules.length} rule(s)${r.networks.length ? ` for ${r.networks.length} address(es)` : " for every address"}.`));
+};
+/* put the selected alerts in an incident: a new one, or one that is still open */
+document.getElementById("bulk-incident").onclick = async () => {
+  const ids = selected(); if (!ids.length) return;
+  let open = [];
+  try { open = (await LG.api("/api/incidents?status=active")).incidents; } catch (e) { alert(e.message); return; }
+  const pick = await LG.choose(`Incident for ${ids.length} selected alert(s)`,
+    "An incident keeps related alerts together as one case, with its own status, notes and timeline. An alert is in one incident at a time.",
+    [{ v: "new", label: "New incident", hint: "Named after these alerts; you can rename it on its page.", primary: true },
+     ...open.slice(0, 12).map(i => ({ v: i.id, label: `Add to #${i.id}: ${i.title}`, hint: `${i.status} · ${i.alerts} alert(s)` }))]);
+  if (pick === null) return;
+  try {
+    const id = pick === "new" ? (await LG.api("/api/incidents", { method: "POST", body: { alert_ids: ids } })).id
+      : (await LG.api(`/api/incidents/${pick}/alerts`, { method: "POST", body: { alert_ids: ids } }), pick);
+    location.href = "/incidents?id=" + id;
+  } catch (e) { alert(e.message); }
 };
 document.getElementById("bulk-export").onclick = () => { location.href = "/api/export/alerts?format=csv&hours=87600&ids=" + selected().join(","); };
 document.getElementById("exp-csv").onclick = e => { e.preventDefault(); location.href = `/api/export/alerts?format=csv&status=${status}`; };

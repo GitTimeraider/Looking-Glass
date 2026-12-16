@@ -21,7 +21,7 @@ def test_source_silence_alerts_and_closes():
             pool = db.pool()
 
             async def reset():
-                await pool.execute("TRUNCATE events, alerts, event_rollup")
+                await pool.execute("TRUNCATE events, event_uids, alerts, event_rollup")
                 await pool.execute("UPDATE event_rollup_state SET upto = 0, seen = 0")
 
             async def count():

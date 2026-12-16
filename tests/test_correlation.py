@@ -42,7 +42,7 @@ def test_correlation_rules():
         await db.connect(DSN)
         try:
             pool = db.pool()
-            await pool.execute("TRUNCATE events, alerts, devices")
+            await pool.execute("TRUNCATE events, event_uids, alerts, devices")
             await pool.execute("DELETE FROM kv WHERE key LIKE 'wm:%'")
             evs = []
             # password spray: one address, 6 usernames, against Unraid
@@ -109,7 +109,7 @@ def test_correlation_rules():
             ext = {c["ip"]: c for c in await alerts(pool, "attack_chain")}
             assert ext["203.0.113.99"]["severity"] == "critical" and ext["203.0.113.99"]["data"]["stages"] == ["Recon", "Attack", "Access"]
             assert "203.0.113.98" not in ext  # never got in: noise
-            await pool.execute("TRUNCATE events, alerts, devices")
+            await pool.execute("TRUNCATE events, event_uids, alerts, devices")
         finally:
             await db.close()
 
@@ -122,7 +122,7 @@ def test_blocked_threat_traffic_is_low_unless_repeated_or_confirmed():
         await db.connect(DSN)
         try:
             pool = db.pool()
-            await pool.execute("TRUNCATE events, alerts")
+            await pool.execute("TRUNCATE events, event_uids, alerts")
             # a single blocked visit: Q-Feeds did its job - low
             evs = [ev("qfeeds", 1, action="block", src_ip="192.168.1.8", dst_ip="91.92.1.1", dst_port=443)]
             # calling home: many blocked attempts / many different threat targets
@@ -141,7 +141,7 @@ def test_blocked_threat_traffic_is_low_unless_repeated_or_confirmed():
             assert sev == {"192.168.1.8": "low", "192.168.1.6": "medium", "192.168.1.9": "medium", "192.168.1.10": "high"}
             why = await pool.fetchval("SELECT description FROM alerts WHERE host(src_ip) = '192.168.1.6'")
             assert "working as intended" in why and "in 6 separate 10-minute periods" in why
-            await pool.execute("TRUNCATE events, alerts")
+            await pool.execute("TRUNCATE events, event_uids, alerts")
         finally:
             await db.close()
 
@@ -166,7 +166,7 @@ def test_config_change_says_what_and_who():
         await db.connect(DSN)
         try:
             pool = db.pool()
-            await pool.execute("TRUNCATE events, alerts")
+            await pool.execute("TRUNCATE events, event_uids, alerts")
             await pool.execute("DELETE FROM kv WHERE key LIKE 'wm:%'")
             await db.copy_events([e])
             await DetectionEngine(Settings()).config_changes()
@@ -182,12 +182,12 @@ def test_config_change_says_what_and_who():
             await DetectionEngine(Settings()).config_changes()
             assert len(await alerts(pool, "config_change")) == 1
             # without the audit line (not forwarded): still an alert, saying how to get the details
-            await pool.execute("TRUNCATE events, alerts")
+            await pool.execute("TRUNCATE events, event_uids, alerts")
             await db.copy_events([t])
             await DetectionEngine(Settings()).config_changes()
             d = await pool.fetchval("SELECT description FROM alerts WHERE rule = 'config_change'")
             assert "Applications empty (or include 'audit')" in d
-            await pool.execute("TRUNCATE events, alerts")
+            await pool.execute("TRUNCATE events, event_uids, alerts")
         finally:
             await db.close()
     asyncio.run(main())
@@ -202,7 +202,7 @@ def test_no_blocked_traffic_is_critical():
         await db.connect(DSN)
         try:
             pool = db.pool()
-            await pool.execute("TRUNCATE events, alerts, alert_filters, devices")
+            await pool.execute("TRUNCATE events, event_uids, alerts, alert_filters, devices")
             alert_filters.invalidate()
 
             async def sev(fp):
@@ -235,7 +235,7 @@ def test_no_blocked_traffic_is_critical():
             await raise_alert("beaconing", "low", "beacon", "c:beacon", src_ip="192.168.1.30")
             await DetectionEngine(Settings()).attack_chains()
             assert (await alerts(pool, "attack_chain"))[0]["severity"] == "critical"
-            await pool.execute("TRUNCATE events, alerts")
+            await pool.execute("TRUNCATE events, event_uids, alerts")
         finally:
             await db.close()
 
@@ -425,7 +425,7 @@ def test_attack_chain_needs_a_strong_link_and_skips_known_alerts():
         await db.connect(DSN)
         try:
             pool = db.pool()
-            await pool.execute("TRUNCATE events, alerts, alert_filters, devices")
+            await pool.execute("TRUNCATE events, event_uids, alerts, alert_filters, devices")
 
             async def add(rule, sev, ip, status="open", reason=None, fp=None):
                 await pool.execute("INSERT INTO alerts (rule, severity, title, fingerprint, src_ip, status, close_reason) "
@@ -462,7 +462,7 @@ def test_attack_chain_needs_a_strong_link_and_skips_known_alerts():
             assert await chains() == {"192.168.3.4", "192.168.3.7"}
             assert (await evidence("192.168.3.5", "beaconing"))["other_alerts"] == []
             assert (await evidence("192.168.3.4", "beaconing"))["other_alerts"] == ["lateral_movement"]
-            await pool.execute("TRUNCATE events, alerts")
+            await pool.execute("TRUNCATE events, event_uids, alerts")
         finally:
             await db.close()
 
@@ -481,7 +481,7 @@ def test_suricata_alerts_like_crowdsec_and_qfeeds():
         await db.connect(DSN)
         try:
             pool = db.pool()
-            await pool.execute("TRUNCATE events, alerts, devices")
+            await pool.execute("TRUNCATE events, event_uids, alerts, devices")
             evs = [
                 # internet: a few dropped hits -> nothing; 25 hits -> one alert for the address
                 *[ids(1, "203.0.113.5", "ET SCAN x", action="drop", dst="192.168.1.2") for _ in range(5)],
@@ -503,7 +503,7 @@ def test_suricata_alerts_like_crowdsec_and_qfeeds():
             got = {r["ip"]: (r["severity"], r["count"]) for r in await pool.fetch(
                 "SELECT host(src_ip) ip, severity, count FROM alerts WHERE rule = 'ids'")}
             assert got == {"203.0.113.6": ("info", 25), "192.168.1.22": ("high", 1), "192.168.1.23": ("medium", 6)}
-            await pool.execute("TRUNCATE events, alerts")
+            await pool.execute("TRUNCATE events, event_uids, alerts")
         finally:
             await db.close()
 

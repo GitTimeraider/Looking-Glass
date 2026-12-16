@@ -19,7 +19,7 @@ def test_delete_only_backups():
         await db.connect(DSN)
         try:
             pool = db.pool()
-            await pool.execute("TRUNCATE events, event_rollup, backup_runs, backup_runs_removed")
+            await pool.execute("TRUNCATE events, event_uids, event_rollup, backup_runs, backup_runs_removed")
             await pool.execute("INSERT INTO events (ts, source, message) VALUES (now(), 'firewall', 'x')")
             await pool.execute("INSERT INTO backup_runs (source, ext_id, kind, status) VALUES ('backrest', '1', 'backup', 'success')")
             await pool.execute("INSERT INTO backup_runs_removed (source, ext_id) VALUES ('backrest', '2')")

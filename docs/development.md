@@ -27,7 +27,9 @@ TEST_DATABASE_URL=postgresql://... python -m pytest   # also runs every dashboar
 
 Architecture: one asyncio Python process (FastAPI web UI, UDP/TCP syslog receiver with RFC 3164/5424 + octet
 counting, OPNsense API poller, detection engine, retention) writing to PostgreSQL (`events`, `alerts`, `metrics`,
-`snapshots`, `devices`, `reports`, `ai_chats`). Front-end libraries (Chart.js, marked, DOMPurify) are vendored, so the
+`snapshots`, `devices`, `reports`, `ai_chats`). `events` is partitioned by day (`lookingglass/partitions.py`: daily
+tables made ahead, retention by dropping them, conversion of an older unpartitioned table, indexes defined on the
+parent); dedupe keys of API-pulled events live in `event_uids` because a unique index cannot span partitions. Front-end libraries (Chart.js, marked, DOMPurify) are vendored, so the
 UI works without internet access.
 
 ## Sources used

@@ -1,0 +1,263 @@
+{% extends "base.html" %}
+{% block body %}
+<style>
+.inc-head { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.inc-head h2 { margin: 0; font-size: 18px; overflow-wrap: anywhere; }
+.tl-day { font-weight: 600; margin: 14px 0 4px; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .5px; }
+.tl-day:first-child { margin-top: 0; }
+.tl { display: grid; grid-template-columns: 5.2em 7em minmax(0, 1fr); gap: 2px 10px; padding: 5px 0; border-top: 1px solid var(--border); align-items: baseline; font-size: 13px; }
+.tl .t { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.tl .c { white-space: nowrap; }
+.tl .x { min-width: 0; overflow-wrap: anywhere; }
+.tl .x .small { color: var(--muted); }
+.tl.alert { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.tl.note { background: color-mix(in srgb, var(--ok) 8%, transparent); }
+.tl .n { font-weight: 600; margin-left: 4px; }
+.chip.off { opacity: .45; }
+.chip input { margin: 0 4px 0 0; }
+.inc-note { border-top: 1px solid var(--border); padding: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.inc-note:first-child { border-top: 0; }
+.pill.st-investigating { background: color-mix(in srgb, var(--warn) 30%, var(--panel2)); }
+.pill.st-contained { background: color-mix(in srgb, var(--ok) 30%, var(--panel2)); }
+@media (max-width: 600px) { .tl { grid-template-columns: 4.6em minmax(0, 1fr); } .tl .c { grid-column: 2; } .tl .x { grid-column: 1 / -1; } }
+</style>
+<header class="top">
+  <h1>Incidents</h1>
+  <div class="seg" id="status" hidden><button data-v="active">Active</button><button data-v="closed">Closed</button><button data-v="all">All</button></div>
+  <span class="muted small" id="updated"></span>
+</header>
+
+<!-- the list -->
+<div id="v-list" hidden>
+  <div class="grid kpis" id="kpis"></div>
+  <div class="card small" id="auto" style="margin-top:14px"></div>
+  <div class="card" style="margin-top:14px">
+    <div id="list"></div>
+  </div>
+  <div class="card" style="margin-top:14px">
+    <h3>New incident</h3>
+    <form class="filters" id="new" onsubmit="return false" style="margin:0">
+      <input name="title" placeholder="What happened, e.g. NAS reached from the internet" required maxlength="200" style="min-width:min(420px, 100%);flex:1">
+      <button type="submit">Open incident</button>
+    </form>
+    <div class="small muted" style="margin-top:6px">Empty to start with. Add alerts to it on the <a href="/alerts">Alerts</a> page: select them › <b>Incident…</b></div>
+    <div class="small err" id="new-msg"></div>
+  </div>
+</div>
+
+<!-- one incident -->
+<div id="v-one" hidden>
+  <div class="card">
+    <div class="inc-head">
+      <a href="/incidents" class="btn secondary small" title="Back to the list">‹ All incidents</a>
+      <h2 id="title"></h2>
+      <span style="margin-left:auto"></span>
+      <button type="button" class="secondary small" id="rename">Rename…</button>
+      <button type="button" class="danger small" id="delete" title="Delete this incident and its notes. Its alerts stay.">Delete</button>
+    </div>
+    <div class="filters" style="margin:12px 0 0;align-items:center">
+      <span class="small muted">Status</span>
+      <div class="seg" id="st"><button data-v="open" title="New, nobody looked yet">Open</button><button data-v="investigating" title="You are finding out what happened">Investigating</button><button data-v="contained" title="The device or attacker is cut off; cleaning up is left">Contained</button><button data-v="closed" title="Done">Closed</button></div>
+      <span class="small muted" id="meta"></span>
+    </div>
+  </div>
+  <div class="card" id="subject" style="margin-top:14px"></div>
+  <div class="card" style="margin-top:14px"><h3>Alerts <span class="muted small" id="alerts-n"></span></h3><div id="alerts"></div></div>
+  <div class="card" style="margin-top:14px">
+    <h3>Notes</h3>
+    <form id="note" onsubmit="return false">
+      <textarea name="body" rows="3" maxlength="5000" placeholder="What you found, what you did, what is left to do…" style="width:100%"></textarea>
+      <div class="filters" style="margin:6px 0 0"><button type="submit">Add note</button><span class="small err" id="note-msg"></span></div>
+    </form>
+    <div id="notes" style="margin-top:10px"></div>
+  </div>
+  <div class="card" style="margin-top:14px">
+    <h3>Timeline <span class="muted small" id="span"></span></h3>
+    <div class="filters" id="cats" style="margin-bottom:8px"></div>
+    <div id="tl"></div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const q = LG.qs(), ID = q.id ? Number(q.id) : null;
+const stPill = s => `<span class="pill st-${LG.esc(s)}">${LG.esc(s)}</span>`;
+const subjName = i => (i.subject_info || {}).name;
+
+/* ---------------------------------------------------------------- list --- */
+let listStatus = "active";
+async function loadList() {
+  let d;
+  try { d = await LG.api("/api/incidents?status=" + listStatus); }
+  catch (e) { document.getElementById("list").innerHTML = `<div class="empty bad">${LG.esc(e.message)}</div>`; return; }
+  document.getElementById("updated").textContent = "updated " + LG.clock();
+  const c = d.counts;
+  document.getElementById("kpis").innerHTML = LG.kpi("Open", c.open, c.open ? "bad" : "") + LG.kpi("Investigating", c.investigating) +
+    LG.kpi("Contained", c.contained) + LG.kpi("Closed", c.closed);
+  document.getElementById("auto").innerHTML = d.auto.on
+    ? `Related alerts are grouped automatically: an incident is opened when <b>${LG.num(d.auto.alerts)}</b> open alerts of severity <b>${LG.esc(d.auto.severity)}</b> or higher are about the same device or internet address within <b>${LG.num(d.auto.hours)}</b> hours. Later alerts about it join until you close the incident. <a href="/settings#data">Change</a>`
+    : `Automatic grouping is off: incidents are only made by hand (below, or <a href="/alerts">Alerts</a> › select › <b>Incident…</b>). <a href="/settings#data">Switch it on</a>`;
+  LG.table("#list", [
+    { k: "id", l: "#", s: true, f: v => `<a href="/incidents?id=${v}">#${v}</a>` },
+    { k: "severity", l: "Severity", f: v => v ? LG.sev(v) : `<span class="muted">–</span>` },
+    { k: "title", l: "Incident", f: (v, i) => `<a href="/incidents?id=${i.id}"><b>${LG.esc(v)}</b></a>${i.auto ? ` <span class="pill" title="Opened by the automatic grouping">auto</span>` : ""}` },
+    { k: "subject", l: "About", f: (v, i) => subjName(i) ? LG.esc(subjName(i)) : `<span class="muted">several</span>` },
+    { k: "status", l: "Status", s: true, f: v => stPill(v) },
+    { k: "alerts", l: "Alerts", s: true, f: (v, i) => `${LG.num(v)}${i.alerts_open ? ` <span class="small muted">(${LG.num(i.alerts_open)} open)</span>` : ""}` },
+    { k: "notes", l: "Notes", s: true, f: v => v ? LG.num(v) : `<span class="muted">–</span>` },
+    { k: "last_seen", l: "Last activity", s: true, f: (v, i) => LG.ago(v || i.updated_at) },
+  ], d.incidents, listStatus === "closed" ? "No closed incidents." : "No incidents. Related alerts show up here as one case.");
+}
+document.getElementById("new").onsubmit = async e => {
+  e.preventDefault();  // an async handler cannot cancel the browser's own submit by returning false
+  const f = document.getElementById("new"), msg = document.getElementById("new-msg");
+  msg.textContent = "";
+  try { const r = await LG.api("/api/incidents", { method: "POST", body: { title: f.title.value } }); location.href = "/incidents?id=" + r.id; }
+  catch (e) { msg.textContent = e.message; }
+};
+
+/* ----------------------------------------------------------- one incident --- */
+let inc = null;
+const off = new Set();
+const CATS = { alert: "Alerts", case: "Notes & history", response: "Blocks & snoozes", login: "Logins", dns: "DNS", firewall: "Firewall", web: "Web", threat: "Threats", device: "Device", other: "Other" };
+const CAT_COLOR = { login: "warn", dns: "info", firewall: "src", web: "ok", threat: "bad", device: "info", other: "src" };
+const ACTION = { block: "blocked", pass: "allowed", drop: "dropped", login_failed: "failed login", login_success: "login", login: "login",
+                 query: "lookup", blocked: "blocked lookup", nxdomain: "NXDOMAIN", alert: "alert", ban: "ban" };
+const tlTime = t => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", ...LG.hc() });
+const tlDay = t => new Date(t).toLocaleDateString(undefined, { weekday: "short", year: "numeric", month: "short", day: "2-digit" });
+function line(i) {
+  if (i.kind === "alert") {
+    const cm = (i.comments || []).map(c => `<div class="small">💬 <b>${LG.esc(c.author || "?")}</b>: ${LG.esc(c.body)}</div>`).join("");
+    return { cls: "alert", c: LG.sev(i.severity), x: `<a href="/alerts#${i.id}"><b>${LG.esc(i.title)}</b></a>${i.count > 1 ? `<span class="n">×${LG.num(i.count)}</span>` : ""} ${stPill(i.status)}
+      <div class="small">#${i.id} · ${LG.esc(i.rule)} · until ${LG.esc(LG.time(i.last_seen))}${(i.stages || []).length ? " · " + i.stages.map(LG.esc).join(" → ") : ""}</div>${cm}` };
+  }
+  if (i.kind === "note") return { cls: "note", c: `<span class="badge ok">note</span>`, x: `<b>${LG.esc(i.author || "?")}</b>: <span style="white-space:pre-wrap">${LG.esc(i.body)}</span>` };
+  if (i.kind === "status") return { c: `<span class="badge info">incident</span>`, x: `${LG.esc(i.body)}${i.author ? ` <span class="small">${LG.esc(i.author)}</span>` : ""}` };
+  if (i.kind === "block") return { c: `<span class="badge ok">${i.block_kind === "quarantine" ? "quarantine" : "block"}</span>`, x: `${LG.esc(i.ip)} blocked by ${LG.esc(i.auto ? "automatic blocking" : i.created_by || "?")}${i.reason ? " - " + LG.esc(i.reason) : ""}
+      <div class="small">${i.expires_at ? "until " + LG.esc(LG.time(i.expires_at)) : "until removed"}${i.status !== "active" ? ` · ${LG.esc(i.status)} ${LG.esc(LG.time(i.removed_at))}` : ""} · <a href="/blocks">blocked addresses</a></div>` };
+  if (i.kind === "snooze") return { c: `<span class="badge ok">snooze</span>`, x: `<b>${LG.esc(i.name || "snooze #" + i.id)}</b> until ${LG.esc(LG.time(i.ends_at))} <span class="small">· <a href="/snooze">snoozes</a></span>` };
+  if (i.kind === "first_seen") return { c: `<span class="badge info">device</span>`, x: `<b>first seen on the network</b>` };
+  const n = i.n > 1 ? `<span class="n">×${LG.num(i.n)}</span>` : "", act = LG.esc(ACTION[i.action] || i.action || "");
+  const peer = i.peer ? `${i.outgoing ? "→" : "←"} ${LG.ip(i.peer)}${i.dst_port ? `<span class="mono">:${i.dst_port}</span>` : ""}${i.country ? " " + LG.flag(i.country) : ""}` : (i.dst_port ? `port <span class="mono">${i.dst_port}</span>` : "");
+  const what = i.cat === "dns" ? `${act} <b>${LG.esc(i.domain || "?")}</b>` :
+    `${["firewall", "login"].includes(i.cat) ? "" : LG.src(i.source) + " "}${act}${i.username ? ` <b>${LG.esc(i.username)}</b>` : ""} ${peer}${i.domain ? ` <b>${LG.esc(i.domain)}</b>` : ""}`;
+  return { c: `<span class="badge ${CAT_COLOR[i.cat] || "src"}">${LG.esc(i.cat === "threat" ? i.source : i.cat)}</span>`,
+           x: `${what}${n}${i.sample && !["dns", "firewall"].includes(i.cat) ? `<div class="small">${LG.esc(i.sample)}</div>` : ""}` };
+}
+function renderTl() {
+  const el = document.getElementById("tl"), all = inc.timeline, counts = {};
+  for (const i of all) counts[i.cat] = (counts[i.cat] || 0) + (i.n || 1);
+  const cats = document.getElementById("cats");
+  cats.innerHTML = Object.entries(CATS).filter(([k]) => counts[k]).map(([k, l]) =>
+    `<label class="chip${off.has(k) ? " off" : ""}"><input type="checkbox" data-cat="${k}" ${off.has(k) ? "" : "checked"}>${LG.esc(l)} <span class="muted">${LG.num(counts[k])}</span></label>`).join("") +
+    (inc.truncated ? `<span class="small" style="color:var(--warn)">Not every event fits - the full list is on the Timeline page.</span>` : "");
+  cats.querySelectorAll("[data-cat]").forEach(i => i.onchange = () => { i.checked ? off.delete(i.dataset.cat) : off.add(i.dataset.cat); renderTl(); });
+  const items = all.filter(i => !off.has(i.cat));
+  if (!items.length) { el.innerHTML = `<div class="empty">Nothing ${all.length ? "with these categories" : "yet"}.</div>`; return; }
+  let last = "", html = "";
+  for (const i of items.slice(0, 2000)) {
+    const d = tlDay(i.ts);
+    if (d !== last) { html += `<div class="tl-day">${LG.esc(d)}</div>`; last = d; }
+    const l = line(i);
+    html += `<div class="tl ${l.cls || ""}"><span class="t" title="${LG.esc(LG.time(i.ts))}">${tlTime(i.ts)}</span><span class="c">${l.c}</span><span class="x">${l.x}</span></div>`;
+  }
+  if (items.length > 2000) html += `<div class="empty">${LG.num(items.length - 2000)} older lines not shown.</div>`;
+  LG.keepScroll(el, () => { el.innerHTML = html; });
+}
+function renderSubject() {
+  const s = inc.subject_info || {}, el = document.getElementById("subject"), ips = inc.ips || [];
+  if (!ips.length) { el.innerHTML = `<span class="small muted">This incident is about more than one device or address (or has no alerts yet).</span>`; return; }
+  const span = new URLSearchParams({ start: inc.start, end: inc.end });
+  const tlUrl = s.kind === "device" ? `/timeline?mac=${encodeURIComponent(s.mac)}&${span}` : `/timeline?ip=${encodeURIComponent(ips[0])}&${span}`;
+  const blocked = inc.timeline.some(i => i.kind === "block" && i.status === "active");
+  el.innerHTML = `<div class="filters" style="margin:0;align-items:center">
+    <div><div class="small muted">About</div><b style="font-size:16px">${LG.esc(s.name || ips[0])}</b>
+      <div class="small">${ips.map(LG.ip).join(" ")}${s.mac ? " " + LG.mac(s.mac) : ""}${s.vendor ? ` <span class="muted">${LG.esc(s.vendor)}</span>` : ""}</div></div>
+    <span style="margin-left:auto"></span>
+    <a class="btn secondary small" href="${tlUrl}" title="Everything it did during the incident, with every event">Full timeline</a>
+    ${s.mac ? `<a class="btn secondary small" href="/device?mac=${encodeURIComponent(s.mac)}">Device</a>` : ""}
+    ${blocked ? `<span class="badge ok">blocked</span>` : `<a class="btn secondary small" href="/blocks?ip=${encodeURIComponent(ips[0])}${s.mac ? "&kind=quarantine" : ""}" title="${s.mac ? "Cut this device off (quarantine)" : "Block this address in OPNsense"}">${s.mac ? "Quarantine…" : "Block…"}</a>`}
+    {% if ai_enabled %}<a class="btn secondary small" href="/ai?q=${encodeURIComponent(`Investigate incident #${inc.id} "${inc.title}" (alerts ${inc.alert_list.map(a => "#" + a.id).join(", ")}). Tell me what happened, in order, whether it looks like a real attack or compromise, and what I should do.`)}">Ask AI</a>{% endif %}
+  </div>`;
+}
+function render() {
+  document.title = `Incident #${inc.id} · ${inc.title}`;
+  document.getElementById("title").innerHTML = `<span class="muted">#${inc.id}</span> ${LG.esc(inc.title)}${inc.severity ? " " + LG.sev(inc.severity) : ""}`;
+  LG.seg(document.getElementById("st"), inc.status, setStatus);
+  document.getElementById("meta").textContent = `opened ${LG.time(inc.created_at)}${inc.auto ? " automatically" : inc.created_by ? " by " + inc.created_by : ""}${inc.closed_at ? " · closed " + LG.time(inc.closed_at) : ""}`;
+  renderSubject();
+  document.getElementById("alerts-n").textContent = `${inc.alerts} · ${inc.alerts_open} open`;
+  LG.table("#alerts", [
+    { k: "severity", l: "Severity", f: v => LG.sev(v) },
+    { k: "title", l: "Alert", f: (v, a) => `<a href="/alerts#${a.id}"><span class="muted">#${a.id}</span> ${LG.esc(v)}</a>${a.count > 1 ? ` <span class="small muted">×${LG.num(a.count)}</span>` : ""}` },
+    { k: "rule", l: "Rule", f: v => `<span class="mono small">${LG.esc(v)}</span>` },
+    { k: "src_ip", l: "Source", f: v => v ? LG.ip(v) : `<span class="muted">–</span>` },
+    { k: "status", l: "Status", s: true, f: (v, a) => stPill(v) + (a.close_reason ? ` <span class="small muted">${LG.esc(a.close_reason.replace(/_/g, " "))}</span>` : "") },
+    { k: "last_seen", l: "Last seen", s: true, f: v => LG.ago(v) },
+    { k: "id", l: "", f: v => `<button type="button" class="secondary small" data-out="${v}" title="Take this alert out of the incident. The automatic grouping does not put it back.">Take out</button>` },
+  ], inc.alert_list, "No alerts in this incident yet. Add some on the Alerts page: select them › Incident…");
+  document.querySelectorAll("[data-out]").forEach(b => b.onclick = async () => {
+    try { await LG.api(`/api/incidents/${ID}/alerts/remove`, { method: "POST", body: { alert_ids: [Number(b.dataset.out)] } }); } catch (e) { alert(e.message); }
+    loadOne();
+  });
+  document.getElementById("notes").innerHTML = inc.note_list.map(n => `<div class="inc-note"><div class="small muted"><b>${LG.esc(n.author || "?")}</b> · ${LG.esc(LG.time(n.created_at))}
+      <button type="button" class="secondary small" data-del="${n.id}" style="float:right" title="Delete this note">Delete</button></div>${LG.esc(n.body)}</div>`).join("") ||
+    `<div class="empty">No notes yet.</div>`;
+  document.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
+    if (!confirm("Delete this note?")) return;
+    try { await LG.api(`/api/incidents/notes/${b.dataset.del}`, { method: "DELETE" }); } catch (e) { alert(e.message); }
+    loadOne();
+  });
+  document.getElementById("span").textContent = `${LG.time(inc.start)} – ${LG.time(inc.end)}`;
+  renderTl();
+}
+async function setStatus(status) {
+  const body = { status };
+  if (status === "closed" && inc.alerts_open) {
+    const pick = await LG.choose(`Close incident #${inc.id}`, `It still has <b>${LG.num(inc.alerts_open)}</b> open alert(s).`, [
+      { v: "resolved", label: "Close the incident and its alerts", hint: "The alerts are closed as resolved.", primary: true },
+      { v: "false_positive", label: "Close both - it was a false alarm", hint: "The alerts are closed as false positive: repeats become a suggestion to mute them." },
+      { v: "keep", label: "Close only the incident", hint: "Its alerts stay open on the Alerts page." }]);
+    if (pick === null) { LG.seg(document.getElementById("st"), inc.status, setStatus); return; }
+    if (pick !== "keep") Object.assign(body, { close_alerts: true, reason: pick });
+  }
+  try { await LG.api(`/api/incidents/${ID}`, { method: "PUT", body }); } catch (e) { alert(e.message); }
+  loadOne();
+}
+async function loadOne() {
+  try { inc = await LG.api(`/api/incidents/${ID}`, { signal: LG.latest("inc") }); }
+  catch (e) { if (!LG.aborted(e)) document.getElementById("v-one").innerHTML = `<div class="card"><div class="empty bad">${LG.esc(e.message)}</div><a href="/incidents">All incidents</a></div>`; return; }
+  document.getElementById("updated").textContent = "updated " + LG.clock();
+  render();
+}
+document.getElementById("rename").onclick = async () => {
+  const title = prompt("Title of this incident:", inc.title); if (title === null || !title.trim()) return;
+  try { await LG.api(`/api/incidents/${ID}`, { method: "PUT", body: { title } }); } catch (e) { alert(e.message); }
+  loadOne();
+};
+document.getElementById("delete").onclick = async () => {
+  if (!confirm(`Delete incident #${ID} and its notes?\n\nIts alerts are not deleted: they stay on the Alerts page, on their own.`)) return;
+  try { await LG.api(`/api/incidents/${ID}`, { method: "DELETE" }); location.href = "/incidents"; } catch (e) { alert(e.message); }
+};
+document.getElementById("note").onsubmit = async e => {
+  e.preventDefault();
+  const f = document.getElementById("note"), msg = document.getElementById("note-msg");
+  msg.textContent = "";
+  try { await LG.api(`/api/incidents/${ID}/notes`, { method: "POST", body: { body: f.body.value } }); f.body.value = ""; }
+  catch (e) { msg.textContent = e.message; return; }
+  loadOne();
+};
+
+if (ID) {
+  document.getElementById("v-one").hidden = false;
+  loadOne();
+  LG.autoRefresh(() => { if (!document.getElementById("note").body.value) loadOne(); }, 60000);
+} else {
+  document.getElementById("v-list").hidden = false;
+  const seg = document.getElementById("status");
+  seg.hidden = false;
+  LG.seg(seg, listStatus, v => { listStatus = v; loadList(); });
+  loadList(); LG.autoRefresh(loadList, 30000);
+}
+</script>
+{% endblock %}

@@ -29,7 +29,7 @@ async def alerts(pool, rule):
 
 
 async def reset(pool):
-    await pool.execute("TRUNCATE events, alerts, devices")
+    await pool.execute("TRUNCATE events, event_uids, alerts, devices")
     await pool.execute("DELETE FROM kv WHERE key LIKE 'wm:%'")
 
 

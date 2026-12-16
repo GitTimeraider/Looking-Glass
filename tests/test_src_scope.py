@@ -37,7 +37,7 @@ def test_src_scope_search_and_live_log():
         await db.connect(DSN)
         try:
             pool = db.pool()
-            await pool.execute("TRUNCATE events")
+            await pool.execute("TRUNCATE events, event_uids")
             now = datetime.now(timezone.utc)
             rows = [event(now - timedelta(minutes=5), "nginx", severity=6, action="http_200", src_ip=ip, message=f"GET / {ip}")
                     for ips in ADDRS.values() for ip in ips]
@@ -55,7 +55,7 @@ def test_src_scope_search_and_live_log():
 
             # the live log holds only local sources (newest 150) - with local turned off it shows the older
             # non-local ones instead of an empty table
-            await pool.execute("TRUNCATE events")
+            await pool.execute("TRUNCATE events, event_uids")
             await db.copy_events(
                 [event(now - timedelta(hours=3, seconds=i), "nginx", program="swag", severity=6, action="http_404",
                        src_ip="45.9.9.9", message="GET /.env") for i in range(5)]
@@ -72,7 +72,7 @@ def test_src_scope_search_and_live_log():
             with pytest.raises(KeyError):
                 await run_log("swag", "sw_kpi", 24, "public")  # only live logs
         finally:
-            await db.pool().execute("TRUNCATE events")
+            await db.pool().execute("TRUNCATE events, event_uids")
             await db.close()
 
     asyncio.run(main())

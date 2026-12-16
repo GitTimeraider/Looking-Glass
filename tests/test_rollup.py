@@ -1,9 +1,10 @@
 import asyncio
 import os
+import re
 
 import pytest
 
-from lookingglass import cache, db, rollup
+from lookingglass import cache, db, partitions, rollup
 from lookingglass.event_filter import scoped_sql
 from lookingglass.dashboards import DASHBOARDS, ROLLUP_PANELS, step_for
 from lookingglass.reports import QUERIES, ROLLUP_QUERIES
@@ -77,7 +78,7 @@ def test_hourly_counts_give_the_same_numbers_as_raw_events():
         await db.connect(DSN)
         try:
             pool = db.pool()
-            await pool.execute("TRUNCATE events, event_rollup")
+            await pool.execute("TRUNCATE events, event_uids, event_rollup")
             await pool.execute("UPDATE event_rollup_state SET upto = 0, seen = 0")
             await pool.execute(SEED)
             total = await pool.fetchval("SELECT count(*) FROM events")
@@ -113,7 +114,7 @@ def test_hourly_counts_give_the_same_numbers_as_raw_events():
                                "-1, '', 6, 5)")  # columns named: a migrated table has them in another order
             await rollup.prune(30)
             assert await pool.fetchval("SELECT count(*) FROM event_rollup WHERE bucket < now() - interval '31 days'") == 0
-            await pool.execute("TRUNCATE events, event_rollup")
+            await pool.execute("TRUNCATE events, event_uids, event_rollup")
         finally:
             await db.close()
 
@@ -140,7 +141,7 @@ def test_dashboard_and_overview_use_the_hourly_counts_from_two_days(monkeypatch)
         await db.connect(DSN)
         try:
             pool = db.pool()
-            await pool.execute("TRUNCATE events, event_rollup")
+            await pool.execute("TRUNCATE events, event_uids, event_rollup")
             await pool.execute(SEED)
             await rollup.step()
             await rollup.step()
@@ -201,7 +202,7 @@ def test_dashboard_and_overview_use_the_hourly_counts_from_two_days(monkeypatch)
                 assert sum(x["n"] for x in lists["ids_dropped"]) == thr["ids"]
                 assert set(out["now"]) == {"unifi_devices", "unraid", "backup_jobs", "crowdsec_bans", "crowdsec_bans_total",
                                        "fail2ban_now"} and "backups" in out["sources"]
-            await pool.execute("TRUNCATE events, event_rollup")
+            await pool.execute("TRUNCATE events, event_uids, event_rollup")
         finally:
             await db.close()
 
@@ -396,38 +397,52 @@ def test_dashboard_indexes_are_built_in_the_background():
         try:
             pool = db.pool()
             valid = "SELECT indisvalid FROM pg_index WHERE indexrelid = to_regclass($1)"
+            # a partition that misses the indexes (the table from before the daily partitions, after the conversion)
+            part = (await partitions.listing(pool))[0]["name"]
             for name in db.BACKGROUND_INDEXES:
                 await pool.execute(f"DROP INDEX IF EXISTS {name}")
-            await pool.execute("CREATE INDEX IF NOT EXISTS events_source_ts_idx ON events (source, ts DESC)")
+            assert await pool.fetchval(valid, "events_block_idx") is None
+            async with pool.acquire() as conn:
+                missing = await partitions.ensure_indexes(conn)
+            assert {(part, name) for name in db.BACKGROUND_INDEXES} <= set(missing)
+            await pool.execute(f"CREATE INDEX IF NOT EXISTS {part}_source_ts_idx ON {part} (source, ts DESC)")
             # one left unfinished (invalid) by an interrupted build
-            await pool.execute("CREATE INDEX events_block_idx ON events (ts)")
-            await pool.execute("UPDATE pg_index SET indisvalid = false WHERE indexrelid = 'events_block_idx'::regclass")
+            await pool.execute(f"CREATE INDEX {part}_block_idx ON {part} (ts)")
+            await pool.execute(f"UPDATE pg_index SET indisvalid = false WHERE indexrelid = '{part}_block_idx'::regclass")
             await db.build_background_indexes()
             for name in db.BACKGROUND_INDEXES:
                 assert await pool.fetchval(valid, name) is True, name
-            assert "INCLUDE" in await pool.fetchval("SELECT pg_get_indexdef('events_block_idx'::regclass)")
+                assert part in await partitions._attached(pool, name)
+            assert "INCLUDE" in await pool.fetchval(f"SELECT pg_get_indexdef('{part}_block_idx'::regclass)")
             # the plain (source, ts) index is replaced by the covering one
-            assert await pool.fetchval("SELECT to_regclass('events_source_ts_idx')") is None
+            assert await pool.fetchval(f"SELECT to_regclass('{part}_source_ts_idx')") is None
             await db.build_background_indexes()  # all there: nothing to do
+            async with pool.acquire() as conn:
+                assert not [m for m in await partitions.ensure_indexes(conn) if m[1] in db.BACKGROUND_INDEXES]
             # the dashboard queries over blocklist lines can use their index: on a small test table the planner may
             # as well pick any other index or read it whole, so (in a transaction that is rolled back) the other indexes
-            # are dropped and a sequential scan is ruled out - it must then use this one
+            # are dropped and a sequential scan is ruled out - it must then use this one, in every partition
             async with pool.acquire() as conn:
                 tr = conn.transaction()
                 await tr.start()
                 try:
+                    await conn.execute("ALTER TABLE IF EXISTS events_legacy DROP CONSTRAINT IF EXISTS events_legacy_pkey")
                     for (other,) in await conn.fetch(
                             "SELECT c.relname FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid "
-                            "WHERE i.indrelid = 'events'::regclass AND NOT i.indisprimary "
-                            "AND c.relname <> 'events_blocklist_idx'"):
+                            "WHERE i.indrelid = 'events'::regclass AND c.relname <> 'events_blocklist_idx'"):
                         await conn.execute(f'DROP INDEX "{other}"')
+                    await conn.execute("DROP INDEX IF EXISTS events_legacy_uid_idx")
+                    parts = {r["relname"] for r in await conn.fetch(
+                        "SELECT c.relname FROM pg_inherits h JOIN pg_class c ON c.oid = h.inhrelid "
+                        "WHERE h.inhparent = 'events_blocklist_idx'::regclass")}
                     await conn.execute("SET LOCAL enable_seqscan = off")
                     plan = "\n".join(r[0] for r in await conn.fetch(
                         "EXPLAIN SELECT count(*) FROM events WHERE source = 'firewall' "
                         "AND lower(data->>'blocklist') = 'q-feeds' AND ts > now() - interval '1 day'"))
                 finally:
                     await tr.rollback()
-            assert "events_blocklist_idx" in plan, plan
+            used = set(re.findall(r"(?:using|on) (events\w*_idx\w*)", plan))
+            assert used and used <= parts, plan
             assert await pool.fetchval(valid, "events_block_idx") is True  # rolled back: all still there
         finally:
             await db.close()

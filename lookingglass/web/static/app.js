@@ -369,6 +369,28 @@ const LG = {
       b.onclick = () => { el.querySelectorAll("button").forEach(x => x.classList.remove("on")); b.classList.add("on"); onChange(b.dataset.v); };
     });
   },
+  /** A popup with buttons instead of the browser's own prompt: resolves with the value of the button pressed, or null
+   *  (Cancel, Esc). options: [{v, label, hint, primary}]; ``html`` is shown above them (escape it yourself). */
+  choose(title, html, options) {
+    let dlg = document.getElementById("lg-choose");
+    if (!dlg) {
+      dlg = document.createElement("dialog");
+      dlg.id = "lg-choose"; dlg.className = "dlg"; dlg.style.width = "min(560px, calc(100vw - 32px))";
+      dlg.innerHTML = `<div class="dlg-head"><h3></h3></div><div class="small lg-choose-body" style="margin:10px 0 16px"></div><div class="lg-choose-btns" style="display:flex;flex-direction:column;gap:8px"></div>`;
+      document.body.appendChild(dlg);
+    }
+    dlg.querySelector("h3").textContent = title;
+    dlg.querySelector(".lg-choose-body").innerHTML = html || "";
+    dlg.querySelector(".lg-choose-btns").innerHTML = options.map((o, i) =>
+      `<button type="button" data-i="${i}" class="${o.primary ? "" : "secondary"}" style="text-align:left;padding:10px 12px"><b>${LG.esc(o.label)}</b>${o.hint ? `<div class="small" style="font-weight:400;opacity:.85;margin-top:2px">${LG.esc(o.hint)}</div>` : ""}</button>`).join("") +
+      `<button type="button" class="secondary" data-i="-1" style="align-self:flex-end;margin-top:6px">Cancel</button>`;
+    return new Promise(done => {
+      let out = null;
+      dlg.querySelectorAll(".lg-choose-btns button").forEach(b => b.onclick = () => { out = Number(b.dataset.i) < 0 ? null : options[Number(b.dataset.i)].v; dlg.close(); });
+      dlg.onclose = () => done(out);
+      dlg.showModal();
+    });
+  },
   /* ---- WebAuthn (passkeys): JSON <-> ArrayBuffer conversion ---- */
   webauthn: {
     b64uToBuf(s) { s = s.replace(/-/g, "+").replace(/_/g, "/"); while (s.length % 4) s += "="; return Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer; },

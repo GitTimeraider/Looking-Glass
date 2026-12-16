@@ -35,7 +35,7 @@ def test_qfeeds_lan_rule_blocks_count_and_alert():
         filterlog.BLOCKLIST_RULES["qf1"] = "Q-Feeds"
         try:
             pool = db.pool()
-            await pool.execute("TRUNCATE events, alerts")
+            await pool.execute("TRUNCATE events, event_uids, alerts")
             await pool.execute("DELETE FROM snapshots WHERE key = 'blocklists'")
             await db.copy_events([filterlog.parse(datetime.now(timezone.utc), "fw", LAN_LINE)])
             # one rule (IPv4 + IPv6, interface group) is several pf rules with the same id: counted once
@@ -56,7 +56,7 @@ def test_qfeeds_lan_rule_blocks_count_and_alert():
             assert [(r["rule"], str(r["src_ip"])) for r in rows] == [("threat_intel_outbound", "192.168.3.3")]
         finally:
             filterlog.BLOCKLIST_RULES.clear()
-            await db.pool().execute("TRUNCATE events, alerts")
+            await db.pool().execute("TRUNCATE events, event_uids, alerts")
             await db.pool().execute("DELETE FROM snapshots WHERE key = 'blocklists'")
             await db.close()
     asyncio.run(main())

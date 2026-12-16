@@ -18,6 +18,7 @@ plain-language search, cost).
   **Ask AI** investigates one alert. **Timeline** shows everything that address did around the alert, **Block…** puts
   its source in OPNsense's block alias (see [Blocking addresses](#blocking-addresses-in-opnsense)), **Snooze…** keeps
   alerts like it quiet for a while (see [Snooze and maintenance windows](#snooze-and-maintenance-windows)).
+* **Incidents** (General › Incidents) – related alerts as one case, see [Incidents](#incidents).
 * **Timeline** (General › Timeline) – everything about one device or address in one list, newest first: its alerts
   (with your comments), logins, DNS lookups, firewall blocks and passes, web requests, Suricata / CrowdSec / Q-Feeds
   hits, blocks and snoozes, and when the device was first seen. Repeats within one time step (1 minute for an hour,
@@ -202,6 +203,55 @@ the firewall (traffic inside the same VLAN does not pass the firewall - tick the
 too). Settings: **Own devices: default quarantine duration (hours)**, **Own devices: never quarantine** (addresses, networks, MACs, `tag:name` -
 put your servers and your own PC here), and **Own devices: quarantine automatically** with **from severity** and **Only for these
 alert rules** - off by default, because a false alarm then cuts off one of your own devices.
+
+### Stopping a container on Unraid
+
+For a *container* that misbehaves - broken into through its web app, talking to a malware host, eating the server -
+blocking an address is the wrong tool. Looking Glass can stop or pause the container itself, through the Unraid API.
+
+1. **Unraid web UI** › *Settings › Management Access › API Keys* › edit the key Looking Glass uses: add the Docker
+   permission **Update** (or give the key the **Admin** role). The **Viewer** key from the installation guide can only
+   read; Looking Glass then says so when you press Stop.
+2. **Looking Glass web UI** › *Settings › Blocking › Unraid: stop and pause containers*: on, Save. In
+   **Unraid: never stop or pause these containers** list what must keep running, `*` as wildcard - e.g.
+   `looking-glass*, postgres*, swag`.
+
+Then: *Systems & devices › Unraid › Docker* has **Stop**, **Pause** and **Start** / **Resume** per container, and an
+alert about a container (log errors, restart loop, unhealthy …) has **Stop container…**. *Pause* freezes the
+container as it is - it does nothing, but its memory is kept for a look inside; *Stop* shuts it down.
+
+* Looking Glass never stops the container it runs in itself, nor one on the never-list. Starting is always allowed.
+* A container stopped here does not raise the “container is stopped” alert; the Docker tab shows who stopped it and
+  why until it runs again (started here or in Unraid).
+* Every action is in the audit log, and as a comment on the alert it was started from.
+
+## Incidents
+
+One attack is rarely one alert: a device that calls a malware host also beacons, gets a threat-intel hit and an
+attack chain; an attacker from the internet scans, tries passwords and trips the IDS. **General › Incidents** puts the
+alerts about one **device** (by its MAC, whatever addresses it had) or one **internet address** together as one case:
+
+* **Status** of its own: *Open › Investigating › Contained › Closed*. Closing asks what to do with its open alerts:
+  close them as resolved, close them as false positive, or leave them open.
+* **Notes**: what you found, what you did, what is left. The page also keeps a history by itself (opened, alerts
+  added or taken out, status changes, who did it).
+* **Timeline**: its alerts with your comments, the notes and history, blocks and quarantines, and what the device or
+  address did meanwhile (logins, DNS, firewall, web, threats - the same grouped lines as *General › Timeline*). Tick
+  categories on or off; **Full timeline** opens every event.
+* **About**: the device or address, with **Device**, **Block… / Quarantine…** and **Ask AI** for the whole case.
+
+**Automatic grouping** (on by default, *Settings › Data & detection › Incidents: …*): an incident is opened as soon as
+**2** open alerts of severity **medium** or higher are about the same device or internet address within **24 hours**
+(all three can be changed). Later alerts about it - of any severity - join the incident until you close it. A closed
+incident is not reopened: new alerts about the same device start a new one once there are enough again. Alerts
+without an address (a disk, a backup, a WAN line) are never grouped, and neither are muted or snoozed alerts.
+
+**By hand**: *Alerts* › tick alerts › **Incident…** › *New incident* or *Add to #…*. On the incident's page **Take out**
+removes an alert (the automatic grouping leaves it alone afterwards) and **Delete** removes the incident with its
+notes - its alerts stay. An alert is in one incident at a time; the Alerts page shows *incident #n* on it.
+
+Closed incidents are removed once their alerts are gone (closed alerts are kept for the event retention, at least 90
+days). The AI analyst can read incidents and their notes.
 
 ## Snooze and maintenance windows
 

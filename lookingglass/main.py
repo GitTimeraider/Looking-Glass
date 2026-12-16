@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 import uvicorn
 
-from . import __version__, app_config, audit, auth, backup, blocking, crypto, db, db_config, notify, rollup, wan
+from . import __version__, app_config, audit, auth, backup, blocking, crypto, db, db_config, incidents, notify, partitions, rollup, wan
 from .ai import Analyst, request_log
 from .backrest import BackrestPoller
 from .bichon import BichonPoller
@@ -29,7 +29,7 @@ log = logging.getLogger("lookingglass")
 
 
 async def housekeeping(settings) -> None:
-    """Retention: delete old events / metrics / closed alerts once per hour in small batches."""
+    """Retention, once per hour: drop the event partitions past it, delete old metrics / closed alerts."""
     while True:
         try:
             pool = db.pool()
@@ -41,13 +41,8 @@ async def housekeeping(settings) -> None:
                 log.info("time stamps after their receive time repaired: %s", fixed)
             else:
                 await pool.execute("UPDATE events SET ts = received_at WHERE ts > now() + interval '2 minutes'")
-            while True:
-                status = await pool.execute(
-                    "DELETE FROM events WHERE id IN (SELECT id FROM events WHERE ts < now() - make_interval(days => $1) LIMIT 50000)",
-                    settings.retention_days)
-                if int(status.split()[-1]) < 50000:
-                    break
-                await asyncio.sleep(0.5)
+            # events: the partitions of the coming days, then whole days past the retention are dropped
+            await partitions.maintain(settings.retention_days)
             await rollup.prune(settings.retention_days)
             await pool.execute("DELETE FROM metrics WHERE ts < now() - make_interval(days => $1)", settings.metrics_retention_days)
             await pool.execute("DELETE FROM backup_runs WHERE started < now() - interval '400 days'")
@@ -56,6 +51,7 @@ async def housekeeping(settings) -> None:
                                max(settings.retention_days, 90))
             # comments of alerts that are gone (deleted here, by hand or with an older version)
             await pool.execute("DELETE FROM alert_comments c WHERE NOT EXISTS (SELECT 1 FROM alerts a WHERE a.id = c.alert_id)")
+            await incidents.cleanup(max(settings.retention_days, 90))
             # audit log a year, ended blocks and snoozes 90 days, backups nobody downloaded an hour
             await audit.cleanup(365)
             await pool.execute("DELETE FROM blocks WHERE status <> 'active' AND removed_at < now() - interval '90 days'")
@@ -377,6 +373,7 @@ async def amain() -> None:
     from . import ai_triage
     background("ai_triage", lambda: ai_triage.loop(analyst, settings))  # automatic first look at new alerts
     background("notifier", lambda: notify.notifier(settings))
+    background("incidents", lambda: incidents.loop(settings))  # related alerts -> one case (incidents.py)
     background("blocking", lambda: blocking.loop(settings))  # OPNsense block alias (blocking.py)
     background("wan_quality", lambda: wan.loop(settings))  # daily WAN quality (wan.py)
     from .intel import Intel
