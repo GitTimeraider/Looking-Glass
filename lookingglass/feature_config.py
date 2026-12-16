@@ -49,6 +49,7 @@ class FeatureSettings(BaseSettings):
     incident_window_hours: int = 24
     incident_min_alerts: int = 2
     incident_min_severity: str = "medium"
+    incident_auto_close: bool = True
 
     # ------------------------------------------- container vulnerabilities ---
     vuln_enabled: bool = False
@@ -246,6 +247,11 @@ FIELDS: list[dict[str, Any]] = [
     _f("incident_window_hours", "data", "Incidents: alerts belong together within (hours)", "int",
        "Only used when “Incidents: group related alerts automatically” is on. Alerts last seen longer ago are left alone.",
        min=1, max=720),
+    _f("incident_auto_close", "data", "Incidents: close when all alerts are closed", "bool",
+       "An incident closes by itself (within a minute) once every alert in it is closed - by you, or by a detection "
+       "that resolved. New alerts about the same device or address then start a new incident. An incident without "
+       "alerts stays open, and a closed one is not reopened when you re-open one of its alerts. Off = an incident "
+       "only closes when you close it, e.g. to keep writing notes."),
     # ---------------------------------------------------- vulnerabilities ---
     _f("vuln_enabled", "vulns", "Check container packages for known vulnerabilities", "bool",
        "Matches the package list of every image (Settings › Unraid servers › Container packages must be on) against "
