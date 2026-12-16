@@ -15,6 +15,9 @@ log = logging.getLogger(__name__)
 
 _pool: asyncpg.Pool | None = None
 _connect_args: tuple[str | None, dict[str, Any]] = (None, {})
+# the events table from before the daily partitions is still there (partitions.py): its dedupe keys are in its own
+# unique index, not in event_uids
+_legacy = False
 
 # dashboard / report queries that count many events run at most this many at a time (all panels of a page at once
 # took every CPU core of the database server for a moment); the rest wait their turn - on a 4-8 core server a page
@@ -117,6 +120,8 @@ async def _create_schema(p: asyncpg.Pool) -> None:
         await conn.execute("SELECT pg_advisory_lock(424242)")
         try:
             await conn.execute(schema)
+            from . import partitions
+            set_legacy(await partitions.setup(conn))
         finally:
             try:
                 await conn.execute("SELECT pg_advisory_unlock(424242)")
@@ -210,24 +215,15 @@ REPLACED_INDEXES = {"events_source_ts_cover_idx": "events_source_ts_idx"}
 
 
 async def build_background_indexes() -> None:
-    """Create the missing BACKGROUND_INDEXES, one at a time. One that an interruption left unfinished (invalid) is built
-    again. Several Looking Glass instances on one database: only one builds."""
+    """Build the indexes partitions of the events table miss (the BACKGROUND_INDEXES on the table from before the daily
+    partitions, or an index added in a newer version), one at a time. One that an interruption left unfinished
+    (invalid) is built again. Several Looking Glass instances on one database: only one builds."""
+    from . import partitions
     async with pool().acquire() as conn:
         if not await conn.fetchval("SELECT pg_try_advisory_lock(424243)"):
             return
         try:
-            for name, definition in BACKGROUND_INDEXES.items():
-                valid = await conn.fetchval("SELECT indisvalid FROM pg_index WHERE indexrelid = to_regclass($1)", name)
-                if not valid:
-                    if valid is False:
-                        await conn.execute(f"DROP INDEX CONCURRENTLY IF EXISTS {name}", timeout=3600)
-                    log.info("building index %s for the dashboards (once; may take a few minutes on a large database)",
-                             name)
-                    started = asyncio.get_running_loop().time()
-                    await conn.execute(f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} {definition}", timeout=6 * 3600)
-                    log.info("index %s built in %.0f s", name, asyncio.get_running_loop().time() - started)
-                if old := REPLACED_INDEXES.get(name):
-                    await conn.execute(f"DROP INDEX CONCURRENTLY IF EXISTS {old}", timeout=3600)
+            await partitions.build_indexes(conn)
         finally:
             await conn.execute("SELECT pg_advisory_unlock(424243)")
 
@@ -256,17 +252,41 @@ async def copy_events(events: list[dict[str, Any]]) -> None:
         await conn.copy_records_to_table("events", records=[_row(e) for e in events], columns=EVENT_COLUMNS)
 
 
+# column -> type, for the dedupe insert (its values are a SELECT, which does not take the types from the table)
+_EVENT_TYPES = {"ts": "timestamptz", "severity": "smallint", "src_ip": "inet", "dst_ip": "inet", "src_port": "integer",
+                "dst_port": "integer", "data": "jsonb"}
+
+
+def set_legacy(there: bool) -> None:
+    global _legacy
+    _legacy = bool(there)
+
+
+def _dedup_sql(legacy: bool) -> str:
+    cols = ", ".join(EVENT_COLUMNS)
+    params = ", ".join(f"${i}::{_EVENT_TYPES.get(c, 'text')}" for i, c in enumerate(EVENT_COLUMNS, 1))
+    uid, ts = EVENT_COLUMNS.index("uid") + 1, EVENT_COLUMNS.index("ts") + 1
+    old = f" WHERE NOT EXISTS (SELECT 1 FROM events_legacy WHERE uid = ${uid}::text)" if legacy else ""
+    return (f"WITH fresh AS (INSERT INTO event_uids (uid, ts) SELECT ${uid}::text, ${ts}::timestamptz{old} "
+            f"ON CONFLICT (uid) DO NOTHING RETURNING 1) "
+            f"INSERT INTO events ({cols}) SELECT {params} WHERE EXISTS (SELECT 1 FROM fresh)")
+
+
 async def insert_events_dedup(events: list[dict[str, Any]]) -> int:
-    """Insert events carrying a ``uid``; duplicates are silently ignored. Returns rows inserted."""
+    """Insert events carrying a ``uid``; duplicates are silently ignored. Returns rows inserted.
+
+    The keys are kept in ``event_uids`` (a unique index cannot span the partitions of ``events``); while the table from
+    before the partitions exists, its own keys count too."""
     if not events:
         return 0
-    cols = ", ".join(EVENT_COLUMNS)
-    params = ", ".join(f"${i}" for i in range(1, len(EVENT_COLUMNS) + 1))
-    sql = f"INSERT INTO events ({cols}) VALUES ({params}) ON CONFLICT (uid) WHERE uid IS NOT NULL DO NOTHING"
     inserted = 0
     async with pool().acquire() as conn:
         for ev in events:
-            status = await conn.execute(sql, *_row(ev))
+            try:
+                status = await conn.execute(_dedup_sql(_legacy), *_row(ev))
+            except asyncpg.UndefinedTableError:  # the legacy table was just dropped (retention, maybe another instance)
+                set_legacy(False)
+                status = await conn.execute(_dedup_sql(False), *_row(ev))
             inserted += int(status.rsplit(" ", 1)[-1])
     return inserted
 

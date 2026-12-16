@@ -398,7 +398,7 @@ def test_honeypot_marks_stored_requests_and_new_report_sections(tmp_path):
         await db.connect(DSN)
         pool = db.pool()
         try:
-            await pool.execute("TRUNCATE events")
+            await pool.execute("TRUNCATE events, event_uids")
             await db.kv_set(RETAG_KEY, None)
             now = datetime.now(timezone.utc)
             await db.copy_events([
@@ -420,7 +420,7 @@ def test_honeypot_marks_stored_requests_and_new_report_sections(tmp_path):
             assert rep["swag_blocked"][0]["ip"] == "203.0.113.10" and rep["swag_blocked"][0]["how"] == "bouncer block"
             assert {r["site"]: r["n"] for r in rep["swag_sites"]} == {"blog.example.com": 2}
         finally:
-            await pool.execute("TRUNCATE events")
+            await pool.execute("TRUNCATE events, event_uids")
             await db.close()
     asyncio.run(main())
 
@@ -472,7 +472,7 @@ def test_honeypot_shows_crowdsec_bans():
         await db.connect(DSN)
         pool = db.pool()
         try:
-            await pool.execute("TRUNCATE events")
+            await pool.execute("TRUNCATE events, event_uids")
             now = datetime.now(timezone.utc)
             hit = lambda ip: event(now - timedelta(hours=2), "nginx", program="swag", severity=4, action="http_404",  # noqa: E731
                                    src_ip=ip, data={"path": "/.env", "honeypot": True, "tags": ["honeypot"]})
@@ -499,7 +499,7 @@ def test_honeypot_shows_crowdsec_bans():
             rep = {r["ip"]: r["crowdsec"] for r in (await build_report(24))["honeypot_hits"]}
             assert rep == {"203.0.113.7": "banned now", "198.51.100.8": "banned", "192.0.2.9": None, "127.0.0.1": None}
         finally:
-            await pool.execute("TRUNCATE events")
+            await pool.execute("TRUNCATE events, event_uids")
             await pool.execute("DELETE FROM snapshots WHERE key = 'crowdsec_lapi_decisions'")
             await db.close()
     asyncio.run(main())
@@ -524,7 +524,7 @@ def test_swag_page_from_filter():
         await db.connect(DSN)
         pool = db.pool()
         try:
-            await pool.execute("TRUNCATE events")
+            await pool.execute("TRUNCATE events, event_uids")
             now = datetime.now(timezone.utc)
             req = lambda ip, path, i: event(now - timedelta(minutes=i), "nginx", program="swag", severity=6,  # noqa: E731
                                             action="http_200", src_ip=ip, data={"path": path})
@@ -546,6 +546,6 @@ def test_swag_page_from_filter():
             fw = await run_dashboard("firewall", 24, set(), None, "local")
             assert fw["scope"] is None and fw["scope_filter"] is False
         finally:
-            await pool.execute("TRUNCATE events")
+            await pool.execute("TRUNCATE events, event_uids")
             await db.close()
     asyncio.run(main())

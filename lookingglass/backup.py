@@ -38,7 +38,7 @@ log = logging.getLogger(__name__)
 FORMAT = 1
 KINDS = ("full", "config")
 # left out of a "config" backup: large, and collected again by itself
-HISTORY = {"events", "event_rollup", "event_rollup_state", "metrics", "period_results", "device_hourly", "hourly_stats",
+HISTORY = {"events", "event_uids", "event_rollup", "event_rollup_state", "metrics", "period_results", "device_hourly", "hourly_stats",
            "seen_domains", "intel_indicators"}
 # tables whose rows depend on others: restored after them (webauthn_credentials -> users)
 LATE = ("webauthn_credentials",)
@@ -73,7 +73,10 @@ async def tables(conn) -> dict[str, list[str]]:
         "SELECT c.table_name, array_agg(c.column_name::text ORDER BY c.ordinal_position) cols "
         "FROM information_schema.columns c JOIN information_schema.tables t "
         "ON t.table_schema = c.table_schema AND t.table_name = c.table_name "
-        "WHERE c.table_schema = current_schema() AND t.table_type = 'BASE TABLE' GROUP BY 1 ORDER BY 1")
+        "WHERE c.table_schema = current_schema() AND t.table_type = 'BASE TABLE' "
+        # not the daily partitions of events: their rows are read and written through the parent
+        "AND NOT EXISTS (SELECT 1 FROM pg_class p WHERE p.oid = to_regclass(quote_ident(c.table_name)) AND p.relispartition) "
+        "GROUP BY 1 ORDER BY 1")
     return {r["table_name"]: list(r["cols"]) for r in rows}
 
 
@@ -99,7 +102,9 @@ async def create(data_dir: str, kind: str = "full", progress: dict[str, Any] | N
                 for i, t in enumerate(wanted):
                     progress.update(step=f"table {t}", done=i, total=len(wanted))
                     path = work / f"{t}.csv"
-                    await conn.copy_from_table(t, output=str(path), columns=found[t], format="csv")
+                    # a query, not the table: COPY cannot read a partitioned table (events)
+                    await conn.copy_from_query(f"SELECT {', '.join(_q(c) for c in found[t])} FROM {_q(t)}",
+                                               output=str(path), format="csv")
                     rows = await conn.fetchval(f"SELECT count(*) FROM {_q(t)}")
                     manifest["tables"][t] = {"columns": found[t], "rows": rows}
         key = crypto.key_path(data_dir)
@@ -198,6 +203,11 @@ async def restore(file: str, data_dir: str, log_fn=print) -> dict[str, Any]:
                     seq = await conn.fetchval("SELECT pg_get_serial_sequence($1, 'id')", t) if "id" in current[t] else None
                     if seq:
                         await conn.execute(f"SELECT setval($1, coalesce((SELECT max(id) FROM {_q(t)}), 0) + 1, false)", seq)
+                # a backup from before the daily partitions has no dedupe keys: make them from its events
+                if "events" in todo and "event_uids" not in todo:
+                    await conn.execute("TRUNCATE event_uids")
+                    await conn.execute("INSERT INTO event_uids (uid, ts) SELECT uid, min(ts) FROM events "
+                                       "WHERE uid IS NOT NULL GROUP BY uid ON CONFLICT DO NOTHING")
                 # event ids may now be lower than the detection rules / rollup remember: start those again
                 max_id = await conn.fetchval("SELECT coalesce(max(id), 0) FROM events")
                 await conn.execute("DELETE FROM kv WHERE key LIKE 'wm:%'")

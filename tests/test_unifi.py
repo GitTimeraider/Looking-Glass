@@ -177,7 +177,7 @@ def test_client_security_counts_opnsense_findings_per_client():
         await db.connect(DSN)
         try:
             pool = db.pool()
-            await pool.execute("TRUNCATE events, alerts")
+            await pool.execute("TRUNCATE events, event_uids, alerts")
             ev = "INSERT INTO events (ts, source, action, src_ip) VALUES (now() - make_interval(hours => $4), $1, $2, $3::inet)"
             for args in (("firewall", "block", "192.168.1.5", 1), ("firewall", "block", "192.168.1.5", 2),
                          ("firewall", "pass", "192.168.1.5", 1),  # passed traffic is no finding
@@ -192,7 +192,7 @@ def test_client_security_counts_opnsense_findings_per_client():
             assert got == {"192.168.1.5": {"fw": 2, "dns": 1, "threats": 1, "alerts": 0},
                            "192.168.1.7": {"fw": 0, "dns": 0, "threats": 0, "alerts": 1}}
             assert await client_security([]) == {}
-            await pool.execute("TRUNCATE events, alerts")
+            await pool.execute("TRUNCATE events, event_uids, alerts")
         finally:
             await db.close()
 

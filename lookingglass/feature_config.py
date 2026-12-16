@@ -40,6 +40,16 @@ class FeatureSettings(BaseSettings):
     quarantine_auto_rules: str = ""  # only alerts of these rules ('' = any)
     quarantine_never: str = ""
 
+    # ------------------------------------------- Unraid container actions ---
+    unraid_container_actions: bool = False
+    unraid_container_never: str = ""
+
+    # ---------------------------------------------------------- incidents ---
+    incident_auto: bool = True
+    incident_window_hours: int = 24
+    incident_min_alerts: int = 2
+    incident_min_severity: str = "medium"
+
     # ------------------------------------------- container vulnerabilities ---
     vuln_enabled: bool = False
     vuln_grype_path: str = "grype"
@@ -211,6 +221,31 @@ FIELDS: list[dict[str, Any]] = [
     _f("quarantine_never", "blocking", "Own devices: never quarantine", "list",
        "IP addresses, networks (CIDR) or MAC addresses that are never quarantined, by hand or automatically - your "
        "servers, the machine Looking Glass runs on."),
+    _f("unraid_container_actions", "blocking", "Unraid: stop and pause containers", "bool",
+       "Adds Stop / Pause / Start to the containers under Systems & devices › Unraid › Docker and a “Stop container…” "
+       "button to alerts about a container - to cut off a container that was broken into or misbehaves. Off by "
+       "default: the API key of the Unraid server must be allowed to change Docker (Unraid web UI › Settings › "
+       "Management Access › API Keys: the Docker permission “Update”, or the Admin role); the Viewer key of the "
+       "installation guide can only read. Looking Glass never stops the container it runs in. Every action is in "
+       "the audit log."),
+    _f("unraid_container_never", "blocking", "Unraid: never stop or pause these containers", "list",
+       "Only used when “Unraid: stop and pause containers” is on. Container names, * as wildcard (postgres*, swag, "
+       "looking-glass*): the database of Looking Glass, your reverse proxy, VPN … Starting a container is always allowed.",
+       placeholder="looking-glass*, postgres*, swag"),
+    # ---------------------------------------------------------- incidents ---
+    _f("incident_auto", "data", "Incidents: group related alerts automatically", "bool",
+       "Opens an incident (General › Incidents) as soon as several open alerts are about the same device or the same "
+       "internet address, and puts later alerts about it in the same incident until you close it. Off = incidents "
+       "only when you make them yourself (Alerts › select › Incident…). Alerts without an address (a disk, a backup, "
+       "a WAN line) are never grouped."),
+    _f("incident_min_alerts", "data", "Incidents: open one from this many alerts", "int",
+       "Only used when “Incidents: group related alerts automatically” is on. Alerts below the severity of the next "
+       "setting do not count, but do join an incident that exists.", min=2, max=50),
+    _f("incident_min_severity", "data", "Incidents: count alerts from severity", "choice",
+       "Only used when “Incidents: group related alerts automatically” is on.", choices=SEVERITIES),
+    _f("incident_window_hours", "data", "Incidents: alerts belong together within (hours)", "int",
+       "Only used when “Incidents: group related alerts automatically” is on. Alerts last seen longer ago are left alone.",
+       min=1, max=720),
     # ---------------------------------------------------- vulnerabilities ---
     _f("vuln_enabled", "vulns", "Check container packages for known vulnerabilities", "bool",
        "Matches the package list of every image (Settings › Unraid servers › Container packages must be on) against "

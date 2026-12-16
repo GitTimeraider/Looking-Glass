@@ -205,9 +205,34 @@ already belongs to `PUID:PGID`, so nothing else changes. Running with `docker ru
 `--user <PUID>:<PGID>`; without it the container runs as 10001:10001 and prints a warning that `PUID`/`PGID` are
 ignored.
 
+### Updating to the version with daily event partitions
+
+From this version the events are stored **per day** (see [Dashboards and database load](#dashboards-and-database-load)).
+Nothing to do by hand: at the first start the existing events table is converted, in one step that either happens
+completely or not at all.
+
+* **What you see** (shell on your Docker host: `docker compose logs -f looking-glass`): `converting the events table
+  to daily partitions (once)` and, when it is done, `events table converted to daily partitions in … s`. The web UI is
+  not reachable until then.
+* **How long**: no event is copied or rewritten - PostgreSQL only reads the table once to check it. Count on about a
+  minute per 10 GB of events; do not stop the container meanwhile (if it is stopped anyway, nothing is changed and
+  the next start does it again).
+* **Disk space**: none extra. Your existing events stay in one table (`events_legacy`), are deleted when they pass
+  *Keep events (days)* as before, and that table is dropped once it is empty - after one retention period every event
+  lives in a daily table.
+* **Backups** made by an older version restore into this one, and the other way round.
+
 ## Dashboards and database load
 
 Dashboards count a lot of log lines, so Looking Glass keeps that work small:
+
+* **Daily partitions**: the events are stored in one table per day (UTC), made a few days ahead. A query for the last
+  hour or day only touches those days, with indexes small enough to stay in memory. And **retention is a table drop**:
+  a day past *Settings › Data & detection › Keep events (days)* is dropped as a whole - instant, no load on the
+  database, and the disk space is free at once (deleting millions of rows used to take minutes and left the space
+  to be cleaned up later). Because a day goes as a whole, events are kept between the number of days you set and one
+  day longer. Events with a time outside the existing days (an old record pulled from an API) are kept in a
+  catch-all table and follow the same retention.
 
 * **Hourly counts**: charts and counts over 2 days or more (time series, protocols, ports, countries, interfaces …)
   come from a small table of hourly totals that is updated every minute from the new events only - the same numbers as

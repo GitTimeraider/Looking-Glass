@@ -16,7 +16,7 @@ def test_channels_and_duplicates():
         await db.connect(DSN)
         try:
             pool = db.pool()
-            await pool.execute("TRUNCATE events")  # test database: the check looks at all events of the last 24 hours
+            await pool.execute("TRUNCATE events, event_uids")  # test database: the check looks at all events of the last 24 hours
             from datetime import datetime, timezone
             now = datetime.now(timezone.utc)
             evs = [
@@ -89,7 +89,7 @@ def test_crowdsec_check_names_the_missing_step():
         await db.connect(DSN)
         try:
             pool = db.pool()
-            await pool.execute("TRUNCATE events")
+            await pool.execute("TRUNCATE events, event_uids")
             await db.set_snapshot("poller_status", {"system": {"ok": True}, "crowdsec": {"ok": True}})
             await db.set_snapshot("rule_labels", {"a" * 32: "Allow LAN"})
             await db.set_snapshot("crowdsec_status", {"alerts": 0, "decisions": 0})

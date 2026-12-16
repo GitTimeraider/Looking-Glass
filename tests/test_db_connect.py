@@ -6,7 +6,7 @@ import asyncio
 import asyncpg
 import pytest
 
-from lookingglass import db
+from lookingglass import db, partitions
 
 
 class FakeConn:
@@ -56,7 +56,11 @@ def pools(monkeypatch):
     async def no_sleep(_):
         return None
 
+    async def no_partitions(conn):  # the partitions of the events table need a real database (test_partitions.py)
+        return False
+
     monkeypatch.setattr(asyncpg, "create_pool", create_pool)
+    monkeypatch.setattr(partitions, "setup", no_partitions)
     monkeypatch.setattr(db.asyncio, "sleep", no_sleep)
     yield made
     db._pool = None

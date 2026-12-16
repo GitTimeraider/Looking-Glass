@@ -617,12 +617,19 @@ class UnraidServerPoller:
         open_fps = {r["fingerprint"] for r in await db.pool().fetch(
             "SELECT fingerprint FROM alerts WHERE rule = 'unraid_container_down' AND status <> 'closed' "
             "AND fingerprint LIKE $1", prefix.replace("%", r"\%").replace("_", r"\_") + "%")}
+        # stopped / paused on purpose from Looking Glass (container_actions.py): no "is stopped" alert until it runs again
+        from . import container_actions
+        held = await container_actions.held(self.sid)
+        await container_actions.release(self.sid, [(c.get("names") or ["?"])[0].lstrip("/") for c in containers
+                                                   if str(c.get("state") or "") == "RUNNING"])
         for c in containers:
             name = (c.get("names") or ["?"])[0].lstrip("/")
             state = str(c.get("state") or "")
             if (prev := self.ctr_state.get(name)) is None or prev[0] != state:
                 self.ctr_state[name] = prev = (state, now)
             since, fp = prev[1], prefix + name
+            if c.get("autoStart") and state == "EXITED" and name in held:
+                continue
             if c.get("autoStart") and state == "EXITED" and now - up_since >= grace and now - since >= grace:
                 await raise_alert("unraid_container_down", "medium", f"{self.name}: container {name} is stopped", fp,
                                   description=f"Container is set to autostart but its state is EXITED ({c.get('status')}).")

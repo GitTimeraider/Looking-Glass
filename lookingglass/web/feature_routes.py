@@ -25,7 +25,7 @@ log = logging.getLogger(__name__)
 
 # pages the search box knows (path, title, extra words)
 PAGES = [
-    ("/", "Overview", "dashboard home"), ("/alerts", "Alerts", ""), ("/events", "Event search", "logs"),
+    ("/", "Overview", "dashboard home"), ("/alerts", "Alerts", ""), ("/incidents", "Incidents", "case related alerts"), ("/events", "Event search", "logs"),
     ("/timeline", "Timeline", "incident"), ("/blocks", "Blocked addresses", "block ban"),
     ("/snooze", "Snooze & maintenance", "mute"), ("/rules", "Custom rules", "detection rule builder"),
     ("/mitre", "ATT&CK matrix", "mitre tactics techniques"), ("/devices", "Devices", "clients hosts"),

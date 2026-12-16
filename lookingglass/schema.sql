@@ -1,7 +1,10 @@
 -- Looking Glass schema. Idempotent: executed on every start.
 
+-- events: partitioned by day (partitions.py makes the daily tables, the indexes and converts an older, unpartitioned
+-- table at the first start). No primary key: PostgreSQL wants the partition column in it; ids come from one sequence.
+CREATE SEQUENCE IF NOT EXISTS events_id_seq;
 CREATE TABLE IF NOT EXISTS events (
-    id           BIGSERIAL PRIMARY KEY,
+    id           BIGINT NOT NULL DEFAULT nextval('events_id_seq'),
     ts           TIMESTAMPTZ NOT NULL,
     received_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
     source       TEXT NOT NULL,            -- firewall, nginx, unbound, crowdsec, suricata, qfeeds, auth, vpn, dhcp, system
@@ -22,24 +25,16 @@ CREATE TABLE IF NOT EXISTS events (
     dst_country  TEXT,
     message      TEXT,
     data         JSONB,
-    uid          TEXT                      -- dedupe key for API-pulled records
-);
+    uid          TEXT                      -- dedupe key for API-pulled records (unique through event_uids)
+) PARTITION BY RANGE (ts);
+-- indexes: partitions.INDEXES and db.BACKGROUND_INDEXES (defined on the parent, every partition gets its own)
 
-CREATE INDEX IF NOT EXISTS events_ts_idx         ON events USING BRIN (ts);
--- (source, ts): events_source_ts_cover_idx, built in the background (db.BACKGROUND_INDEXES)
-CREATE INDEX IF NOT EXISTS events_src_ip_idx     ON events (src_ip, ts DESC);
-CREATE INDEX IF NOT EXISTS events_dst_ip_idx     ON events (dst_ip, ts DESC);
-CREATE INDEX IF NOT EXISTS events_action_ts_idx  ON events (action, ts DESC);
-CREATE INDEX IF NOT EXISTS events_domain_idx     ON events (domain) WHERE domain IS NOT NULL;
-CREATE UNIQUE INDEX IF NOT EXISTS events_uid_idx ON events (uid) WHERE uid IS NOT NULL;
--- more indexes for the dashboards are built in the background after the start: db.BACKGROUND_INDEXES
--- vacuum the (append-only) events table after every ~1 % new rows instead of 20 %: the dashboards read the blocked
--- traffic from an index alone (index-only scan) only for pages vacuum has marked all-visible - with 20 % the newest
--- days of a large table would not be. Such a vacuum only visits the new pages. (PostgreSQL 13+)
-DO $$ BEGIN
-    ALTER TABLE events SET (autovacuum_vacuum_insert_scale_factor = 0.01);
-EXCEPTION WHEN invalid_parameter_value OR syntax_error THEN NULL;
-END $$;
+-- dedupe keys of API-pulled events: a unique index cannot span partitions. Rows go with the retention.
+CREATE TABLE IF NOT EXISTS event_uids (
+    uid TEXT PRIMARY KEY,
+    ts  TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS event_uids_ts_idx ON event_uids (ts);
 
 CREATE TABLE IF NOT EXISTS metrics (
     ts     TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -675,3 +670,33 @@ DROP TABLE IF EXISTS speedtest_results;
 DELETE FROM app_settings WHERE key LIKE 'speedtest\_%';
 DELETE FROM kv WHERE key LIKE 'speedtest:%';
 DELETE FROM alerts WHERE rule IN ('speedtest_slow', 'speedtest_failed');
+
+-- incidents (incidents.py): related alerts about one device or attacker, collapsed into one case with a status,
+-- notes and a combined timeline. alerts.incident_id points here (no foreign key, like alert_comments: TRUNCATE works)
+CREATE TABLE IF NOT EXISTS incidents (
+    id          BIGSERIAL PRIMARY KEY,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    closed_at   TIMESTAMPTZ,
+    title       TEXT NOT NULL,
+    status      TEXT NOT NULL DEFAULT 'open',   -- open | investigating | contained | closed
+    subject     TEXT,                           -- 'device:<mac>' | 'ip:<address>' | NULL (put together by hand)
+    auto        BOOLEAN NOT NULL DEFAULT false, -- made by the automatic grouping
+    created_by  TEXT
+);
+CREATE INDEX IF NOT EXISTS incidents_status_idx ON incidents (status, updated_at DESC);
+CREATE INDEX IF NOT EXISTS incidents_subject_idx ON incidents (subject) WHERE status <> 'closed';
+-- notes on an incident, and its history (kind 'status': opened, status changes, alerts added / taken out)
+CREATE TABLE IF NOT EXISTS incident_notes (
+    id          BIGSERIAL PRIMARY KEY,
+    incident_id BIGINT NOT NULL,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    author      TEXT,
+    kind        TEXT NOT NULL DEFAULT 'note',   -- note | status
+    body        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS incident_notes_incident_idx ON incident_notes (incident_id, created_at);
+ALTER TABLE alerts ADD COLUMN IF NOT EXISTS incident_id BIGINT;
+-- taken out of an incident by hand (or its incident was deleted): the automatic grouping leaves it alone
+ALTER TABLE alerts ADD COLUMN IF NOT EXISTS incident_skip BOOLEAN NOT NULL DEFAULT false;
+CREATE INDEX IF NOT EXISTS alerts_incident_idx ON alerts (incident_id) WHERE incident_id IS NOT NULL;

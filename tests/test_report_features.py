@@ -126,7 +126,7 @@ def test_scoped_report_counts_only_its_devices():
         await db.connect(DSN)
         try:
             pool = db.pool()
-            await pool.execute("TRUNCATE events, alerts, devices, reports, device_traffic")
+            await pool.execute("TRUNCATE events, event_uids, alerts, devices, reports, device_traffic")
             await pool.execute("DELETE FROM kv WHERE key LIKE 'scope_report:%'")
             await pool.execute(
                 "INSERT INTO devices (mac, ip, hostname, tags, interface) VALUES ('aa:bb:cc:dd:ee:01', '192.168.30.5', 'cam-1', '{iot}', 'IoT'), "
@@ -180,7 +180,7 @@ def test_scoped_report_counts_only_its_devices():
             assert len(await scoped_reports.run_scheduled(s, None, today + timedelta(days=7))) == 2
             assert await pool.fetchval("SELECT count(*) FROM reports WHERE title LIKE 'IoT weekly %'") == 2
         finally:
-            await pool.execute("TRUNCATE events, alerts, devices, reports, device_traffic")
+            await pool.execute("TRUNCATE events, event_uids, alerts, devices, reports, device_traffic")
             await db.close()
     asyncio.run(main())
 
