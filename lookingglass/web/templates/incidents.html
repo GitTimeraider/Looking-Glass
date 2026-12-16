@@ -97,6 +97,9 @@ async function loadList() {
   document.getElementById("auto").innerHTML = d.auto.on
     ? `Related alerts are grouped automatically: an incident is opened when <b>${LG.num(d.auto.alerts)}</b> open alerts of severity <b>${LG.esc(d.auto.severity)}</b> or higher are about the same device or internet address within <b>${LG.num(d.auto.hours)}</b> hours. Later alerts about it join until you close the incident. <a href="/settings#data">Change</a>`
     : `Automatic grouping is off: incidents are only made by hand (below, or <a href="/alerts">Alerts</a> › select › <b>Incident…</b>). <a href="/settings#data">Switch it on</a>`;
+  document.getElementById("auto").innerHTML += d.auto_close
+    ? ` An incident closes by itself once all its alerts are closed.`
+    : ` Incidents stay open until you close them, also when all their alerts are closed.`;
   LG.table("#list", [
     { k: "id", l: "#", s: true, f: v => `<a href="/incidents?id=${v}">#${v}</a>` },
     { k: "severity", l: "Severity", f: v => v ? LG.sev(v) : `<span class="muted">–</span>` },

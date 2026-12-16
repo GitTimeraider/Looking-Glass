@@ -242,8 +242,13 @@ alerts about one **device** (by its MAC, whatever addresses it had) or one **int
 
 **Automatic grouping** (on by default, *Settings › Data & detection › Incidents: …*): an incident is opened as soon as
 **2** open alerts of severity **medium** or higher are about the same device or internet address within **24 hours**
-(all three can be changed). Later alerts about it - of any severity - join the incident until you close it. A closed
-incident is not reopened: new alerts about the same device start a new one once there are enough again. Alerts
+(all three can be changed). Later alerts about it - of any severity - join the incident until it is closed. A closed
+incident is not reopened: new alerts about the same device start a new one once there are enough again.
+
+**Closing by itself** (on by default, *Settings › Data & detection › Incidents: close when all alerts are closed*):
+within a minute after the last alert of an incident is closed - by you, or by a detection that resolved - the incident
+is closed too, with a line in its history. An incident without alerts stays open, and re-opening an alert does not
+reopen its incident. Switch it off to keep incidents open until you close them yourself. Alerts
 without an address (a disk, a backup, a WAN line) are never grouped, and neither are muted or snoozed alerts.
 
 **By hand**: *Alerts* › tick alerts › **Incident…** › *New incident* or *Add to #…*. On the incident's page **Take out**

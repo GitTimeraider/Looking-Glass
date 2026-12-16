@@ -19,7 +19,8 @@ MAC = "aa:bb:cc:00:00:01"
 
 def settings(**kw):
     return SimpleNamespace(**{"incident_auto": True, "incident_window_hours": 24, "incident_min_alerts": 2,
-                              "incident_min_severity": "medium", "internal_networks": "", **kw})
+                              "incident_min_severity": "medium", "incident_auto_close": True,
+                              "internal_networks": "", **kw})
 
 
 def test_subject_of_an_alert():
@@ -174,4 +175,35 @@ def test_incident_by_hand_status_notes_and_timeline():
         await incidents.cleanup(90)
         assert await pool.fetchval("SELECT count(*) FROM incidents") == 0
         assert await pool.fetchval("SELECT count(*) FROM incident_notes") == 0
+    run(body)
+
+
+@needs_db
+def test_incident_closes_when_all_its_alerts_are_closed():
+    async def body(pool):
+        a1 = await alert(pool, "nas beacons")
+        a2 = await alert(pool, "nas reached a malware host", severity="critical")
+        iid = await incidents.create("", [a1, a2], "me")
+        empty = await incidents.create("Nothing in it yet", [], "me")
+        assert await incidents.close_finished(settings()) == 0  # both alerts open
+        await pool.execute("UPDATE alerts SET status = 'closed' WHERE id = $1", a1)
+        assert await incidents.close_finished(settings()) == 0  # one still open (acknowledged counts as open)
+        await pool.execute("UPDATE alerts SET status = 'acknowledged' WHERE id = $1", a2)
+        assert await incidents.close_finished(settings()) == 0
+        await pool.execute("UPDATE alerts SET status = 'closed' WHERE id = $1", a2)
+        assert await incidents.close_finished(settings(incident_auto_close=False)) == 0  # switched off
+        assert await incidents.close_finished(settings()) == 1
+        d = await incidents.detail(iid)
+        assert d["status"] == "closed" and d["closed_at"]
+        assert any("Closed automatically: all 2 alert(s)" in i["body"] for i in d["timeline"] if i["kind"] == "status")
+        # the one without alerts stays open; nothing happens twice
+        assert (await incidents.detail(empty))["status"] == "open"
+        assert await incidents.close_finished(settings()) == 0
+        # an alert opened again does not reopen it; new alerts about the device start a new incident
+        await pool.execute("UPDATE alerts SET status = 'open' WHERE id = $1", a1)
+        assert await incidents.close_finished(settings()) == 0 and (await incidents.detail(iid))["status"] == "closed"
+        await alert(pool, "nas beacons again")
+        await alert(pool, "nas scans the network")
+        assert await incidents.group_once(settings()) == {"opened": 1, "added": 2}
+        assert len(await incidents.listing("active")) == 2  # the new one and the empty one
     run(body)

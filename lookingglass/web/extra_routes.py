@@ -165,6 +165,7 @@ def register(app: FastAPI, settings: Settings) -> None:
     @app.get("/api/incidents")
     async def incidents_list(status: str = "active"):
         return {"incidents": await incidents.listing(status), "counts": await incidents.counts(),
+                "auto_close": settings.incident_auto_close,
                 "auto": {"on": settings.incident_auto, "alerts": settings.incident_min_alerts,
                          "severity": settings.incident_min_severity, "hours": settings.incident_window_hours}}
 
@@ -181,7 +182,8 @@ def register(app: FastAPI, settings: Settings) -> None:
     @app.post("/api/incidents/group")
     async def incidents_group():
         """Run the automatic grouping now (it runs every minute by itself)."""
-        return await incidents.group_once(settings)
+        closed = await incidents.close_finished(settings)
+        return {**await incidents.group_once(settings), "closed": closed}
 
     @app.get("/api/incidents/{iid}")
     async def incidents_detail(iid: int):

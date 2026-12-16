@@ -10,7 +10,8 @@ one **device** (by MAC, whatever addresses it had) or one **internet address** t
 
 Automatic grouping (Settings › Data & detection, every minute): as soon as ``incident_min_alerts`` open alerts of at
 least ``incident_min_severity`` are about the same device or internet address within ``incident_window_hours``, an
-incident is opened and those alerts go into it; later alerts about it join as long as it is not closed. Alerts without
+incident is opened and those alerts go into it; later alerts about it join as long as it is not closed. An incident
+closes by itself once all its alerts are closed (``incident_auto_close``). Alerts without
 an address (a disk, a backup, a WAN line) are never grouped. You can also put any alerts together by hand (Alerts ›
 select › Incident…), take one out again, and close an incident together with its alerts.
 
@@ -142,10 +143,30 @@ async def group_once(s: Settings) -> dict[str, int]:
     return out
 
 
+async def close_finished(s: Settings) -> int:
+    """Close the incidents whose alerts are all closed (Settings › Data & detection). One without alerts (just opened
+    by hand) stays; one that is closed stays closed when an alert of it is opened again. Returns how many it closed."""
+    if not s.incident_auto_close:
+        return 0
+    closed = 0
+    async with db.pool().acquire() as conn, conn.transaction():
+        rows = await conn.fetch(
+            "SELECT i.id, (SELECT count(*) FROM alerts a WHERE a.incident_id = i.id) n FROM incidents i "
+            "WHERE i.status <> 'closed' AND EXISTS (SELECT 1 FROM alerts a WHERE a.incident_id = i.id) "
+            "AND NOT EXISTS (SELECT 1 FROM alerts a WHERE a.incident_id = i.id AND a.status <> 'closed') FOR UPDATE OF i")
+        for r in rows:
+            await conn.execute("UPDATE incidents SET status = 'closed', closed_at = now() WHERE id = $1", r["id"])
+            await _note(conn, r["id"], f"Closed automatically: all {r['n']} alert(s) are closed.")
+            closed += 1
+            log.info("incident #%d closed: all its alerts are closed", r["id"])
+    return closed
+
+
 async def loop(s: Settings) -> None:
     await asyncio.sleep(45)
     while True:
         try:
+            await close_finished(s)  # first: a new alert about the same device then starts a new incident
             await group_once(s)
         except Exception:  # noqa: BLE001
             log.exception("grouping alerts into incidents failed")
