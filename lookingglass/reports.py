@@ -23,7 +23,7 @@ CATEGORIES: dict[str, str] = {"opnsense": "OPNsense", "unifi": "UniFi", "unraid"
 EVENT_CATEGORY = ("CASE WHEN source = 'unifi' THEN 'unifi' WHEN source IN ('unraid', 'docker') "
                   "OR host IN (SELECT name FROM unraid_servers) THEN 'unraid' ELSE 'opnsense' END")
 CATEGORY_FILTER = f"AND ($2::text[] IS NULL OR {EVENT_CATEGORY} = ANY($2))"
-# alerts: by the rule groups of Settings › Alert filters; $2 = the rules of the selected categories, NULL = all
+# alerts: by the rule groups of Alerts › Filters; $2 = the rules of the selected categories, NULL = all
 RULE_FILTER = "AND ($2::text[] IS NULL OR rule = ANY($2))"
 _RULE_GROUP_CATEGORY = {"UniFi": ("unifi",), "Unraid": ("unraid",), "Backups": ("backups",),
                         "Devices": ("opnsense", "unifi")}  # every other group: OPNsense

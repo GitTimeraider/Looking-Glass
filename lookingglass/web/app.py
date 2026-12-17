@@ -58,6 +58,7 @@ PAGES = {
     "/": ("dashboard.html", "Overview"),
     "/events": ("events.html", "Events"),
     "/alerts": ("alerts.html", "Alerts"),
+    "/alerts/filters": ("alert_filters.html", "Alerts › Filters"),
     "/incidents": ("incidents.html", "Incidents"),
     "/timeline": ("timeline.html", "Timeline"),
     "/blocks": ("blocks.html", "Blocked addresses"),

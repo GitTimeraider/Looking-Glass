@@ -225,7 +225,7 @@ How to work:
   switch, an exclusion), call looking_glass_settings and name only settings, pages and buttons it returns, with their
   exact path and current value. Never invent a Looking Glass setting or menu path. If what is needed is not a
   setting (e.g. which paths count as a web attack, which is built into the detection code), say so plainly and offer
-  what does exist: an alert filter (Settings › Alert filters, or Mute similar… on the Alerts page), a snooze, or
+  what does exist: an alert filter (Alerts › Filters, or Mute similar… on the Alerts page), a snooze, or
   closing the alert as a false positive. Infrastructure (the trusted reverse proxy FORWARDED_ALLOW_IPS, listen
   ports, PUBLIC_URL ...) is set in the container's environment, not on the Settings page.
 - Whether Looking Glass itself is set up right (a source not arriving or arriving twice, missing OPNsense API
@@ -668,7 +668,9 @@ async def tool_crowdsec_status(ip: str | None = None) -> Any:
 # Settings tabs as the web UI names them (settings.html); test_ai_settings checks they stay the same
 SETTINGS_TABS = {**{g: label for g, label in GROUPS.items()}, "ingest": "Ingestion & network",
                  "email": "Email & notifications", "packages": "Unraid servers › Container packages",
-                 "mute": "Alert filters › Recurring mute windows"}
+                 "mute": "Recurring mute windows"}
+# settings that are edited outside the Settings page: group -> where
+SETTINGS_ELSEWHERE = {"mute": "Alerts › Filters › Recurring mute windows"}
 # settings pages that are not plain fields (managed in their own lists / pages)
 SETTINGS_PAGES = [
     {"path": "Admin › Export / import (/transfer)", "what": "The configuration as one JSON file: settings (secrets only "
@@ -678,7 +680,8 @@ SETTINGS_PAGES = [
      "month a year earlier, and the year in review (written by itself in January, or by hand)."},
     {"path": "Tools › Reports (/reports)", "what": "Reports: standard, or for one device / network / tag (Report for). "
      "Every report downloads as PDF (Settings › Export & PDF); scheduled extra reports: Settings › Reports."},
-    {"path": "Settings › Alert filters", "what": "Stop alerts you don't want or change their severity. Conditions: "
+    {"path": "Alerts › Filters (/alerts/filters; the Filters tab of the Alerts page)", "what": "Alert filters, with a search "
+     "and filter bar to find one (by name, rule, text, IP address, port, tag; by action, state, category). Stop alerts you don't want or change their severity. Conditions: "
      "severity (this and below), rules / sources, text in the alert's title or description, IP address / network, "
      "source / destination ports; combined with all (AND) or any (OR). Actions: Don't create, Create as closed, or "
      "Change severity. Only alerts are affected, not logs. The Alerts page's 'Mute similar…' fills one in."},
@@ -754,7 +757,7 @@ async def tool_looking_glass_settings(settings: Settings, search: str | None = N
     words = [w for w in re.split(r"\s+", (search or "").lower()) if w]
     tabs: dict[str, list[dict[str, Any]]] = {}
     for f in FIELDS:
-        tab = SETTINGS_TABS.get(f.group, f.group)
+        tab = SETTINGS_ELSEWHERE.get(f.group) or "Settings › " + SETTINGS_TABS.get(f.group, f.group)
         if words and not all(w in f"{tab} {f.label} {f.key} {f.help}".lower() for w in words):
             continue
         item: dict[str, Any] = {"setting": f.label, "key": f.key,
@@ -765,11 +768,11 @@ async def tool_looking_glass_settings(settings: Settings, search: str | None = N
             item["description"] = f.help
             if f.min is not None or f.max is not None:
                 item["range"] = [f.min, f.max]
-        tabs.setdefault(f"Settings › {tab}", []).append(item)
+        tabs.setdefault(tab, []).append(item)
     out: dict[str, Any] = {"settings": tabs or "no setting matches - it does not exist in Looking Glass",
                            "other_pages": SETTINGS_PAGES, "not_configurable": NOT_CONFIGURABLE}
     if not words:
-        out["tabs"] = [f"Settings › {t}" for t in (*SETTINGS_TABS.values(), "Alert filters")]
+        out["tabs"] = [SETTINGS_ELSEWHERE.get(g) or f"Settings › {t}" for g, t in SETTINGS_TABS.items()]
     pool = db.pool()
     out["alert_filters"] = db.records(await pool.fetch(
         "SELECT id, name, enabled, action, set_severity, max_severity, rules, contains, text_mode, networks, src_ports, "

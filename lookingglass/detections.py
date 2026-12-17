@@ -374,7 +374,7 @@ async def raise_alert(rule: str, severity: str | Rating, title: str, fingerprint
     ``span``: (first, last) time of the events behind it, when they can lie outside the alert's own time span - events
     pulled from an API carry the time the tool saw them, which can be long before Looking Glass raised the alert.
     ``blocked``: the traffic behind it was blocked (True, or the reason: "Q-Feeds blocked it") - never critical then,
-    however much confirms it; only your own severity rules (Settings › Alert filters) can still set critical.
+    however much confirms it; only your own severity rules (Alerts › Filters) can still set critical.
     ``silent``: the device has this kind of alert set to "silent" (Devices page): stored as closed (close_reason
     'muted') so it is never shown as open or notified, but it still counts for combinations - corroboration
     (``evidence``), attack chains and the risk score read muted alerts too (COUNTS_SQL)."""
@@ -439,7 +439,7 @@ async def raise_alert(rule: str, severity: str | Rating, title: str, fingerprint
             data["ports"] = ports
         elif old_ports:
             data["ports"] = old_ports
-    # your own severity rules (Settings › Alert filters › "Change the severity") come first; mute filters see the result
+    # your own severity rules (Alerts › Filters › "Change the severity") come first; mute filters see the result
     if ov := await alert_filters.check(rule, severity, title, description, src_ip, dst_ip, kind="severity",
                                     ports=data.get("ports"), tags=tags):
         if ov["set_severity"] != severity:
@@ -1792,7 +1792,7 @@ class DetectionEngine:
                                 "Check which program on the device does this; if it is a known service, "
                                 + ("add it to Settings › Data & detection › DNS: domains to ignore or mute it."
                                    if kind == "dns" else
-                                   "mute it in Settings › Alert filters (rule Beaconing, this device's IP and the "
+                                   "mute it in Alerts › Filters (rule Beaconing, this device's IP and the "
                                    "destination ports, e.g. 19294-19344 for Discord voice). A long UDP session (voice, "
                                    "game) also looks regular: the firewall logs an open flow about every 60 s."))
 

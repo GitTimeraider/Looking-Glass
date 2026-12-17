@@ -5,7 +5,7 @@ The file is JSON with one part per section; every section can be left out on exp
 
 * settings            - everything under Settings (not the secrets)
 * secrets             - passwords, API keys and tokens, readable - only when ticked on export
-* alert_filters       - Settings › Alert filters
+* alert_filters       - Alerts › Filters
 * notification_rules  - Settings › Email & notifications › rules
 * custom_rules        - Alerts › Custom rules
 * container_log_rules - Unraid › container log rules

@@ -1,4 +1,4 @@
-"""Settings › Alert filters › Recurring mute windows: categories muted at set days / times every week."""
+"""Alerts › Filters › Recurring mute windows: categories muted at set days / times every week."""
 from __future__ import annotations
 
 import asyncio

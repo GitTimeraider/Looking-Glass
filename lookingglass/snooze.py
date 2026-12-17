@@ -125,7 +125,7 @@ async def check(rule: str, src_ip: str | None, dst_ip: str | None) -> dict[str, 
 
 
 def recurring(rule: str, now: datetime | None = None) -> dict[str, Any] | None:
-    """The recurring mute window (Settings › Alert filters) that covers an alert of ``rule`` now, else None."""
+    """The recurring mute window (Alerts › Filters) that covers an alert of ``rule`` now, else None."""
     s = get_settings()
     return mute_schedule.covering(s.mute_schedule, s.timezone, rule, now)
 

@@ -1,6 +1,6 @@
 """Recurring mute windows: at set days / times every week or month, store the alerts of some categories silently.
 
-Settings › Alert filters (and the Snooze page) › "Recurring mute windows". One entry per line, in local time
+Alerts › Filters (and the Snooze page) › "Recurring mute windows". One entry per line, in local time
 (Settings › Display › Time zone)::
 
     category [days] [from-to] [every N weeks from YYYY-MM-DD]

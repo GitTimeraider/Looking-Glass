@@ -23,8 +23,12 @@ def _run(monkeypatch, **kw):
 def test_tabs_match_the_settings_page():
     html = Path("lookingglass/web/templates/settings.html").read_text()
     ui = {m.replace("&amp;", "&") for m in re.findall(r'<button data-t="[^"]+"[^>]*>([^<]+)</button>', html)}
-    tabs = {t.split(" › ")[0] for t in ai.SETTINGS_TABS.values()}
+    tabs = {t.split(" › ")[0] for g, t in ai.SETTINGS_TABS.items() if g not in ai.SETTINGS_ELSEWHERE}
     assert tabs <= ui, tabs - ui
+    # the recurring mute windows are edited on the Alerts page (Filters tab), next to the alert filters
+    assert set(ai.SETTINGS_ELSEWHERE) == {"mute"} and "Alert filters" not in ui
+    page = Path("lookingglass/web/templates/alert_filters.html").read_text()
+    assert 'id="mute-schedule"' in page and 'id="flt-q"' in page
     assert set(ai.SETTINGS_TABS) == set(app_config.GROUPS)
 
 
@@ -34,7 +38,8 @@ def test_overview_lists_every_setting_with_path_and_value(monkeypatch):
     assert keys == {f.key for f in app_config.FIELDS}
     web = next(i for i in out["settings"]["Settings › Data & detection"] if i["key"] == "web_internet_alerts")
     assert web["value"] == "through" and web["choices"] == ["through", "attacks", "all"]
-    assert any("Alert filters" in p["path"] for p in out["other_pages"])
+    assert any(p["path"].startswith("Alerts › Filters") for p in out["other_pages"])
+    assert "Alerts › Filters › Recurring mute windows" in out["settings"] and "Alerts › Filters › Recurring mute windows" in out["tabs"]
     assert out["alert_filters"] == [] and "not_configurable" in out
 
 
