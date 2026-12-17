@@ -124,7 +124,7 @@ function proposalCard(m) {
   const p = d.proposal, st = d.status || "pending";
   const res = d.result || {};
   const done = st === "approved" ? `<span class="badge ok">approved${d.by ? " by " + LG.esc(d.by) : ""}</span> <span class="small muted">${LG.esc(d.at ? LG.time(d.at) : "")}</span>` +
-      (res.block ? ` <a class="small" href="/blocks">Blocked addresses</a>` : res.snooze ? ` <a class="small" href="/snooze">Snoozes</a>` : res.filter ? ` <a class="small" href="/settings#filters">Alert filters</a>` : "")
+      (res.block ? ` <a class="small" href="/blocks">Blocked addresses</a>` : res.snooze ? ` <a class="small" href="/snooze">Snoozes</a>` : res.filter ? ` <a class="small" href="/alerts/filters">Alert filters</a>` : "")
     : st === "dismissed" ? `<span class="badge">dismissed</span>`
     : st === "failed" ? `<span class="badge bad">failed</span> <span class="small err">${LG.esc(d.error || "")}</span>`
     : `<button type="button" data-decide="${LG.esc(m.tool_call_id)}" data-ok="1">Approve</button>

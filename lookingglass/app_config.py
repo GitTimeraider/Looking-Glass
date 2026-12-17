@@ -53,7 +53,7 @@ GROUPS = {
     "packages": "Container packages",
     "coord": "Coordinated attacks",
     "blocking": "Blocking",
-    "mute": "Recurring mute windows",  # shown under Settings › Alert filters
+    "mute": "Recurring mute windows",  # shown under Alerts › Filters
     **feature_config.GROUPS,
 }
 

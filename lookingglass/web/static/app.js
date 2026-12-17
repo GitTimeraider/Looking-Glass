@@ -424,7 +424,7 @@ const LG = {
     return { onClick: (e, els) => { if (els.length) fn(els[0].index, els[0].datasetIndex); },
              onHover: (e, els) => { e.native.target.style.cursor = els.length ? "pointer" : "default"; } };
   },
-  /** "Format & categories" popup of the recurring mute windows (Settings › Alert filters). Clicking a category adds a
+  /** "Format & categories" popup of the recurring mute windows (Alerts › Filters). Clicking a category adds a
    *  line for it to ``target`` (a textarea), ready to fill in the days and times. */
   async muteHelp(target) {
     let dlg = document.getElementById("mute-help");

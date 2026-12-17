@@ -136,7 +136,7 @@ plain-language search, cost).
   logins), **UniFi** (APs / switches going offline, clients dropping off or roaming, UniFi events, clients with
   security events), **Unraid** (array / pool state and free space, notifications, container log errors, CPU / memory)
   and **Backups** (jobs, failures). All ticked (the default) is the full *security report*; otherwise only those parts
-  are collected (faster), the alerts are limited to their rules (the groups of *Settings › Alert filters*), the title
+  are collected (faster), the alerts are limited to their rules (the groups of *Alerts › Filters*), the title
   says what it covers (*Weekly Unraid + Backups report*) and the AI analysis reviews only those. *Settings › Reports*:
   a *Scheduled report* every N days (1 = daily, 7 = weekly; it covers those days) at the hour you choose, covering what
   is ticked under *What the report covers*, optionally mailed to the addresses under *Email the report to* (with the
@@ -271,7 +271,7 @@ something that should stay quiet for good, use *Mute similar…* (an alert filte
 ### Recurring mute windows
 
 For noise that comes back at the same time every week, month or few weeks - an Unraid appdata backup that stops containers or fills their
-logs with errors, a scheduled parity check - use **Settings › Alert filters › Recurring mute windows**. One window per
+logs with errors, a scheduled parity check - use **Alerts › Filters › Recurring mute windows**. One window per
 line, in local time (Settings › Display › Time zone), the end time not included:
 
 ```

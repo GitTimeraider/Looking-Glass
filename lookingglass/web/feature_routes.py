@@ -25,7 +25,8 @@ log = logging.getLogger(__name__)
 
 # pages the search box knows (path, title, extra words)
 PAGES = [
-    ("/", "Overview", "dashboard home"), ("/alerts", "Alerts", ""), ("/incidents", "Incidents", "case related alerts"), ("/events", "Event search", "logs"),
+    ("/", "Overview", "dashboard home"), ("/alerts", "Alerts", ""),
+    ("/alerts/filters", "Alerts › Filters", "alert filters mute severity rules suppress recurring mute windows"), ("/incidents", "Incidents", "case related alerts"), ("/events", "Event search", "logs"),
     ("/timeline", "Timeline", "incident"), ("/blocks", "Blocked addresses", "block ban"),
     ("/snooze", "Snooze & maintenance", "mute"), ("/rules", "Custom rules", "detection rule builder"),
     ("/mitre", "ATT&CK matrix", "mitre tactics techniques"), ("/devices", "Devices", "clients hosts"),
@@ -157,8 +158,10 @@ def register(app: FastAPI, settings: Settings) -> None:
                   if all(w in f"{f.label} {f.key} {app_config.GROUPS.get(f.group, '')}".lower() for w in words)]
         if fields:
             from ..ai import SETTINGS_TABS
-            tab = {"packages": "unraid", "mute": "filters"}
+            tab = {"packages": "unraid"}
             out.append({"label": "Settings", "items": [
+                # the recurring mute windows are a setting that is edited on the Alerts page (Filters tab)
+                {"title": f.label, "sub": "Alerts › Filters", "href": "/alerts/filters#windows"} if f.group == "mute" else
                 {"title": f.label, "sub": "Settings › " + SETTINGS_TABS.get(f.group, f.group),
                  "href": f"/settings#{tab.get(f.group, f.group)}"} for f in fields[:top]]})
         rule_hits = [(r, label) for r, label in af.RULE_LABELS.items() if low in r or low in label.lower()]

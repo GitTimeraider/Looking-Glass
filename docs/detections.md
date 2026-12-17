@@ -108,7 +108,8 @@ Checks that run on a schedule (container vulnerabilities and changes, upload vol
 
 ## Muting alerts (alert filters)
 
-*Settings › Alert filters* (or **Mute similar…** on any alert, which pre-fills one) stops alerts you don't want:
+*Alerts › Filters* - the **Filters** tab at the top of the Alerts page - (or **Mute similar…** on any alert, which
+pre-fills one) stops alerts you don't want:
 
 * Conditions: **severity** (e.g. "low and below"), **rules / sources** (tick one or more), **text** in the title or
   description (several terms: comma separated, *any* or *all* of them), **IP addresses / networks** (source or
@@ -130,8 +131,13 @@ Checks that run on a schedule (container vulnerabilities and changes, upload vol
 * **Unmute**: alerts matched by a filter show "🔇 Muted by …" with an **Unmute** button on the Alerts page; in the
   filter list, untick *On* to pause a filter or use *unmute (delete)*. Each filter counts its hits.
 * **Undo / adjust anything**: every muted or re-rated alert links (✎) to the rule that did it, so you can edit, pause or
-  delete it; a re-rated alert also has **Restore <old severity>** for just that alert. The Alerts page shows
-  **Mute & severity rules (N active)**, a direct link to the full list.
+  delete it; a re-rated alert also has **Restore <old severity>** for just that alert. The **Filters** tab on the Alerts
+  page shows how many filters are active and opens the full list.
+* **Finding a filter**: the bar above the list searches every filter - by name, rule (name or id), category, text,
+  IP address, port, device tag or `#number`; several words must all occur. An IP address also finds the filters whose
+  network contains it (`192.168.30.7` finds a filter on `192.168.30.0/24`). Next to it: only one action (don't create /
+  create as closed / change severity), enabled / paused / never hit, one rule category, and the order (oldest, newest,
+  name, most hits, last hit). **Clear** shows everything again.
 * **Configuration changes** name what was changed and by whom, e.g. *Configuration change on fw: Nginx by admin from
   192.168.1.10* (taken from the OPNsense audit log line). Filter on the part with the text condition (`Nginx`,
   `Unbound DNS`, `firewall rules` …), on the user (`admin`) or on the IP condition (the address the change came from).

@@ -78,7 +78,7 @@ def test_report_categories():
     assert category_label(list(CATEGORIES)) == "" and category_label(["unifi", "unraid"]) == "UniFi + Unraid"
     assert report_title("Weekly", list(CATEGORIES)) == "Weekly security report"
     assert report_title("Daily", ["unraid"], "2026-11-12") == "Daily Unraid report 2026-11-12"
-    # alerts: all = no filter; else the rule groups of Settings › Alert filters
+    # alerts: all = no filter; else the rule groups of Alerts › Filters
     assert alert_rules(list(CATEGORIES)) is None
     unraid = alert_rules(["unraid"])
     assert "unraid_disk" in unraid and "backup_failed" not in unraid and "port_scan" not in unraid
