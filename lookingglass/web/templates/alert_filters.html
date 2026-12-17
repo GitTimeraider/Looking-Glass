@@ -1,0 +1,317 @@
+{% extends "base.html" %}
+{% block body %}
+<header class="top"><h1>Alerts <span class="count-badge" id="count" title="Filters (enabled / all)"></span></h1></header>
+<div class="tabs"><a class="btn tab" href="/alerts">Alerts</a><button class="on">Filters</button></div>
+  <div class="card">
+    <h3>Alert filters</h3>
+    <p class="small muted">Stop alerts you don't want to see, or give them your own severity. Fill in one or more conditions and choose whether
+      <b>all</b> of them (AND) or <b>any</b> of them (OR) must match; empty conditions are ignored. <b>Don't create</b> drops the alert completely; <b>Create as closed</b> keeps it under
+      Alerts › Closed for reference. Logs and dashboards are not affected - only alerts. Tip: on the Alerts page,
+      <i>Mute similar…</i> fills in a filter for you.</p>
+    <div class="filters flt-bar">
+      <input id="flt-q" type="search" placeholder="Search filters: name, rule, text, IP address, port, tag…" aria-label="Search filters"
+        title="Every word must occur in the filter: its name, rules, text, addresses, ports or tags. An IP address also finds the filters whose network contains it.">
+      <select id="flt-action" title="What the filter does" aria-label="Action">
+        <option value="">Any action</option><option value="suppress">Don't create</option>
+        <option value="close">Create as closed</option><option value="severity">Change severity</option></select>
+      <select id="flt-state" title="Enabled or paused" aria-label="State">
+        <option value="">Enabled &amp; paused</option><option value="on">Enabled</option><option value="off">Paused</option>
+        <option value="unused" title="Enabled, but no alert matched it yet">Never hit</option></select>
+      <select id="flt-group" title="Filters that name a rule of this category" aria-label="Rule category"><option value="">Any category</option></select>
+      <select id="flt-sort" title="Order of the filters" aria-label="Order">
+        <option value="old">Oldest first</option><option value="new">Newest first</option><option value="name">Name</option>
+        <option value="hits">Most hits</option><option value="last">Last hit</option></select>
+      <button type="button" class="secondary" id="flt-clear" hidden title="Show every filter again">Clear</button>
+      <button type="button" id="flt-new" title="Go to the form below">New filter</button>
+    </div>
+    <div class="small muted" id="flt-shown"></div>
+    <div class="small" id="flt-list-msg"></div>
+    <div id="flt-list"><div class="empty">Loading…</div></div>
+  </div>
+  <div class="card" style="margin-top:14px" id="flt-form-card">
+    <h3 id="flt-form-title">New filter</h3>
+    <form id="flt-form" class="filter-form" onsubmit="return false">
+      <input type="hidden" name="fid">
+      <label>Name <span class="muted small">(optional)</span><input name="name" placeholder="e.g. Internet scanner noise"></label>
+      <label>Severity
+        <select name="max_severity">
+          <option value="">any severity</option>
+          <option value="info">info only</option>
+          <option value="low">low and below</option>
+          <option value="medium">medium and below</option>
+          <option value="high">high and below</option>
+          <option value="critical">critical and below (everything)</option>
+        </select></label>
+      <label>Text in the title or description <span class="muted small">(not case sensitive, several terms: comma separated)</span>
+        <span class="inline-pair"><input name="contains" placeholder="e.g. wpad.home.lan, crowdsecurity/http-probing">
+        <select name="text_mode" title="With several terms"><option value="any">any of these (OR)</option><option value="all">all of these (AND)</option></select></span></label>
+      <label>IP address / network <span class="muted small">(source or destination, comma separated)</span>
+        <input name="networks" placeholder="e.g. 192.168.1.50, 192.168.30.0/24"></label>
+      <label>Device tag <span class="muted small">(the device behind the alert has one of these; Devices › tags)</span>
+        <input name="tags" placeholder="e.g. kids, guest"></label>
+      <label>Source ports <span class="muted small">(ports / ranges, comma separated)</span>
+        <input name="src_ports" placeholder="e.g. 53, 123"></label>
+      <label>Destination ports <span class="muted small">(ports / ranges, comma separated)</span>
+        <input name="dst_ports" placeholder="e.g. 22, 8000-8100"></label>
+      <div class="full muted small">Ports: matches only when <b>every</b> port of the alert's events on that side is in the
+        list, so muting port 22 never hides an alert that also hit another port. Alerts without known ports never match.</div>
+      <div class="full"><div class="lbl">Rules / sources <span class="muted small">(none ticked = all rules)</span></div>
+        <div id="flt-rules" class="rule-groups"></div></div>
+      <div class="full radio-row"><span class="lbl">Combine the conditions above</span>
+        <label class="chk"><input type="radio" name="match_mode" value="all" checked> all must match (AND)</label>
+        <label class="chk"><input type="radio" name="match_mode" value="any"> any one is enough (OR)</label>
+        <span class="muted small">Inside one condition it is always “or” (any ticked rule, any listed IP). Several filters work
+          as “or” too, so “(A and B) or C” is two filters.</span></div>
+      <div class="full radio-row"><span class="lbl">Action</span>
+        <label class="chk"><input type="radio" name="action" value="suppress" checked> Don't create the alert</label>
+        <label class="chk"><input type="radio" name="action" value="close"> Create it as closed</label>
+        <label class="chk"><input type="radio" name="action" value="severity"> Change the severity to
+          <select name="set_severity"><option value="">…</option><option value="info">info</option><option value="low">low</option>
+            <option value="medium">medium</option><option value="high">high</option><option value="critical">critical</option></select></label>
+        <label class="chk" style="margin-left:auto"><input type="checkbox" name="enabled" checked> enabled</label></div>
+    </form>
+    <div class="filters" style="margin-top:12px">
+      <button type="button" class="secondary" id="flt-preview">Preview (last 30 days)</button>
+      <button type="button" id="flt-save">Save filter</button>
+      <button type="button" class="secondary" id="flt-cancel" hidden>Cancel editing</button>
+    </div>
+    <div class="small" id="flt-msg"></div>
+    <div id="flt-preview-out"></div>
+  </div>
+  <div class="card" style="margin-top:14px" id="windows">
+    <h3>Recurring mute windows <span class="small muted" id="mute-count"></span></h3>
+    <p class="small muted">For things that make noise at the same time every week, month or few weeks - a backup that stops containers or
+      fills their logs with errors, a scheduled parity check: during these windows new alerts of the chosen categories
+      are stored silently instead of shown and mailed. For a one-off maintenance window use
+      <a href="/snooze">Snooze &amp; maintenance</a>; to mute something always, a filter above.</p>
+    <textarea id="mute-schedule" class="list-input" rows="3" spellcheck="false" aria-label="Recurring mute windows"></textarea>
+    <div class="small muted">One per line. <span id="mute-help-text"></span></div>
+    <div class="filters" style="margin-top:12px">
+      <button type="button" id="mute-save">Save</button>
+      <button type="button" class="secondary" id="mute-help-btn">Format &amp; categories…</button>
+    </div>
+    <div class="small" id="msg-mute"></div>
+  </div>
+{% endblock %}
+{% block scripts %}
+<script>
+/* ---------- alert filters ---------- */
+let FLT = { filters: [], rules: {}, labels: {}, groupOf: {} };
+const SEV_TXT = { info: "info only", low: "low and below", medium: "medium and below", high: "high and below", critical: "any (≤ critical)" };
+function fltSummary(f) {
+  const parts = [];
+  if (f.max_severity) parts.push(`severity ${SEV_TXT[f.max_severity]}`);
+  if ((f.rules || []).length) parts.push(`rule ${f.rules.map(r => FLT.labels[r] || r).join(", ")}`);
+  if (f.contains) { const t = f.contains.split(",").map(x => `“${x.trim()}”`);
+    parts.push(`text ${t.join(f.text_mode === "all" ? " and " : " or ")}`); }
+  if (f.networks) parts.push(`IP ${f.networks}`);
+  if (f.tags) parts.push(`device tag ${f.tags}`);
+  if (f.src_ports) parts.push(`source port ${f.src_ports}`);
+  if (f.dst_ports) parts.push(`destination port ${f.dst_ports}`);
+  return parts.map(LG.esc).join(f.match_mode === "any" ? " <b>or</b> " : " <b>and</b> ");
+}
+const ACTION_TXT = f => f.action === "close" ? "create as closed" : f.action === "severity" ? `severity → ${LG.sev(f.set_severity)}` : "don't create";
+const lmsg = (t, ok) => { const el = document.getElementById("flt-list-msg"); el.className = "small " + (ok ? "ok-msg" : "err"); el.innerHTML = t; };
+async function loadFilters() {
+  const first = !Object.keys(FLT.rules).length;
+  try { FLT = await LG.api("/api/alert-filters"); }
+  catch (e) { document.getElementById("flt-list").innerHTML = `<div class="empty bad">Could not load the filters: ${LG.esc(e.message)}</div>`; return; }
+  FLT.labels = {}; FLT.groupOf = {};
+  Object.entries(FLT.rules).forEach(([g, rules]) => rules.forEach(r => { FLT.labels[r.rule] = r.label; FLT.groupOf[r.rule] = g; }));
+  if (first) {  // only once: a reload after pausing / deleting a filter must not empty the form being filled in
+    document.getElementById("flt-rules").innerHTML = Object.entries(FLT.rules).map(([g, rules]) =>
+      `<details><summary>${LG.esc(g)} <span class="muted small" data-count="${LG.esc(g)}"></span></summary>` +
+      rules.map(r => `<label class="chk"><input type="checkbox" name="rules" value="${LG.esc(r.rule)}"> ${LG.esc(r.label)} <span class="muted small mono">${LG.esc(r.rule)}</span></label>`).join("") +
+      `</details>`).join("");
+    document.querySelectorAll('#flt-rules input').forEach(c => c.onchange = ruleCounts);
+    document.getElementById("flt-group").insertAdjacentHTML("beforeend", Object.keys(FLT.rules).map(g => `<option>${LG.esc(g)}</option>`).join(""));
+  }
+  renderFilters();
+}
+/* ---------- search & filter bar ---------- */
+const BAR = { q: document.getElementById("flt-q"), action: document.getElementById("flt-action"), state: document.getElementById("flt-state"),
+              group: document.getElementById("flt-group"), sort: document.getElementById("flt-sort") };
+const ip4 = t => { const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(t);
+  return m && m.slice(1).every(o => o <= 255) ? m.slice(1).reduce((n, o) => n * 256 + Number(o), 0) : null; };
+/** true when the IPv4 address ``word`` lies in one of the filter's addresses / networks (192.168.30.7 finds 192.168.30.0/24) */
+function inNetworks(word, networks) {
+  const ip = ip4(word); if (ip === null) return false;
+  return String(networks || "").split(/[,;\s]+/).some(n => {
+    const [addr, bits = "32"] = n.split("/"), base = ip4(addr), size = 2 ** (32 - Number(bits));
+    return base !== null && /^\d+$/.test(bits) && bits <= 32 && Math.floor(ip / size) === Math.floor(base / size);
+  });
+}
+/** everything a filter can be found by, lower case */
+const haystack = f => [f.name, "#" + f.id, ACTION_TXT(f).replace(/<[^>]+>/g, ""), f.action === "suppress" ? "mute" : "", f.set_severity,
+  f.max_severity ? "severity " + f.max_severity : "", f.contains, f.networks, f.tags, f.src_ports, f.dst_ports,
+  f.enabled ? "enabled" : "paused disabled",
+  ...(f.rules || []).flatMap(r => [r, FLT.labels[r], FLT.groupOf[r]])].filter(Boolean).join(" \n ").toLowerCase();
+function shownFilters() {
+  const words = BAR.q.value.toLowerCase().split(/\s+/).filter(Boolean);
+  const list = FLT.filters.filter(f => {
+    if (BAR.action.value && (f.action || "suppress") !== BAR.action.value) return false;
+    if (BAR.state.value === "on" && !f.enabled) return false;
+    if (BAR.state.value === "off" && f.enabled) return false;
+    if (BAR.state.value === "unused" && (!f.enabled || f.hits)) return false;
+    if (BAR.group.value && !(f.rules || []).some(r => FLT.groupOf[r] === BAR.group.value)) return false;
+    if (!words.length) return true;
+    const hay = haystack(f);
+    return words.every(w => hay.includes(w) || inNetworks(w, f.networks));
+  });
+  const by = { old: (a, b) => a.id - b.id, new: (a, b) => b.id - a.id,
+    name: (a, b) => (a.name || "").localeCompare(b.name || "", undefined, { sensitivity: "base", numeric: true }) || a.id - b.id,
+    hits: (a, b) => (b.hits || 0) - (a.hits || 0) || a.id - b.id,
+    last: (a, b) => String(b.last_hit || "").localeCompare(String(a.last_hit || "")) || a.id - b.id };
+  return list.sort(by[BAR.sort.value] || by.old);
+}
+function renderFilters() {
+  const list = shownFilters(), all = FLT.filters.length, on = FLT.filters.filter(f => f.enabled).length;
+  const narrowed = !!(BAR.q.value.trim() || BAR.action.value || BAR.state.value || BAR.group.value);
+  document.getElementById("count").textContent = all ? `${on} / ${all}` : "";
+  document.getElementById("flt-clear").hidden = !narrowed;
+  document.getElementById("flt-shown").textContent = !all ? "" : narrowed ? `${list.length} of ${all} filters shown` : `${all} ${all === 1 ? "filter" : "filters"}, ${on} enabled`;
+  // one block per filter: on/off, name, what it does and how often it hit; what it matches and the actions below
+  document.getElementById("flt-list").innerHTML = list.map(f => `<div class="flt${f.enabled ? "" : " off"}" id="flt-${f.id}">
+    <div class="flt-head">
+      <label class="flt-on" title="Untick to pause this filter (unmute for now, keep it for later)"><input type="checkbox" data-ftoggle="${f.id}" ${f.enabled ? "checked" : ""}></label>
+      <b class="flt-name">${LG.esc(f.name || "–")}</b>
+      <span class="flt-act">${ACTION_TXT(f)}</span>
+      <span class="small muted flt-hits">${LG.num(f.hits || 0)} hits · last ${f.last_hit ? LG.ago(f.last_hit) : "never"}</span>
+    </div>
+    <div class="flt-match small"><span class="muted">Matches:</span> ${fltSummary(f) || `<span class="muted">nothing (no conditions)</span>`}</div>
+    <div class="flt-btns">
+      <button type="button" class="secondary small" data-fedit="${f.id}">Edit</button>
+      <button type="button" class="secondary small" data-fapply="${f.id}" title="Apply to the open / acknowledged alerts this filter matches">${f.action === "severity" ? "Re-rate matching" : "Close matching"}</button>
+      ${f.action === "severity"
+        ? `<button type="button" class="secondary small" data-fdel="${f.id}" title="Delete this severity rule: open alerts it changed get their own severity back">Delete</button>`
+        : `<button type="button" class="secondary small" data-fdel="${f.id}" title="Delete the filter: these alerts are created again">Unmute (delete)</button>`}
+    </div>
+  </div>`).join("") || `<div class="empty">${all ? "No filter matches this search." : "No filters yet - every alert is created."}</div>`;
+  document.querySelectorAll("[data-ftoggle]").forEach(c => c.onchange = async () => {
+    const f = FLT.filters.find(x => x.id === Number(c.dataset.ftoggle));
+    try { await LG.api(`/api/alert-filters/${f.id}`, { method: "PUT", body: { ...f, enabled: c.checked } }); lmsg("", true); }
+    catch (e) { lmsg(LG.esc(e.message)); }
+    loadFilters();
+  });
+  document.querySelectorAll("[data-fedit]").forEach(a => a.onclick = e => { e.preventDefault(); editFilter(FLT.filters.find(x => x.id === Number(a.dataset.fedit))); });
+  document.querySelectorAll("[data-fdel]").forEach(a => a.onclick = async e => {
+    e.preventDefault(); if (!confirm("Delete this filter? Muted alerts are created again from now on; alerts whose severity it changed get their own severity back.")) return;
+    try { await LG.api(`/api/alert-filters/${a.dataset.fdel}`, { method: "DELETE" }); lmsg("Filter deleted.", true); }
+    catch (e) { lmsg(LG.esc(e.message)); }
+    if (document.getElementById("flt-form").fid.value === a.dataset.fdel) editFilter(null, false);
+    loadFilters();
+  });
+  document.querySelectorAll("[data-fapply]").forEach(a => a.onclick = async e => {
+    e.preventDefault();
+    try {
+      const r = await LG.api(`/api/alert-filters/${a.dataset.fapply}/apply`, { method: "POST" });
+      lmsg(r.changed !== undefined ? `Severity changed on ${r.changed} open / acknowledged alert(s).` : `${r.closed} open / acknowledged alert(s) closed.`, true);
+    } catch (e) { lmsg(LG.esc(e.message)); }
+  });
+}
+BAR.q.oninput = BAR.action.onchange = BAR.state.onchange = BAR.group.onchange = renderFilters;
+try { BAR.sort.value = localStorage.getItem("lg-filter-sort") || "old"; } catch (e) {}
+if (!BAR.sort.value) BAR.sort.value = "old";
+BAR.sort.onchange = () => { try { localStorage.setItem("lg-filter-sort", BAR.sort.value); } catch (e) {} renderFilters(); };
+document.getElementById("flt-clear").onclick = () => { BAR.q.value = BAR.action.value = BAR.state.value = BAR.group.value = ""; renderFilters(); BAR.q.focus(); };
+document.getElementById("flt-new").onclick = () => { editFilter(null); document.querySelector('#flt-form [name="name"]').focus({ preventScroll: true }); };
+function ruleCounts() {
+  document.querySelectorAll("#flt-rules details").forEach(d => {
+    const n = d.querySelectorAll("input:checked").length;
+    d.querySelector("[data-count]").textContent = n ? `(${n} ticked)` : "";
+  });
+}
+const fmsg = (t, ok) => { const el = document.getElementById("flt-msg"); el.className = "small " + (ok ? "ok-msg" : "err"); el.innerHTML = t; };
+function fltValues() {
+  const f = document.getElementById("flt-form");
+  return { name: f.name.value, max_severity: f.max_severity.value, contains: f.contains.value, networks: f.networks.value,
+           src_ports: f.src_ports.value, dst_ports: f.dst_ports.value, tags: f.tags.value,
+           rules: [...f.querySelectorAll('input[name="rules"]:checked')].map(c => c.value),
+           action: f.querySelector('input[name="action"]:checked').value, enabled: f.enabled.checked,
+           match_mode: f.querySelector('input[name="match_mode"]:checked').value, text_mode: f.text_mode.value,
+           set_severity: f.set_severity.value };
+}
+function editFilter(x, scroll = true) {
+  const f = document.getElementById("flt-form");
+  f.reset(); f.fid.value = x ? x.id || "" : "";
+  if (x) {
+    f.name.value = x.name || ""; f.max_severity.value = x.max_severity || ""; f.contains.value = x.contains || "";
+    f.networks.value = x.networks || ""; f.enabled.checked = x.enabled !== false; f.tags.value = x.tags || "";
+    f.src_ports.value = x.src_ports || ""; f.dst_ports.value = x.dst_ports || "";
+    f.querySelector(`input[name="action"][value="${x.action || "suppress"}"]`).checked = true;
+    f.querySelector(`input[name="match_mode"][value="${x.match_mode || "all"}"]`).checked = true;
+    f.text_mode.value = x.text_mode || "any";
+    f.set_severity.value = x.set_severity || "";
+    f.querySelectorAll('input[name="rules"]').forEach(c => c.checked = (x.rules || []).includes(c.value));
+    document.querySelectorAll("#flt-rules details").forEach(d => d.open = !!d.querySelector("input:checked"));
+  }
+  ruleCounts();
+  document.getElementById("flt-form-title").textContent = x && x.id ? "Edit filter" : "New filter";
+  document.getElementById("flt-cancel").hidden = !(x && x.id);
+  document.getElementById("flt-preview-out").innerHTML = ""; fmsg("", true);
+  if (scroll) document.getElementById("flt-form-card").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+document.getElementById("flt-cancel").onclick = () => editFilter(null);
+document.querySelector('#flt-form [name="set_severity"]').onchange = e => {
+  if (e.target.value) document.querySelector('#flt-form input[name="action"][value="severity"]').checked = true;
+};
+document.getElementById("flt-preview").onclick = async () => {
+  try {
+    const r = await LG.api("/api/alert-filters/preview", { method: "POST", body: fltValues() });
+    fmsg(`This filter would have caught <b>${r.total}</b> alert(s) in the last 30 days (${r.open} still open / acknowledged).`, true);
+    LG.table("#flt-preview-out", [{k: "severity", l: "Sev", f: LG.sev}, {k: "title", l: "Alert"}, {k: "rule", l: "Rule"},
+      {k: "status", l: "Status"}, {k: "last_seen", l: "Last", f: LG.ago}], r.sample, "Nothing matched.");
+  } catch (e) { fmsg(LG.esc(e.message)); }
+};
+document.getElementById("flt-save").onclick = async () => {
+  const id = document.getElementById("flt-form").fid.value;
+  try {
+    await LG.api(id ? `/api/alert-filters/${id}` : "/api/alert-filters", { method: id ? "PUT" : "POST", body: fltValues() });
+    editFilter(null, false); fmsg("Saved. It applies to new alerts right away; use “close matching” for alerts that already exist.", true);
+    loadFilters();
+  } catch (e) { fmsg(LG.esc(e.message)); }
+};
+/* ---------- recurring mute windows (the setting "mute_schedule") ---------- */
+const MUTE = document.getElementById("mute-schedule");
+const mmsg = (t, ok) => { const el = document.getElementById("msg-mute"); el.className = "small " + (ok ? "ok-msg" : "err"); el.innerHTML = t; };
+const muteLines = () => MUTE.value.split(/[;\n]+/).map(x => x.trim()).filter(Boolean);
+MUTE.oninput = () => {
+  const n = muteLines().length;
+  document.getElementById("mute-count").textContent = n ? `(${n} ${n === 1 ? "window" : "windows"})` : "";
+  MUTE.rows = Math.min(14, Math.max(3, MUTE.value.split("\n").length + 1));
+};
+async function loadMute() {
+  try {
+    const f = (await LG.api("/api/settings")).fields.find(x => x.key === "mute_schedule");
+    MUTE.value = String(f.value || "").split(/[,;\n]+/).map(x => x.trim()).filter(Boolean).join("\n");
+    MUTE.placeholder = String(f.placeholder || "").split(/[,;\n]+/).map(x => x.trim()).filter(Boolean).join("\n");
+    document.getElementById("mute-help-text").textContent = f.help || "";
+    MUTE.oninput();
+  } catch (e) { mmsg(LG.esc(e.message)); }
+}
+document.getElementById("mute-help-btn").onclick = () => LG.muteHelp(MUTE);
+document.getElementById("mute-save").onclick = async () => {
+  try {
+    const r = await LG.api("/api/settings", { method: "PUT", body: { values: { mute_schedule: MUTE.value } } });
+    await loadMute(); mmsg(r.changed.length ? "Saved - applied immediately." : "Nothing changed.", true);
+  } catch (e) { mmsg(LG.esc(e.message)); }
+};
+loadMute();
+loadFilters().then(() => {
+  // from the alerts page: ?edit=7 opens that filter ("✎"), ?mute=1&rule=…&ip=…&sev=… fills in a new one ("Mute similar…"),
+  // ?q=… searches the list
+  const q = new URLSearchParams(location.search);
+  if (q.get("q")) { BAR.q.value = q.get("q"); renderFilters(); }
+  if (q.get("edit")) {
+    const f = FLT.filters.find(x => x.id === Number(q.get("edit")));
+    if (f) editFilter(f); else lmsg("That filter does not exist (any more).");
+  } else if (q.get("mute")) {
+    editFilter({ rules: q.get("rule") ? [q.get("rule")] : [], networks: q.get("ip") || "", max_severity: q.get("sev") || "",
+                 dst_ports: q.get("dport") || "",
+                 contains: q.get("text") || "", name: q.get("name") || "", action: q.get("action") || "suppress",
+                 set_severity: q.get("to") || "" });
+  } else if (location.hash === "#windows") document.getElementById("windows").scrollIntoView();
+  if (location.search) history.replaceState(null, "", location.pathname + location.hash);
+});
+</script>
+{% endblock %}

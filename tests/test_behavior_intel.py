@@ -771,7 +771,7 @@ def test_address_beaconing_ports_are_those_of_the_flow():
         b = await rules(pool, "beaconing")
         assert len(b) == 1 and "104.29.155.171" in b[0]["title"]
         assert b[0]["data"]["events"] == {"src": "192.168.3.3", "dst": "104.29.155.171"}
-        assert b[0]["data"]["ports"]["dst"] == [19341] and "Alert filters" in b[0]["description"]
+        assert b[0]["data"]["ports"]["dst"] == [19341] and "Alerts › Filters" in b[0]["description"]
         await pool.execute("TRUNCATE alerts")
         await pool.execute("INSERT INTO alert_filters (name, rules, networks, dst_ports, action) "
                            "VALUES ('Discord voice', '{beaconing}', '192.168.3.3/32', '19294-19344', 'suppress')")

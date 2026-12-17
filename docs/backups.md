@@ -31,7 +31,7 @@ What you get under **Systems & devices › Backups**:
   time, the last check / prune / forget, a running backup with its progress, current speed and time left, and every
   run with its error text.
 
-Alerts (rules under *Backups* in Settings › Alert filters): **backup failed** (high when it keeps failing), **backup
+Alerts (rules under *Backups* in Alerts › Filters): **backup failed** (high when it keeps failing), **backup
 finished with warnings** (low, can be switched off), **backup overdue** (no successful backup for longer than the
 plan's schedule allows - the longest normal gap plus 25 % and 2 hours; or a fixed number of hours in Settings),
 **repository check / prune / forget failed** and **Backrest unreachable**. They close by themselves once the next run
@@ -73,7 +73,7 @@ What you get under **Systems & devices › Backups**:
   per account: type, interval, last and last successful sync, mails, errors by kind since Bichon started (auth,
   network, throttled …) and gap-fill results; Bichon's own backup; every sync with its result and failed folders.
 
-Alerts (the same rules as Backrest, under *Backups* in Settings › Alert filters): **mail sync failed**, **mail sync
+Alerts (the same rules as Backrest, under *Backups* in Alerts › Filters): **mail sync failed**, **mail sync
 finished with warnings** (Bichon: *Partial* - some folders could not be archived; can be switched off), **mail sync
 overdue** (no successful sync for the account's interval plus 25 % and 2 hours, or a fixed number of hours), **Bichon
 backup failed / overdue** (overdue only when you set its hours: the backup schedule cannot be read with the token) and

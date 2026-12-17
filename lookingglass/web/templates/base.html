@@ -27,7 +27,7 @@
     {% if palette_on is not defined or palette_on() %}<button type="button" class="pal-open" id="pal-open" title="Search everything: pages, devices, alerts, settings (Ctrl+K or /)">Search… <kbd>Ctrl K</kbd></button>{% endif %}
     <div class="ngrp"><div class="grp" tabindex="-1">General</div><div class="nlinks">
       <a href="/" class="{{ 'active' if path == '/' }}">Overview</a>
-      <a href="/alerts" class="{{ 'active' if path == '/alerts' }}">Alerts</a>
+      <a href="/alerts" class="{{ 'active' if path in ('/alerts', '/alerts/filters') }}">Alerts</a>
       <a href="/incidents" class="{{ 'active' if path == '/incidents' }}">Incidents</a>
       <a href="/events" class="{{ 'active' if path == '/events' }}">Event search</a>
       <a href="/timeline" class="{{ 'active' if path == '/timeline' }}">Timeline</a>

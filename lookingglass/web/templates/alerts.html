@@ -4,6 +4,7 @@
   <h1>Alerts <span class="count-badge" id="count" title="Alerts in the selected category (last 30 days)"></span></h1>
   <div class="seg" id="status"><button data-v="open">Open</button><button data-v="acknowledged">Acknowledged</button><button data-v="closed">Closed</button><button data-v="all">All</button></div>
 </header>
+<div class="tabs"><button class="on">Alerts</button><a class="btn tab" href="/alerts/filters" id="filters-link" title="Mute filters and severity rules: search, adjust, pause or remove them">Filters</a></div>
 <div class="filters al-tools">
   <label class="al-selall" title="Select every shown alert"><input type="checkbox" id="sel-all"> <span>All</span></label>
   <input id="filter" type="search" placeholder="Filter alerts…">
@@ -16,7 +17,6 @@
   <details class="more">
     <summary class="btn secondary" title="More options">⋯</summary>
     <div class="more-menu">
-      <a href="/settings#filters" id="filters-link" title="Mute filters and severity rules: see, adjust, pause or remove them">Mute &amp; severity rules</a>
       <a href="/snooze" id="snooze-link" title="Snooze alerts for a while (maintenance windows)">Snooze &amp; maintenance</a>
       <a href="/blocks" title="Addresses blocked in OPNsense from Looking Glass">Blocked addresses</a>
       <a href="/rules" title="Your own detection rules">Custom rules</a>
@@ -100,7 +100,7 @@ async function load() {
   }).catch(() => {});
   LG.api("/api/alert-filters").then(r => {
     const on = r.filters.filter(f => f.enabled).length;
-    document.getElementById("filters-link").textContent = `Mute & severity rules (${on} active)`;
+    document.getElementById("filters-link").innerHTML = `Filters <span class="n">${LG.num(on)}</span>`;
   }).catch(() => {});
   render();
 }
@@ -140,17 +140,17 @@ const muteUrl = (a, action) => {
   return "/settings?" + new URLSearchParams({ mute: 1, rule: a.rule, ...(a.src_ip && !cfg ? { ip: a.src_ip } : {}),
     ...((dp.dst || []).length === 1 && dp.dst_n === 1 ? { dport: dp.dst[0] } : {}),
     ...(cfg && cfg.label ? { text: cfg.label } : {}), ...(action ? { action, to: a.severity } : {}),
-    name: `${action ? "Severity of" : "Mute"} ${a.rule}${cfg && cfg.label ? " " + cfg.label : a.src_ip ? " from " + a.src_ip : ""}` }) + "#filters";
+    name: `${action ? "Severity of" : "Mute"} ${a.rule}${cfg && cfg.label ? " " + cfg.label : a.src_ip ? " from " + a.src_ip : ""}` });
 };
 function override(a) {
   const o = (a.data || {}).severity_override;
   if (!o) return "";
   const f = o.filter || {};
-  return `<div class="small muted-by">⚙ Severity changed by ${a.override_active ? `<a href="/settings?edit=${f.id}#filters" title="Adjust this rule">${LG.esc(f.name || "filter #" + f.id)} ✎</a>` : LG.esc(f.name || "a rule")} (was ${LG.esc(o.from)})` +
+  return `<div class="small muted-by">⚙ Severity changed by ${a.override_active ? `<a href="/alerts/filters?edit=${f.id}" title="Adjust this rule">${LG.esc(f.name || "filter #" + f.id)} ✎</a>` : LG.esc(f.name || "a rule")} (was ${LG.esc(o.from)})` +
     (a.override_active ? ` <button type="button" class="secondary small" data-undo="${f.id}" title="Delete this severity rule: open alerts it changed get their own severity back">Undo rule</button>` : ` <span class="muted">(rule removed or paused)</span>`) +
     ` <button type="button" class="secondary small" data-restore="${a.id}" title="Give only this alert its own severity back (${LG.esc(o.from)})">Restore ${LG.esc(o.from)}</button></div>`;
 }
-const mutedBy = a => a.muted_by ? `<div class="small muted-by">🔇 Muted by <a href="/settings?edit=${a.muted_by.id}#filters" title="Adjust this filter">${LG.esc(a.muted_by.name)} ✎</a>${a.muted_by.action === "close" ? " (created as closed)" : " - new alerts like this are not created"}</div>` : "";
+const mutedBy = a => a.muted_by ? `<div class="small muted-by">🔇 Muted by <a href="/alerts/filters?edit=${a.muted_by.id}" title="Adjust this filter">${LG.esc(a.muted_by.name)} ✎</a>${a.muted_by.action === "close" ? " (created as closed)" : " - new alerts like this are not created"}</div>` : "";
 function device(a) {
   const d = (a.data || {}).device;
   if (!d) return "";
@@ -492,8 +492,8 @@ async function suggestions() {
   const q = x => new URLSearchParams({ mute: 1, rule: x.rule, ip: x.ip || "", name: `Learned: ${x.label}${x.ip ? " from " + x.ip : ""}` });
   box.innerHTML = `<h3>Learned from your false positives</h3>` + r.suggestions.map(x => `<div class="row">
     <span>You closed <b>${x.count}</b> “${LG.esc(x.label)}” alerts${x.ip ? ` for <b>${LG.esc(x.ip)}</b>` : ""} as false positive (e.g. ${LG.esc(x.example)}).</span>
-    <a class="btn secondary" href="/settings?${q(x)}&action=suppress#filters">Mute these…</a>
-    <a class="btn secondary" href="/settings?${q(x)}&action=severity&to=info#filters">Lower to info…</a>
+    <a class="btn secondary" href="/alerts/filters?${q(x)}&action=suppress">Mute these…</a>
+    <a class="btn secondary" href="/alerts/filters?${q(x)}&action=severity&to=info">Lower to info…</a>
     <button class="secondary" data-dismiss="${LG.esc(x.id)}">Dismiss</button></div>`).join("");
   box.querySelectorAll("[data-dismiss]").forEach(b => b.onclick = async () => {
     await LG.api("/api/feedback/dismiss", { method: "POST", body: { id: b.dataset.dismiss } }); suggestions();

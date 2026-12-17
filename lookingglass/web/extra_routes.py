@@ -83,7 +83,7 @@ def register(app: FastAPI, settings: Settings) -> None:
 
     @app.get("/api/mute-schedule/reference")
     async def mute_schedule_reference():
-        """Settings › Alert filters › Recurring mute windows › Format & categories."""
+        """Alerts › Filters › Recurring mute windows › Format & categories."""
         from .. import mute_schedule
         return mute_schedule.reference()
 

@@ -226,7 +226,7 @@ SWAG's logrotate already rotates every `*.log` in that folder.
 
 ## Alerts
 
-| Rule (*Settings › Alert filters › SWAG & CrowdSec*) | Severity |
+| Rule (*Alerts › Filters › SWAG & CrowdSec*) | Severity |
 |---|---|
 | fail2ban banned an internet address / an address inside | the level of *fail2ban ban of an internet address: alert* (default low, or off) / **high** |
 | Honeypot touched from the internet / from inside | *Honeypot hit from the internet: alert* (default low) / **high** |
@@ -238,7 +238,7 @@ SWAG's logrotate already rotates every `*.log` in that folder.
 
 What SWAG, CrowdSec, fail2ban and the honeypot see is also matched with what the OPNsense firewall and the Unraid
 containers see. On its own each says little; together they point at an attack that worked. These rules are under
-*Settings › Alert filters › Correlation*:
+*Alerts › Filters › Correlation*:
 
 | Rule | When | Severity |
 |---|---|---|

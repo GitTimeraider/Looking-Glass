@@ -253,6 +253,12 @@ nav.side .foot { position: static; margin-top: 18px; padding: 0 12px; }
 .tabs button { background: var(--panel2); border-color: var(--border); color: var(--text); font-weight: 500; }
 .tabs button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .tabs a.tab { background: var(--panel2); border-color: var(--border); color: var(--text); font-weight: 500; text-decoration: none; }
+.tabs .n { opacity: .75; font-size: 11px; margin-left: 3px; }
+/* Alerts › Filters: the search & filter bar above the list of filters */
+.flt-bar { margin-bottom: 6px; }
+.flt-bar input[type=search] { flex: 1 1 260px; min-width: 0; }
+.flt-bar select { flex: 0 1 auto; width: auto; max-width: 100%; }
+#flt-shown { margin-bottom: 4px; }
 form.inline-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; align-items: center; }
 label.chk { display: flex; gap: 6px; align-items: center; }
 .chart-box.tall { height: 380px; }
