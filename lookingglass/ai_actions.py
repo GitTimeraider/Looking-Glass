@@ -71,7 +71,10 @@ def prompt_note(s: Settings) -> str:
     return ("\n\nYou cannot change anything yourself. When an action is clearly warranted you may call propose_action: "
             "the user then gets a card with Approve / Dismiss. A proposal is not done until the tool history says "
             "'approved'; never say you blocked, closed or muted something. Propose sparingly - one well-argued action "
-            "beats five.")
+            "beats five. A proposal never replaces your answer: the card shows only a one-line summary and reason, so "
+            "your final answer must still be the complete analysis you would give without it (what happened, the "
+            "evidence, whether it is a real threat, the impact, what the user should do), ending with a pointer to the "
+            "proposed action.")
 
 
 def _ids(value: Any) -> list[int]:
@@ -169,7 +172,9 @@ async def propose(s: Settings, args: dict[str, Any], allowed: bool = True) -> st
     return json.dumps({"proposal": {"action": action, "params": params, "summary": summary,
                                     "reason": str(args.get("reason") or "")[:600]},
                        "status": "pending",
-                       "note": "Shown to the user as a card with Approve / Dismiss. Nothing has been done yet."},
+                       "note": "Shown to the user as a card with Approve / Dismiss. Nothing has been done yet. "
+                               "The card holds only the summary and reason: now give your complete answer (findings, "
+                               "evidence, impact, recommendations) as you would without the card."},
                       default=str)
 
 
