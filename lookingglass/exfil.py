@@ -59,6 +59,23 @@ def verdict(window: int, hour: int, base: float | None, base_days: int, *, facto
     return why
 
 
+def uncounted(hourly: dict[datetime, int], seen: dict[str, Any]) -> dict[datetime, int]:
+    """The traffic an earlier alert did not cover yet. ``seen``: it counted up to the hour ``hour``, of which it saw
+    ``up`` bytes (None = unknown, an alert of an older version: the whole hour is taken as counted)."""
+    through = datetime.fromisoformat(seen["hour"])
+    out = {h: v for h, v in hourly.items() if h > through}
+    if seen["up"] is not None and hourly.get(through, 0) > seen["up"]:
+        out[through] = hourly[through] - int(seen["up"])
+    return out
+
+
+def active_span(window: dict[datetime, int], now: datetime) -> tuple[datetime, datetime]:
+    """When the upload happened: the hours that sent at least a tenth of the busiest one (the rest is background)."""
+    top = max(window.values())
+    busy = [h for h, v in window.items() if v * 10 >= top]
+    return min(busy), min(max(busy) + timedelta(hours=1), now)
+
+
 class UploadWatch:
     def __init__(self, settings: Settings) -> None:
         self.s = settings
@@ -127,13 +144,45 @@ class UploadWatch:
             window = sum(v for h, v in hourly.items() if h > now - timedelta(hours=window_h))
             hour = max((v for h, v in hourly.items() if h > now - timedelta(hours=2)), default=0)
             base, base_days = normal(hourly, now, window_h, s.exfil_baseline_days)
-            why = verdict(window, hour, base, base_days,
-                          factor=int(limit(limits, mac, dev.get("ip"), "upload_factor", s.exfil_factor)),
-                          min_mb=int(limit(limits, mac, dev.get("ip"), "upload_min_mb", s.exfil_min_mb)),
-                          abs_mb=int(limit(limits, mac, dev.get("ip"), "upload_abs_mb", s.exfil_abs_mb)),
-                          hour_mb=s.exfil_hour_mb, min_days=s.exfil_min_days)
+            kw = {"factor": int(limit(limits, mac, dev.get("ip"), "upload_factor", s.exfil_factor)),
+                  "min_mb": int(limit(limits, mac, dev.get("ip"), "upload_min_mb", s.exfil_min_mb)),
+                  "abs_mb": int(limit(limits, mac, dev.get("ip"), "upload_abs_mb", s.exfil_abs_mb)),
+                  "hour_mb": s.exfil_hour_mb, "min_days": s.exfil_min_days}
+            why = verdict(window, hour, base, base_days, **kw)
             if not why:
                 continue
+            recent = {h: v for h, v in hourly.items() if h > now - timedelta(hours=window_h)}
+            fingerprint = f"{mac}:{now.isoformat()}"
+            # The window still holds an upload for hours after it ended: one upload is one alert. What the last alert
+            # already counted never raises (or re-opens) anything again; only new traffic does.
+            last = await pool.fetchrow(
+                "SELECT fingerprint, last_seen, data->'counted' AS counted, "
+                "status <> 'closed' AND last_seen > now() - interval '24 hours' AS going_on "
+                "FROM alerts WHERE rule = 'upload_volume' AND data->>'mac' = $1 ORDER BY id DESC LIMIT 1", mac)
+            after = None  # what an earlier, closed alert counted: not part of this one
+            if last:
+                seen = last["counted"] or {
+                    "hour": last["last_seen"].replace(minute=0, second=0, microsecond=0).isoformat(), "up": None}
+                new = sum(uncounted(recent, seen).values())
+                if last["going_on"]:
+                    if new < 10 * MB:
+                        continue  # the upload is over: nothing to add to the open alert
+                    fingerprint, after = last["fingerprint"], seen.get("after")
+                elif new * 2 < window:
+                    # closed: only new traffic that is at least as much as what was already reported counts (one long
+                    # upload does not come back every few minutes)
+                    continue
+                else:
+                    after = {"hour": seen["hour"], "up": seen["up"]}
+            if after:  # that traffic has to stand out by itself
+                recent = uncounted(recent, after)
+                window = sum(recent.values())
+                hour = max((v for h, v in recent.items() if h > now - timedelta(hours=2)), default=0)
+                why = verdict(window, hour, base, base_days, **kw)
+                if not why:
+                    continue
+            newest = max(hourly)
+            counted = {"hour": newest.isoformat(), "up": hourly[newest], **({"after": after} if after else {})}
             name = dev.get("hostname") or dev.get("ip") or mac
             sev = s.exfil_severity
             others = await pool.fetchval(
@@ -152,13 +201,14 @@ class UploadWatch:
                     top = ("\n\nMost contacted in that time (by connections - the firewall log has no sizes): " +
                            ", ".join(f"{d['ip']}{' ' + d['c'] if d['c'] else ''} ({d['n']})" for d in dest) + ".")
             await raise_alert(
-                "upload_volume", sev, f"{name} uploaded {window / MB:,.0f} MB in {window_h} hours", f"{mac}:{now:%Y-%m-%d}",
+                "upload_volume", sev, f"{name} uploaded {window / MB:,.0f} MB in {window_h} hours", fingerprint,
                 "; ".join(why).capitalize() + "." + (f" {others} other open alert(s) about this device." if others else "") + top +
                 "\n\nA cloud backup, a sync or an upload you started explains it; otherwise look at what the device talks to "
                 "(its device page). Expected for this device? Devices › the device › settings › Upload volume: own limits, "
                 "silent or off.",
                 src_ip=dev.get("ip"), data={"mac": mac, "upload_mb": round(window / MB), "normal_mb": round(base / MB) if base else None,
-                                            "window_hours": window_h}, mode="max", silent=mode == "silent")
+                                            "window_hours": window_h, "counted": counted},
+                mode="max", silent=mode == "silent", span=active_span(recent, now))
             raised += 1
         return raised
 

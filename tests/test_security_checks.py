@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from lookingglass import custom_rules, drift, exfil, vulns
+from lookingglass import custom_rules, db, drift, exfil, vulns
 from lookingglass.config import Settings
 
 DSN = os.environ.get("TEST_DATABASE_URL")
@@ -206,3 +206,62 @@ def test_vulnerability_of_another_operating_system_is_left_out():
                  "Parsing a Windows path such as C:foo is wrong.",
                  "Affects hosts running on Windows Subsystem for Linux too."):
         assert vulns.other_os(text) is None, text
+
+
+@pytest.mark.skipif(not DSN, reason="TEST_DATABASE_URL not set")
+def test_one_upload_is_one_alert():
+    mac = "00:11:22:33:44:55"
+
+    async def main():
+        await db.connect(DSN)
+        try:
+            pool = db.pool()
+            await pool.execute("TRUNCATE alerts, devices, device_traffic")
+            await pool.execute("INSERT INTO devices (mac, ip, hostname) VALUES ($1, '192.168.3.3', 'pc')", mac)
+            watch = exfil.UploadWatch(Settings(exfil_abs_mb=5000, exfil_factor=0))
+
+            async def add(hours_ago, mb):
+                await pool.execute(
+                    "INSERT INTO device_traffic (key, hour, up, down) VALUES ($1, date_trunc('hour', now()) - "
+                    "make_interval(hours => $2), $3, 0) ON CONFLICT (key, hour) DO UPDATE SET up = device_traffic.up + "
+                    "EXCLUDED.up", mac, hours_ago, mb * exfil.MB)
+
+            async def alerts():
+                return await pool.fetch("SELECT * FROM alerts WHERE rule = 'upload_volume' ORDER BY id")
+
+            await add(20, 7000)
+            await add(0, 2)
+            assert await watch.evaluate() == 1
+            a = (await alerts())[0]
+            # it says when the upload was, not when the check ran
+            to = datetime.fromisoformat(a["data"]["events_to"].replace("Z", "+00:00"))
+            assert timedelta(hours=18) < datetime.now(timezone.utc) - to < timedelta(hours=21)
+            # over: an open alert is not touched again, a closed one does not come back - not on the next day (another
+            # fingerprint) and not because another alert about the device is open
+            assert await watch.evaluate() == 0
+            await pool.execute("UPDATE alerts SET status = 'closed', close_reason = 'resolved', fingerprint = 'yesterday'")
+            await pool.execute("INSERT INTO alerts (rule, severity, title, fingerprint, src_ip) VALUES "
+                               "('beaconing', 'low', 'b', 'other', '192.168.3.3')")
+            await add(0, 100)
+            assert await watch.evaluate() == 0
+            assert [r["status"] for r in await alerts()] == ["closed"]
+            # an alert of an older version did not store what it counted
+            await pool.execute("UPDATE alerts SET data = data - 'counted' WHERE rule = 'upload_volume'")
+            assert await watch.evaluate() == 0
+            await pool.execute("UPDATE alerts SET data = data || $1::jsonb, last_seen = now() - interval '3 hours' "
+                               "WHERE rule = 'upload_volume'", a["data"])
+            # another big upload: a new alert about that one alone
+            await add(0, 8000)
+            assert await watch.evaluate() == 1
+            old, new = await alerts()
+            assert old["status"] == "closed" and new["status"] == "open" and new["data"]["upload_mb"] == 8100
+            # still going on: the same alert grows
+            await add(0, 1000)
+            assert await watch.evaluate() == 1
+            rows = await alerts()
+            assert len(rows) == 2 and rows[1]["data"]["upload_mb"] == 9100
+            await pool.execute("TRUNCATE alerts, devices, device_traffic")
+        finally:
+            await db.close()
+
+    asyncio.run(main())

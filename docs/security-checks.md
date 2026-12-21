@@ -88,6 +88,10 @@ alerts when its upload over the last window (**Look at the last (hours)**) is **
 window (and at least **…and at least (MB)**), or above a fixed amount (**Always alert above**). *Normal* is learned
 per device over **Normal is learned over (days)**; nothing is compared before **Days of history before comparing**.
 
+One upload is one alert, also when it stays in the window until the next day; its **Activity** says when the data was
+sent. After you close it, a new alert comes only when the traffic since then stands out by itself and is at least as
+much as what was already reported in the window. Another alert about the device does not bring it back.
+
 **Per device.** **Looking Glass web UI** › *Systems & devices › Devices* › a device › **settings ⚙** › *Upload volume*:
 
 * **Upload volume alerts**: *alert* / *silent* (recorded, not shown as open) / *off* - e.g. off for the backup server;
