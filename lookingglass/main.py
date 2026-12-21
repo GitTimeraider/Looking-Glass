@@ -330,6 +330,8 @@ async def amain() -> None:
         await db.close()
         return
     await app_config.load(settings)
+    from . import ai_models
+    await ai_models.load()  # the extra models of the AI analyst
     from .packages import PackageReader
     if not settings.secret_key:
         # persist a generated cookie key so logins survive restarts

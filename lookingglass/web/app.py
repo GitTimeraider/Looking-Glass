@@ -22,7 +22,7 @@ from fastapi.templating import Jinja2Templates
 from markupsafe import Markup, escape
 from starlette.middleware.sessions import SessionMiddleware
 
-from .. import __version__, app_config, audit, auth, crypto, db, event_filter
+from .. import __version__, ai_models, app_config, audit, auth, crypto, db, event_filter
 from ..ai import Analyst, request_log
 from ..config import Settings
 from . import asset_version
@@ -1220,7 +1220,9 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
             raise HTTPException(404)
         # the analysis still running for this chat, so the page shows it is busy (also after a reload / on another device)
         job = next((k for k, j in ai_jobs.items() if j["chat_id"] == chat_id and j["status"] == "running"), None)
-        return {**db.jsonable(dict(row)), "job": job}
+        out = db.jsonable(dict(row))
+        out["model_id"] = ai_models.find(settings, row["model_id"]).id  # a removed model: the default one
+        return {**out, "job": job}
 
     @app.get("/api/ai/chats/{chat_id}/sent")
     async def chat_as_sent(chat_id: int):
@@ -1229,9 +1231,10 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
         the pseudonyms, each one paired with the real value it stands for."""
         from .. import privacy
         from ..ai import TOOLS
-        row = await db.pool().fetchrow("SELECT messages FROM ai_chats WHERE id = $1", chat_id)
+        row = await db.pool().fetchrow("SELECT messages, model_id FROM ai_chats WHERE id = $1", chat_id)
         if not row:
             raise HTTPException(404, "This chat does not exist (any more).")
+        prof = ai_models.find(settings, row["model_id"])
         priv = await privacy.session(settings) if settings.ai_privacy else None
 
         async def parts(text: Any) -> list[tuple[str, str | None]]:
@@ -1254,7 +1257,7 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
                                       for c in m["tool_calls"] if isinstance(c, dict)]
             out.append(item)
         return {"privacy": priv is not None, "names": priv.known_names() if priv else {},
-                "model": settings.ai_model, "base_url": settings.ai_base_url,
+                "model": prof.model, "model_name": prof.name, "base_url": prof.base_url,
                 "system": await analyst.system_message(priv is not None),
                 "tools": [t["function"]["name"] for t in analyst.tools(True)], "messages": out}
 
@@ -1273,10 +1276,11 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
             "WITH d AS (DELETE FROM ai_chats WHERE id = ANY($1::bigint[]) RETURNING 1) SELECT count(*) FROM d", ids)
         return {"ok": True, "deleted": deleted}
 
-    async def run_ai_message(job_id: str, chat_id: int, history: list[dict[str, Any]], text: str, created: bool) -> None:
+    async def run_ai_message(job_id: str, chat_id: int, history: list[dict[str, Any]], text: str, created: bool,
+                             model: ai_models.Profile | None = None) -> None:
         job = ai_jobs[job_id]
         try:
-            new = await analyst.chat(history, text, ref=chat_id)
+            new = await analyst.chat(history, text, ref=chat_id, model=model)
             await db.pool().execute("UPDATE ai_chats SET messages = $2, updated_at = now() WHERE id = $1",
                                     chat_id, history + new)
             job.update(status="done", chat_id=chat_id, messages=new)
@@ -1306,29 +1310,40 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
             raise HTTPException(400, "AI is not configured - enter the API key under Settings › AI analyst")
         chat_id = payload.get("chat_id")
         history: list[dict[str, Any]] = []
+        stored_model = None
         if chat_id:
-            row = await db.pool().fetchrow("SELECT messages FROM ai_chats WHERE id = $1", int(chat_id))
+            row = await db.pool().fetchrow("SELECT messages, model_id FROM ai_chats WHERE id = $1", int(chat_id))
             if row:
+                stored_model = row["model_id"]
                 history = list(row["messages"])
                 # a question left unanswered (Looking Glass restarted during its analysis) is asked again by the user
                 while history and history[-1].get("role") == "user":
                     history.pop()
             else:
                 chat_id = None
+        # the model picked on the page; without one: the conversation's own (or the default model for a new one)
+        try:
+            prof = ai_models.get(settings, payload["model"]) if payload.get("model") else ai_models.find(settings, stored_model)
+        except LookupError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        if not prof.enabled:
+            raise HTTPException(400, f"The model '{prof.name}' is not complete - Settings › AI analyst › Extra models")
+        model_id = None if prof.is_default else prof.id
         pending = history + [{"role": "user", "content": text}]
         created = not chat_id
         if chat_id:
             chat_id = int(chat_id)
-            await db.pool().execute("UPDATE ai_chats SET messages = $2, updated_at = now() WHERE id = $1", chat_id, pending)
+            await db.pool().execute("UPDATE ai_chats SET messages = $2, model_id = $3, updated_at = now() WHERE id = $1",
+                                    chat_id, pending, model_id)
         else:
-            chat_id = await db.pool().fetchval("INSERT INTO ai_chats (title, messages) VALUES ($1, $2) RETURNING id",
-                                               text[:80], pending)
+            chat_id = await db.pool().fetchval(
+                "INSERT INTO ai_chats (title, messages, model_id) VALUES ($1, $2, $3) RETURNING id", text[:80], pending, model_id)
         for old_id in [k for k, j in ai_jobs.items() if j.get("finished") and j["finished"] < time.time() - 3600]:
             del ai_jobs[old_id]
         job_id = secrets.token_urlsafe(12)
-        ai_jobs[job_id] = {"status": "running", "started": time.time(), "chat_id": chat_id}
-        _background(run_ai_message(job_id, chat_id, history, text, created))
-        return {"job": job_id, "chat_id": chat_id}
+        ai_jobs[job_id] = {"status": "running", "started": time.time(), "chat_id": chat_id, "model": prof.id}
+        _background(run_ai_message(job_id, chat_id, history, text, created, prof))
+        return {"job": job_id, "chat_id": chat_id, "model": prof.id}
 
     @app.get("/api/ai/jobs/{job_id}")
     async def ai_job(job_id: str):
@@ -2022,15 +2037,7 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
         if not cand.ai_enabled:
             return {"ok": False, "error": "base URL, API key and model are required"}
         request_log.info("AI connection test (Settings › AI analyst › Test)")
-        body = {"model": cand.ai_model, "max_tokens": 20, "messages": [{"role": "user", "content": "Reply with the single word OK."}]}
-        try:
-            async with httpx.AsyncClient(base_url=cand.ai_base_url.rstrip("/") + "/", timeout=60,
-                                         headers={"Authorization": f"Bearer {cand.ai_api_key}"}) as client:
-                r = await client.post("chat/completions", json=body)
-            if r.status_code >= 400:
-                return {"ok": False, "error": f"HTTP {r.status_code}: {r.text[:300]}"}
-            return {"ok": True, "reply": (r.json()["choices"][0]["message"].get("content") or "")[:100], "model": cand.ai_model}
-        except (httpx.HTTPError, ValueError, KeyError, IndexError) as exc:
-            return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+        from .. import ai_models
+        return await ai_models.test(ai_models.default(cand))
 
     return app

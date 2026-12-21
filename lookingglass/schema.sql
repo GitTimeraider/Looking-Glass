@@ -94,6 +94,8 @@ CREATE TABLE IF NOT EXISTS ai_chats (
     title      TEXT NOT NULL,
     messages   JSONB NOT NULL DEFAULT '[]'::jsonb
 );
+-- the model the conversation is held with ('default' / NULL = the default model, else an ai_models id)
+ALTER TABLE ai_chats ADD COLUMN IF NOT EXISTS model_id TEXT;
 
 CREATE TABLE IF NOT EXISTS kv (
     key   TEXT PRIMARY KEY,
@@ -637,6 +639,21 @@ CREATE TABLE IF NOT EXISTS ai_usage (
 );
 CREATE INDEX IF NOT EXISTS ai_usage_ts_idx ON ai_usage (ts DESC);
 CREATE INDEX IF NOT EXISTS ai_usage_ref_idx ON ai_usage (kind, ref);
+-- the model entry a request went to (ai_models.py: 'default' or an extra model's id) and its name at the time
+ALTER TABLE ai_usage ADD COLUMN IF NOT EXISTS profile TEXT;
+ALTER TABLE ai_usage ADD COLUMN IF NOT EXISTS profile_name TEXT;
+
+-- extra models of the AI analyst (Settings › AI analyst › Extra models); the default model stays in app_settings
+CREATE TABLE IF NOT EXISTS ai_models (
+    id         BIGSERIAL PRIMARY KEY,
+    name       TEXT NOT NULL,
+    base_url   TEXT NOT NULL,
+    api_key    TEXT NOT NULL DEFAULT '',          -- encrypted (crypto.py)
+    model      TEXT NOT NULL,
+    price_in   TEXT NOT NULL DEFAULT '0',         -- per million tokens, like ai_price_in
+    price_out  TEXT NOT NULL DEFAULT '0',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 
 -- key figures per month (stats.py): they outlive the event retention - year in review, month over month
 CREATE TABLE IF NOT EXISTS stats_monthly (

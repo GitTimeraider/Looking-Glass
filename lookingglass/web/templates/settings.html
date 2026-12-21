@@ -77,6 +77,35 @@
     </div>
     <div class="small" id="msg-{{ g }}"></div>
   </div>
+  {% if g == "ai" %}
+  <div class="card" style="margin-top:14px" id="ai-models-card">
+    <h3>Extra models</h3>
+    <p class="small muted">More models next to the default one above - another provider (e.g. ChatGPT next to Claude),
+      a cheaper or a local model. Pick one per conversation in the model picker of the <a href="/ai">AI Analyst</a>;
+      alert triage, reports and plain-language search always use the default model. Each model has its own address,
+      key and prices, so <a href="/usage">Usage &amp; cost</a> counts its tokens, cost and limits (a subscription's
+      5-hour / weekly window, an API key's rate limits) for it. <i>Make default</i> swaps a model with the default one.</p>
+    <div id="ai-models"></div>
+    <h3 style="margin-top:14px" id="aim-title">Add a model</h3>
+    <form id="aim-form" class="settings-form" autocomplete="off" onsubmit="return false">
+      <input type="hidden" name="id">
+      <label>Name <span class="muted small">(shown in the model picker)</span><input name="name" placeholder="ChatGPT" maxlength="60"></label>
+      <label>API base URL <span class="muted small">(any OpenAI-compatible endpoint: OpenAI https://api.openai.com/v1/ · Claude https://api.anthropic.com/v1/ · a gateway such as OmniRoute / LiteLLM · Ollama http://&lt;host&gt;:11434/v1/)</span>
+        <input name="base_url" placeholder="https://api.openai.com/v1/"></label>
+      <label>API key <span class="muted small" id="aim-key-note">(empty for a local model without one)</span><input name="api_key" type="password" autocomplete="new-password" placeholder="sk-…"></label>
+      <label class="chk" id="aim-clear-wrap" hidden><input type="checkbox" name="clear_key"> remove the stored key</label>
+      <label>Model<input name="model" placeholder="gpt-5"></label>
+      <label>Price per million input tokens <span class="muted small">(0 = a subscription or free: its 5-hour / weekly window is shown instead of a cost)</span><input name="price_in" placeholder="0" value="0"></label>
+      <label>Price per million output tokens<input name="price_out" placeholder="0" value="0"></label>
+    </form>
+    <div class="filters" style="margin-top:12px">
+      <button type="button" id="aim-save">Add model</button>
+      <button type="button" class="secondary" id="aim-test">Test connection</button>
+      <button type="button" class="secondary" id="aim-cancel" hidden>Cancel</button>
+    </div>
+    <div class="small" id="aim-msg"></div>
+  </div>
+  {% endif %}
   {% if g == "intel" %}
   <div class="card" style="margin-top:14px">
     <h3>Threat feeds</h3>
@@ -328,7 +357,7 @@ function groupValues(g) {
 }
 async function loadSettings() {
   const d = await LG.api("/api/settings"); FIELDS = d.fields;
-  document.querySelectorAll(".settings-form").forEach(form => form.innerHTML = FIELDS.filter(f => f.group === form.dataset.group).map(fieldHtml).join(""));
+  document.querySelectorAll(".settings-form[data-group]").forEach(form => form.innerHTML = FIELDS.filter(f => f.group === form.dataset.group).map(fieldHtml).join(""));
   wireLists();
   wireImages();
   wireTheme();
@@ -653,5 +682,76 @@ document.getElementById("nr-save").onclick = async () => {
   } catch (e) { nmsg(LG.esc(e.message)); }
 };
 loadFilters().then(loadRules);
+
+/* ---------- AI analyst › Extra models ---------- */
+let aiModels = [];
+const aimForm = document.getElementById("aim-form");
+const aimMsg = (t, ok) => { const m = document.getElementById("aim-msg"); m.className = "small " + (ok ? "ok" : "err"); m.innerHTML = t; };
+const aimHost = u => { try { return new URL(u).host; } catch (e) { return u; } };
+async function loadAiModels() {
+  try { aiModels = (await LG.api("/api/ai/models")).models; } catch (e) { return aimMsg(LG.esc(e.message)); }
+  const price = m => m.price_in || m.price_out ? `${m.price_in} / ${m.price_out}` : `<span class="muted">subscription / free</span>`;
+  LG.table("#ai-models", [
+    { k: "name", l: "Name", f: (v, m) => `${LG.esc(v)}${m.default ? ` <span class="pill">default</span>` : ""}` },
+    { k: "model", l: "Model", f: v => `<span class="mono">${LG.esc(v)}</span>` },
+    { k: "base_url", l: "Address", f: v => LG.esc(aimHost(v)) },
+    { k: "key_set", l: "Key", f: v => v ? "set" : `<span class="muted">none</span>` },
+    { k: "price_in", l: "Price in / out", f: (v, m) => price(m) },
+    { k: "id", l: "", f: (v, m) => m.default ? `<span class="small muted">edit above</span>` :
+        `<button type="button" class="secondary small" data-aim-edit="${LG.esc(v)}">Edit</button>
+         <button type="button" class="secondary small" data-aim-default="${LG.esc(v)}" title="Swap with the default model: triage, reports and search then use this one">Make default</button>
+         <button type="button" class="danger small" data-aim-del="${LG.esc(v)}">Remove</button>` },
+  ], aiModels, "No models.");
+  document.querySelectorAll("[data-aim-edit]").forEach(b => b.onclick = () => editAiModel(aiModels.find(m => m.id === b.dataset.aimEdit)));
+  document.querySelectorAll("[data-aim-del]").forEach(b => b.onclick = async () => {
+    const m = aiModels.find(x => x.id === b.dataset.aimDel);
+    if (!confirm(`Remove the model "${m.name}"? Conversations held with it continue with the default model.`)) return;
+    try { await LG.api(`/api/ai/models/${m.id}`, { method: "DELETE" }); editAiModel(null); aimMsg("Removed.", true); loadAiModels(); }
+    catch (e) { aimMsg(LG.esc(e.message)); }
+  });
+  document.querySelectorAll("[data-aim-default]").forEach(b => b.onclick = async () => {
+    const m = aiModels.find(x => x.id === b.dataset.aimDefault);
+    if (!confirm(`Make "${m.name}" the default model? Alert triage, reports and plain-language search then use it; the current default model moves to this list.`)) return;
+    try {
+      await LG.api(`/api/ai/models/${m.id}/default`, { method: "POST" });
+      editAiModel(null); await loadSettings(); loadAiModels(); aimMsg(`“${LG.esc(m.name)}” is the default model now.`, true);
+    } catch (e) { aimMsg(LG.esc(e.message)); }
+  });
+}
+function aimValues() {
+  const f = aimForm;
+  return { id: f.id.value || undefined, name: f.name.value, base_url: f.base_url.value, api_key: f.api_key.value,
+           clear_key: f.clear_key.checked, model: f.model.value, price_in: f.price_in.value, price_out: f.price_out.value };
+}
+function editAiModel(m) {
+  const f = aimForm;
+  f.id.value = m ? m.id : ""; f.name.value = m ? m.name : ""; f.base_url.value = m ? m.base_url : "";
+  f.model.value = m ? m.model : ""; f.api_key.value = ""; f.clear_key.checked = false;
+  f.price_in.value = m ? String(m.price_in) : "0"; f.price_out.value = m ? String(m.price_out) : "0";
+  document.getElementById("aim-clear-wrap").hidden = !(m && m.key_set);
+  document.getElementById("aim-key-note").textContent = m && m.key_set ? "(empty = keep the stored key)" : "(empty for a local model without one)";
+  document.getElementById("aim-title").textContent = m ? `Edit “${m.name}”` : "Add a model";
+  document.getElementById("aim-save").textContent = m ? "Save model" : "Add model";
+  document.getElementById("aim-cancel").hidden = !m;
+  if (m) document.getElementById("aim-title").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+document.getElementById("aim-cancel").onclick = () => { editAiModel(null); aimMsg("", true); };
+document.getElementById("aim-save").onclick = async () => {
+  const v = aimValues();
+  try {
+    await LG.api(v.id ? `/api/ai/models/${v.id}` : "/api/ai/models", { method: v.id ? "PUT" : "POST", body: v });
+    editAiModel(null); aimMsg(`Saved - pick it in the model picker of the <a href="/ai">AI Analyst</a>.`, true); loadAiModels();
+  } catch (e) { aimMsg(LG.esc(e.message)); }
+};
+document.getElementById("aim-test").onclick = async () => {
+  aimMsg(`<span class="spinner"></span> testing…`, true);
+  try {
+    const r = await LG.api("/api/ai/models/test", { method: "POST", body: aimValues() });
+    aimMsg(r.ok ? `Connected: ${LG.esc(r.model)} answered “${LG.esc(r.reply)}”.${aimForm.id.value ? "" : " Click Add model to keep it."}` : "Failed: " + LG.esc(r.error), r.ok);
+  } catch (e) { aimMsg(LG.esc(e.message)); }
+};
+// the default model's name / model may change with the AI settings above
+document.querySelector('[data-save="ai"]').addEventListener("click", () => setTimeout(loadAiModels, 800));
+loadAiModels();
 </script>
 {% endblock %}
