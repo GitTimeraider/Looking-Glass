@@ -291,7 +291,7 @@ document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => {
   history.replaceState(null, "", "#" + b.dataset.t);
 });
 // the alert filters moved to Alerts › Filters: old links and bookmarks (/settings?mute=1&…#filters) still work
-if (location.hash === "#filters") location.replace("/alerts/filters" + location.search);
+if (location.hash === "#filters" || /[?&](mute|edit)=/.test(location.search)) location.replace("/alerts/filters" + location.search);
 if (location.hash) { const b = document.querySelector(`#tabs [data-t="${location.hash.slice(1)}"]`); if (b) b.click(); }
 let FIELDS = [];
 function fieldHtml(f) {

@@ -123,12 +123,16 @@ sentBtn.onclick = () => { sentView = !sentView; convTools(); sentView ? showSent
 
 function renderMessages(msgs) {
   if (sentView) { sentView = false; convTools(); }  // a new answer / another chat: back to the normal view
-  // only the questions and the final answers: the analyst's interim notes and its tool calls (queries) are left out
+  // only the questions and the final answers: the analyst's interim notes and its tool calls (queries) are left out.
+  // The text the analyst writes together with a proposal IS an answer (models often put the whole analysis there and
+  // only a short line after the card), so that is shown too.
   msgsEl.innerHTML = msgs.map((m, i) => {
     if (m.role === "user") return `<div class="msg user">${LG.esc(m.content)}</div>`;
     if (m.role === "tool") return proposalCard(m);
     const next = msgs[i + 1];
-    const final = m.role === "assistant" && m.content && !(m.tool_calls || []).length && (!next || next.role === "user");
+    const calls = m.tool_calls || [];
+    const proposes = calls.some(c => ((c.function || {}).name || c.name) === "propose_action");
+    const final = m.role === "assistant" && m.content && (proposes || (!calls.length && (!next || next.role === "user")));
     return final ? `<div class="msg assistant">${LG.md(m.content)}</div>` : "";
   }).join("");
   msgsEl.querySelectorAll("[data-decide]").forEach(b => b.onclick = () => decide(b.dataset.decide, b.dataset.ok === "1", b));
