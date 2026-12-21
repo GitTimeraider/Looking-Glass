@@ -356,8 +356,10 @@ async def alert_ports(filters: dict[str, Any] | None, since: datetime) -> dict[s
 
 # keys of alerts.data written by others, not by the detection: an update by raise_alert (which replaces data with what
 # the detection sees now) keeps them - notified = which notification rules mailed it already (notify.py; losing it
-# mailed the same alert again after every detection run), auto_block = the automatic OPNsense block (blocking.py)
-KEEP_DATA = "jsonb_strip_nulls(jsonb_build_object('notified', data->'notified', 'auto_block', data->'auto_block'))"
+# mailed the same alert again after every detection run), auto_block = the automatic OPNsense block (blocking.py),
+# reopened = when and why a closed alert came back (the alerts page shows it)
+KEEP_DATA = ("jsonb_strip_nulls(jsonb_build_object('notified', data->'notified', 'auto_block', data->'auto_block', "
+             "'reopened', data->'reopened'))")
 
 
 async def raise_alert(rule: str, severity: str | Rating, title: str, fingerprint: str, description: str = "",
@@ -416,7 +418,10 @@ async def raise_alert(rule: str, severity: str | Rating, title: str, fingerprint
     if tags:
         data["tags"] = tags
     row = await pool.fetchrow(
-        "SELECT id, severity, status, data ? 'filter' OR data ? 'auto_closed' OR data ? 'silent' AS by_filter, "
+        "SELECT id, severity, status, "
+        # 'silent' is also set by a silent sighting of an alert you closed yourself: only 'muted' was never closed by you
+        "data ? 'filter' OR data ? 'auto_closed' OR (data ? 'silent' AND close_reason = 'muted') AS by_filter, "
+        "CASE WHEN data->'severity_override' ? 'by' THEN data->'severity_override'->>'from' END AS own_severity, "
         "data->>'events_from' AS ev_from, data->>'events_to' AS ev_to, data->'ports' AS ports, created_at "
         "FROM alerts WHERE fingerprint = $1 "
         "AND last_seen > now() - interval '24 hours' ORDER BY id DESC LIMIT 1", fingerprint)
@@ -481,15 +486,22 @@ async def raise_alert(rule: str, severity: str | Rating, title: str, fingerprint
         # You closed it: it stays closed while it keeps happening (it only collects the new sightings), unless it gets
         # WORSE than when you closed it. After 24 quiet hours it can come back as a new alert. A mute filter that closed
         # it and has since been removed / paused, or closed automatically because the problem went away: back to open.
-        worse = SEVERITIES.index(severity) > SEVERITIES.index(row["severity"])
+        # Lowered by hand before it was closed: compared with the detection's own level, which has not changed.
+        before = max(row["severity"], row["own_severity"] or row["severity"], key=SEVERITIES.index)
+        worse = SEVERITIES.index(severity) > SEVERITIES.index(before)
         if not (worse or row["by_filter"]):
             count_sql = "count + $2" if mode == "add" else "GREATEST(count, $2)"
             await pool.execute(f"UPDATE alerts SET last_seen = now(), count = {count_sql} WHERE id = $1", row["id"], count)
             return
         if worse:
-            description += (f"\n\nRe-opened: the severity rose from {row['severity']} to {severity} after it was closed.")
+            why = f"the severity rose from {before} to {severity} after it was closed"
+            description += f"\n\nRe-opened: {why}."
+        else:
+            why = "it happened again, and it had been closed or muted automatically"
+        reopened = {"at": datetime.now(timezone.utc).isoformat(), "from": before, "to": severity, "why": why}
         await pool.execute("UPDATE alerts SET status = 'open', close_reason = NULL, "
-                           "data = data - 'filter' - 'auto_closed' - 'silent' WHERE id = $1", row["id"])
+                           "data = (coalesce(data, '{}'::jsonb) - 'filter' - 'auto_closed' - 'silent') "
+                           "|| jsonb_build_object('reopened', $2::jsonb) WHERE id = $1", row["id"], reopened)
         log.info("ALERT re-opened [%s] %s", severity, title)
     if row:
         sev = max(row["severity"], severity, key=SEVERITIES.index) if keep_max else severity
