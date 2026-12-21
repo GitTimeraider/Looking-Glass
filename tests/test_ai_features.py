@@ -304,6 +304,8 @@ def test_ai_features_use_privacy_mode(monkeypatch):
             new = await analyst.chat([], "Should device 192.168.1.50 be cut off?")
             assert any(t["function"]["name"] == "propose_action" for t in fake.sent[0]["tools"])
             assert "Approve / Dismiss" in fake.sent[0]["messages"][0]["content"]
+            assert "never replaces your answer" in fake.sent[0]["messages"][0]["content"]
+            assert "complete answer" in fake.sent[1]["messages"][-1]["content"]   # the card's tool result asks for it
             card = json.loads(next(m["content"] for m in new if m["role"] == "tool"))
             assert card["status"] == "pending" and card["proposal"]["params"]["ip"] == "192.168.1.50"  # the real address
             assert "192.168.1.50" not in json.dumps(fake.sent[1]["messages"][1:])   # the card goes back pseudonymized
@@ -333,8 +335,19 @@ def test_ai_features_use_privacy_mode(monkeypatch):
             assert out["status"] == "approved" and out["result"]["kind"] == "quarantine"
             b = await pool.fetchrow("SELECT host(ip) ip, kind, created_by, reason FROM blocks")
             assert (b["ip"], b["kind"], b["created_by"]) == ("192.168.1.50", "quarantine", "me") and "AI analyst" in b["reason"]
+            assert b["reason"].endswith("Reason: beaconing")                           # the analyst's why goes with it
             stored = await pool.fetchval("SELECT messages FROM ai_chats WHERE id = $1", chat_id)
             assert json.loads(next(m["content"] for m in stored if m["role"] == "tool"))["status"] == "approved"
+            # alert actions leave a comment with the analyst's reason on every alert they touched
+            await pool.execute("UPDATE alerts SET status = 'open', severity = 'high' WHERE id = $1", aid)
+            await ai_actions.execute(s, "change_severity", {"alert_ids": [aid], "severity": "low"}, "me", None,
+                                     "Known backup job.")
+            await ai_actions.execute(s, "close_alert", {"alert_ids": [aid], "reason": "false_positive"}, "me", None,
+                                     " Nightly\nbackup to the NAS. ")
+            notes = [r["body"] for r in await pool.fetch(
+                "SELECT body FROM alert_comments WHERE alert_id = $1 ORDER BY id", aid)][-2:]
+            assert notes == ["Severity set to low on a proposal of the AI analyst. Reason: Known backup job.",
+                             "Closed as false positive on a proposal of the AI analyst. Reason: Nightly backup to the NAS."]
             # actions switched off: the tool is not offered at all
             s.ai_actions = False
             fake = FakeAI([{"content": "ok"}])
