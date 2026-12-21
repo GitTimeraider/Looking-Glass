@@ -3,7 +3,7 @@
 FROM anchore/syft:v1.57.2 AS syft
 # container vulnerabilities (Infrastructure › Container vulnerabilities): Grype, the same way; it downloads its
 # vulnerability database to /data/grype when the check is switched on (Settings › Container vulnerabilities)
-FROM anchore/grype:v0.122.1 AS grype
+FROM anchore/grype:v0.124.0 AS grype
 
 FROM python:3.15-slim AS base
 
