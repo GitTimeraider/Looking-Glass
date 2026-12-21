@@ -178,13 +178,22 @@ async def propose(s: Settings, args: dict[str, Any], allowed: bool = True) -> st
                       default=str)
 
 
-async def execute(s: Settings, action: str, params: dict[str, Any], user: str | None, client_ip: str | None) -> dict[str, Any]:
-    """Run an approved proposal as ``user``. Raises ValueError (incl. blocking.BlockError) with the reason it failed."""
+def _note(text: str, reason: str) -> str:
+    """``text`` plus the analyst's own reason for the proposal, when it gave one."""
+    reason = " ".join(str(reason or "").split())[:600]
+    return f"{text} Reason: {reason}" if reason else text
+
+
+async def execute(s: Settings, action: str, params: dict[str, Any], user: str | None, client_ip: str | None,
+                  reason: str = "") -> dict[str, Any]:
+    """Run an approved proposal as ``user``. ``reason`` is the analyst's explanation from the card: it goes into the
+    alert comment / block reason. Raises ValueError (incl. blocking.BlockError) with the reason it failed."""
     params, _ = validate(s, action, params)  # the settings may have changed since it was proposed
     pool = db.pool()
     if action == "block":
         from . import blocking
-        b = await blocking.create(s, params["ip"], params["hours"], "approved proposal of the AI analyst", by=user,
+        b = await blocking.create(s, params["ip"], params["hours"],
+                                  _note("Approved proposal of the AI analyst.", reason), by=user,
                                   client_ip=client_ip, allow_internal=True,
                                   kind="quarantine" if params["quarantine"] else "block")
         return {"block": b["id"], "ip": b["ip"], "kind": b["kind"], "expires_at": b["expires_at"]}
@@ -209,14 +218,19 @@ async def execute(s: Settings, action: str, params: dict[str, Any], user: str | 
             n = await conn.fetch("UPDATE alerts SET status = 'closed', close_reason = $2 WHERE id = ANY($1::bigint[]) "
                                  "AND status <> 'closed' RETURNING id", params["alert_ids"], params["reason"])
             await conn.execute("INSERT INTO alert_comments (alert_id, author, body) SELECT unnest($1::bigint[]), $2, $3",
-                               [r["id"] for r in n], user or "user", "Closed on a proposal of the AI analyst.")
+                               [r["id"] for r in n], user or "user",
+                               _note(f"Closed as {params['reason'].replace('_', ' ')} on a proposal of the AI analyst.", reason))
         return {"closed": len(n)}
     if action == "change_severity":
-        n = await pool.fetch(
-            "UPDATE alerts SET data = jsonb_set(coalesce(data, '{}'::jsonb), '{severity_override}', jsonb_build_object("
-            "'from', coalesce(data->'severity_override'->>'from', severity), 'to', $2::text, 'by', $3::text)), severity = $2 "
-            "WHERE id = ANY($1::bigint[]) AND severity <> $2 RETURNING id", params["alert_ids"], params["severity"],
-            user or "user")
+        async with pool.acquire() as conn, conn.transaction():
+            n = await conn.fetch(
+                "UPDATE alerts SET data = jsonb_set(coalesce(data, '{}'::jsonb), '{severity_override}', jsonb_build_object("
+                "'from', coalesce(data->'severity_override'->>'from', severity), 'to', $2::text, 'by', $3::text)), severity = $2 "
+                "WHERE id = ANY($1::bigint[]) AND severity <> $2 RETURNING id", params["alert_ids"], params["severity"],
+                user or "user")
+            await conn.execute("INSERT INTO alert_comments (alert_id, author, body) SELECT unnest($1::bigint[]), $2, $3",
+                               [r["id"] for r in n], user or "user",
+                               _note(f"Severity set to {params['severity']} on a proposal of the AI analyst.", reason))
         return {"updated": len(n)}
     raise ValueError(f"unknown action {action}")
 
@@ -250,7 +264,8 @@ async def decide(s: Settings, chat_id: int, call_id: str, approve: bool, user: s
     stamp = datetime.now(timezone.utc).isoformat()
     if approve:
         try:
-            result = await execute(s, body["proposal"]["action"], body["proposal"]["params"], user, client_ip)
+            result = await execute(s, body["proposal"]["action"], body["proposal"]["params"], user, client_ip,
+                                   body["proposal"].get("reason") or "")
             body.update(status="approved", result=db.jsonable(result), by=user, at=stamp,
                         note="The user approved it and it was carried out.")
         except (ValueError, LookupError) as exc:
