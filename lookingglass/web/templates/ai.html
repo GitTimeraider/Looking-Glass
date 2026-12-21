@@ -4,10 +4,11 @@
 <script src="/static/vendor/purify.min.js"></script>
 {% endblock %}
 {% block body %}
-<header class="top"><h1>AI security analyst</h1><span class="muted small">model: {{ ai_model }}</span>{% if ai_privacy %}<a class="pill small" href="/settings#ai" title="Privacy mode: local addresses and names are replaced by pseudonyms before anything is sent to the AI, and translated back in the answers (Settings › AI analyst)">🔒 Privacy mode</a>{% endif %}</header>
+<header class="top"><h1>AI security analyst</h1>{% if ai_enabled %}<label class="muted small model-pick" title="The model that answers in this conversation. Alert triage, reports and plain-language search always use the default model. More models: Settings › AI analyst › Models.">model
+  <select id="model"><option value="default">{{ ai_model }}</option></select></label>{% else %}<span class="muted small">model: {{ ai_model }}</span>{% endif %}{% if ai_privacy %}<a class="pill small" href="/settings#ai" title="Privacy mode: local addresses and names are replaced by pseudonyms before anything is sent to the AI, and translated back in the answers (Settings › AI analyst)">🔒 Privacy mode</a>{% endif %}</header>
 <div class="tabs"><button class="on">Analyst</button><a class="btn tab" href="/usage">Usage &amp; cost</a></div>
 {% if not ai_enabled %}
-<div class="card">The AI analyst is not configured yet. Enter the API key (and optionally base URL / model) under <a href="/settings#ai">Settings › AI analyst</a>.</div>
+<div class="card">The AI analyst is not configured yet. Add an API connection and a model under <a href="/settings#ai">Settings › AI analyst</a>.</div>
 {% else %}
 <div class="chat">
   <div class="card list">
@@ -46,6 +47,34 @@ const PRESETS = [
 ];
 let chatId = null, convo = [];
 const msgsEl = document.getElementById("msgs");
+
+/* ---------- the model that answers: the default one or an extra model (Settings › AI analyst › Models) ---------- */
+const modelSel = document.getElementById("model");
+let models = [], wantedModel = "default";
+async function loadModels() {
+  try { models = (await LG.api("/api/ai/models")).models; } catch (e) { return; }
+  const host = u => { try { return new URL(u).host; } catch (e) { return u; } };
+  // grouped by API connection; the default model first
+  const groups = [];
+  for (const m of models) {
+    const label = m.connection_name || host(m.base_url);
+    let g = groups.find(x => x.label === label);
+    if (!g) groups.push(g = { label, items: [] });
+    g.items.push(m);
+  }
+  const opt = m => `<option value="${LG.esc(m.id)}" ${m.enabled ? "" : "disabled"} title="${LG.esc(m.model)} at ${LG.esc(host(m.base_url))}">${LG.esc(m.name)}${m.name !== m.model ? " · " + LG.esc(m.model) : ""}${m.default ? " (default)" : ""}${m.enabled ? "" : " - no API key"}</option>`;
+  modelSel.innerHTML = groups.length > 1 ? groups.map(g => `<optgroup label="${LG.esc(g.label)}">${g.items.map(opt).join("")}</optgroup>`).join("")
+    : models.map(opt).join("");
+  pickModel(wantedModel);
+}
+function pickModel(id) {
+  wantedModel = String(id || "default");
+  const def = models.find(m => m.default);
+  const ok = models.find(m => m.id === wantedModel && m.enabled) || def;
+  if (ok) modelSel.value = ok.id;
+}
+// a conversation keeps its model: changing it here makes the next answers come from the new one
+modelSel.onchange = () => (wantedModel = modelSel.value, modelSel.title = models.find(m => m.id === modelSel.value)?.model || "");
 document.getElementById("presets").innerHTML = PRESETS.map(p => `<button class="secondary">${LG.esc(p)}</button>`).join("");
 document.querySelectorAll("#presets button").forEach(b => b.onclick = () => send(b.textContent));
 
@@ -90,7 +119,7 @@ async function showSent() {
     return `<div class="msg sent-msg ${m.role === "user" ? "user" : "assistant"}"><div class="sent-role small muted">${LG.esc(role[m.role] || m.role)}</div>${text}${calls}</div>`;
   }).join("");
   msgsEl.innerHTML = `<div class="sent-note small">${note}</div>
-    <details class="sent-msg sent-tool"><summary>Instructions to the AI (system prompt) <span class="muted small">- model ${LG.esc(d.model)} at ${LG.esc(d.base_url)}, tools: ${LG.esc(d.tools.join(", "))}</span></summary>
+    <details class="sent-msg sent-tool"><summary>Instructions to the AI (system prompt) <span class="muted small">- model ${LG.esc(d.model_name && d.model_name !== d.model ? d.model_name + " · " : "")}${LG.esc(d.model)} at ${LG.esc(d.base_url)}, tools: ${LG.esc(d.tools.join(", "))}</span></summary>
       <pre class="sent-pre">${LG.esc(d.system)}</pre></details>${body}`;
   // click / tap / Enter: swap between the pseudonym and the real value it stands for (phones have no hover)
   msgsEl.querySelectorAll("mark.pseudo[data-real]").forEach(mk => {
@@ -104,12 +133,16 @@ sentBtn.onclick = () => { sentView = !sentView; convTools(); sentView ? showSent
 
 function renderMessages(msgs) {
   if (sentView) { sentView = false; convTools(); }  // a new answer / another chat: back to the normal view
-  // only the questions and the final answers: the analyst's interim notes and its tool calls (queries) are left out
+  // only the questions and the final answers: the analyst's interim notes and its tool calls (queries) are left out.
+  // The text the analyst writes together with a proposal IS an answer (models often put the whole analysis there and
+  // only a short line after the card), so that is shown too.
   msgsEl.innerHTML = msgs.map((m, i) => {
     if (m.role === "user") return `<div class="msg user">${LG.esc(m.content)}</div>`;
     if (m.role === "tool") return proposalCard(m);
     const next = msgs[i + 1];
-    const final = m.role === "assistant" && m.content && !(m.tool_calls || []).length && (!next || next.role === "user");
+    const calls = m.tool_calls || [];
+    const proposes = calls.some(c => ((c.function || {}).name || c.name) === "propose_action");
+    const final = m.role === "assistant" && m.content && (proposes || (!calls.length && (!next || next.role === "user")));
     return final ? `<div class="msg assistant">${LG.md(m.content)}</div>` : "";
   }).join("");
   msgsEl.querySelectorAll("[data-decide]").forEach(b => b.onclick = () => decide(b.dataset.decide, b.dataset.ok === "1", b));
@@ -200,6 +233,7 @@ document.getElementById("del-sel").onclick = async () => {
 async function openChat(id) {
   const c = await LG.api(`/api/ai/chats/${id}`);
   chatId = id; convo = c.messages; renderMessages(convo); convTools(); loadChats();
+  pickModel(c.model_id);
   if (c.job) {  // its analysis is still running (sent from here, before a reload or from another device): show and follow it
     showThinking();
     follow(c.job, id);
@@ -262,7 +296,7 @@ async function send(text) {
   renderMessages(convo);
   showThinking();
   try {
-    const started = await LG.api("/api/ai/message", { method: "POST", body: { chat_id: chatId, text } });
+    const started = await LG.api("/api/ai/message", { method: "POST", body: { chat_id: chatId, text, model: modelSel.value } });
     chatId = started.chat_id;  // the question is saved already: the chat shows in the list, marked busy, right away
     posting = false;
     convTools(); loadChats();
@@ -275,7 +309,8 @@ async function send(text) {
 }
 document.getElementById("send").onclick = () => send();
 document.getElementById("input").onkeydown = e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) send(); };
-document.getElementById("new").onclick = () => { chatId = null; convo = []; renderMessages([]); convTools(); loadChats(); };
+document.getElementById("new").onclick = () => { chatId = null; convo = []; renderMessages([]); convTools(); loadChats(); pickModel("default"); };
+loadModels();
 loadChats();
 const q = LG.qs().q; if (q) { window.history.replaceState(null, "", "/ai"); send(q); }
 </script>

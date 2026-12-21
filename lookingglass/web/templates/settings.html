@@ -11,6 +11,67 @@
 </div>
 {% for g in ["opnsense", "unifi", "backrest", "bichon", "swag", "ai", "reports", "ingest", "data", "behavior", "intel", "coord", "blocking", "email", "display", "vulns", "drift", "exfil", "custom", "maps", "export"] %}
 <section data-s="{{ g }}" {% if g != "opnsense" %}hidden{% endif %}>
+  {% if g == "ai" %}
+  <div class="card" id="ai-conns-card" style="margin-bottom:14px">
+    <h3>API connections</h3>
+    <p class="small muted">Where the models are reached: an OpenAI-compatible address and its API key - Anthropic
+      (https://api.anthropic.com/v1/), OpenAI (https://api.openai.com/v1/), a gateway such as OmniRoute / LiteLLM, or a
+      local Ollama (http://&lt;host&gt;:11434/v1/). One connection serves as many models as you like (Models, below).
+      Keys are stored encrypted and never shown again.</p>
+    <div id="ai-conns"></div>
+    <h4 style="margin:14px 0 6px" id="aic-title">Add a connection</h4>
+    <form id="aic-form" class="settings-form" autocomplete="off" onsubmit="return false">
+      <input type="hidden" name="id">
+      <label>Name<input name="name" placeholder="OpenAI" maxlength="60"></label>
+      <label>API base URL<input name="base_url" placeholder="https://api.openai.com/v1/"></label>
+      <label>API key <span class="muted small" id="aic-key-note">(a local model without one: any word, e.g. none)</span><input name="api_key" type="password" autocomplete="new-password" placeholder="sk-…"></label>
+    </form>
+    <div class="filters" style="margin-top:10px">
+      <button type="button" id="aic-save">Add connection</button>
+      <button type="button" class="secondary" id="aic-test" title="Reads the connection's model list with this address and key">Test connection</button>
+      <button type="button" class="secondary" id="aic-cancel" hidden>Cancel</button>
+    </div>
+    <div class="small" id="aic-msg"></div>
+  </div>
+  <div class="card" id="ai-models-card" style="margin-bottom:14px">
+    <h3>Models</h3>
+    <p class="small muted">The models the analyst can use, each with your name for it, the connection it goes through
+      and its prices per million tokens (0 = a subscription or free: its 5-hour / weekly window is shown instead of a cost).
+      The <b>default</b> model does alert triage, reports and plain-language search and answers new conversations; any
+      model can be picked per conversation in the <a href="/ai">AI Analyst</a>. <a href="/usage">Usage &amp; cost</a>
+      counts every model on its own.</p>
+    <div id="ai-models"></div>
+    <h4 style="margin:14px 0 6px">Add models from a connection</h4>
+    <div class="filters">
+      <select id="aim-conn" title="The connection the models go through"></select>
+      <button type="button" class="secondary" id="aim-load" title="Ask the connection which models it offers">Load models</button>
+      <span class="muted small">or</span>
+      <input id="aim-new" placeholder="type model names, e.g. gpt-5, gpt-5-mini" style="min-width:280px">
+      <button type="button" class="secondary" id="aim-add">Add</button>
+    </div>
+    <div id="aim-avail" hidden class="aim-avail">
+      <div class="filters"><input id="aim-filter" placeholder="Filter…" style="min-width:200px">
+        <button type="button" class="secondary small" id="aim-all">Tick all shown</button>
+        <button type="button" class="small" id="aim-take">Add ticked</button>
+        <button type="button" class="secondary small" id="aim-close">Close</button></div>
+      <div id="aim-list" class="aim-list"></div>
+    </div>
+    <div id="aim-edit" hidden class="aim-avail">
+      <h4 style="margin:0 0 8px" id="aim-edit-title">Edit model</h4>
+      <form id="aim-form" class="settings-form" autocomplete="off" onsubmit="return false">
+        <input type="hidden" name="id">
+        <label>Name <span class="muted small">(shown in the model picker)</span><input name="name" maxlength="60"></label>
+        <label>Connection<select name="connection_id"></select></label>
+        <label>Model <span class="muted small">(the provider's name)</span><input name="model"></label>
+        <label>Price per million input tokens<input name="price_in" placeholder="0"></label>
+        <label>Price per million output tokens<input name="price_out" placeholder="0"></label>
+      </form>
+      <div class="filters" style="margin-top:10px"><button type="button" id="aim-save">Save model</button>
+        <button type="button" class="secondary" id="aim-cancel">Cancel</button></div>
+    </div>
+    <div class="small" id="aim-msg"></div>
+  </div>
+  {% endif %}
   <div class="card">
     {% if g == "vulns" %}<p class="small muted">Known vulnerabilities (CVEs) in the packages of your containers, found with
       Grype on the package list Syft makes (Unraid servers › Container packages must be on). Only what is in the final image
@@ -70,7 +131,7 @@
     <form class="settings-form" data-group="{{ g }}" autocomplete="off"></form>
     <div class="filters" style="margin-top:12px">
       <button type="button" data-save="{{ g }}">Save</button>
-      {% if g in ("opnsense", "unifi", "backrest", "bichon", "swag", "ai") %}<button type="button" class="secondary" data-test="{{ g }}">Test connection</button>{% endif %}
+      {% if g in ("opnsense", "unifi", "backrest", "bichon", "swag") %}<button type="button" class="secondary" data-test="{{ g }}">Test connection</button>{% endif %}
       {% if g == "display" %}<button type="button" class="secondary" id="display-defaults" title="Theme, accent, menu bar, corners, time format, name, logo and favicon back to the built-in defaults">Restore defaults</button>{% endif %}
       {% if g == "email" %}<input id="mail-test-to" placeholder="Test recipient (default: the sender address)" style="min-width:260px">
       <button type="button" class="secondary" data-test="email">Send test mail</button>{% endif %}
@@ -262,7 +323,7 @@ document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => {
   history.replaceState(null, "", "#" + b.dataset.t);
 });
 // the alert filters moved to Alerts › Filters: old links and bookmarks (/settings?mute=1&…#filters) still work
-if (location.hash === "#filters") location.replace("/alerts/filters" + location.search);
+if (location.hash === "#filters" || /[?&](mute|edit)=/.test(location.search)) location.replace("/alerts/filters" + location.search);
 if (location.hash) { const b = document.querySelector(`#tabs [data-t="${location.hash.slice(1)}"]`); if (b) b.click(); }
 let FIELDS = [];
 function fieldHtml(f) {
@@ -328,7 +389,7 @@ function groupValues(g) {
 }
 async function loadSettings() {
   const d = await LG.api("/api/settings"); FIELDS = d.fields;
-  document.querySelectorAll(".settings-form").forEach(form => form.innerHTML = FIELDS.filter(f => f.group === form.dataset.group).map(fieldHtml).join(""));
+  document.querySelectorAll(".settings-form[data-group]").forEach(form => form.innerHTML = FIELDS.filter(f => f.group === form.dataset.group).map(fieldHtml).join(""));
   wireLists();
   wireImages();
   wireTheme();
@@ -653,5 +714,149 @@ document.getElementById("nr-save").onclick = async () => {
   } catch (e) { nmsg(LG.esc(e.message)); }
 };
 loadFilters().then(loadRules);
+
+/* ---------- AI analyst › API connections and Models ---------- */
+let aiConns = [], aiModelList = [], aimAvail = [];
+const aicForm = document.getElementById("aic-form"), aimForm = document.getElementById("aim-form");
+const aiSay = id => (t, ok) => { const m = document.getElementById(id); m.className = "small " + (ok ? "ok" : "err"); m.innerHTML = t; };
+const aicMsg = aiSay("aic-msg"), aimMsg = aiSay("aim-msg");
+const aiHost = u => { try { return new URL(u).host; } catch (e) { return u; } };
+const priceText = m => Number(m.price_in) || Number(m.price_out) ? `${LG.esc(String(m.price_in))} / ${LG.esc(String(m.price_out))}` : `<span class="muted">subscription / free</span>`;
+async function loadAiModels() {
+  let d;
+  try { d = await LG.api("/api/ai/models"); } catch (e) { return aimMsg(LG.esc(e.message)); }
+  aiConns = d.connections; aiModelList = d.models.filter(m => m.connection);
+  LG.table("#ai-conns", [
+    { k: "name", l: "Name", f: v => LG.esc(v) },
+    { k: "base_url", l: "Address", f: v => `<span title="${LG.esc(v)}">${LG.esc(aiHost(v))}</span>` },
+    { k: "key_set", l: "Key", f: v => v ? "set" : `<span class="bad">none</span>` },
+    { k: "models", l: "Models", num: true },
+    { k: "id", l: "", f: v => `<button type="button" class="secondary small" data-aic-edit="${LG.esc(v)}">Edit</button>
+        <button type="button" class="danger small" data-aic-del="${LG.esc(v)}">Remove</button>` },
+  ], aiConns, "No connection yet: add the first one below.");
+  LG.table("#ai-models", [
+    { k: "name", l: "Name", f: (v, m) => `${LG.esc(v)}${m.default ? ` <span class="pill">default</span>` : ""}` },
+    { k: "model", l: "Model", f: v => `<span class="mono">${LG.esc(v)}</span>` },
+    { k: "connection_name", l: "Connection", f: v => LG.esc(v) },
+    { k: "price_in", l: "Price in / out", f: (v, m) => priceText(m) },
+    { k: "id", l: "", f: (v, m) => `${m.default ? "" : `<button type="button" class="secondary small" data-aim-default="${LG.esc(v)}" title="Triage, reports and plain-language search then use this model">Make default</button>`}
+        <button type="button" class="secondary small" data-aim-test="${LG.esc(v)}" title="Send it one tiny question">Test</button>
+        <button type="button" class="secondary small" data-aim-edit="${LG.esc(v)}">Edit</button>
+        <button type="button" class="danger small" data-aim-del="${LG.esc(v)}" ${m.default && aiModelList.length > 1 ? `disabled title="Make another model the default first"` : ""}>Remove</button>` },
+  ], aiModelList, aiConns.length ? "No models yet: Load models from a connection below." : "Add a connection first.");
+  const opts = aiConns.map(c => `<option value="${LG.esc(c.id)}">${LG.esc(c.name)} (${LG.esc(aiHost(c.base_url))})</option>`).join("");
+  const sel = document.getElementById("aim-conn"), keep = sel.value;
+  sel.innerHTML = opts || `<option value="">add a connection first</option>`;
+  if (aiConns.some(c => c.id === keep)) sel.value = keep;
+  aimForm.connection_id.innerHTML = opts;
+  document.querySelectorAll("[data-aic-edit]").forEach(b => b.onclick = () => editConn(aiConns.find(c => c.id === b.dataset.aicEdit)));
+  document.querySelectorAll("[data-aic-del]").forEach(b => b.onclick = async () => {
+    const c = aiConns.find(x => x.id === b.dataset.aicDel);
+    if (!confirm(`Remove the connection "${c.name}"${c.models ? ` and its ${c.models} model(s)` : ""}? Conversations held with them continue with the default model.`)) return;
+    try { await LG.api(`/api/ai/connections/${c.id}`, { method: "DELETE" }); editConn(null); aicMsg("Removed.", true); loadAiModels(); }
+    catch (e) { aicMsg(LG.esc(e.message)); }
+  });
+  document.querySelectorAll("[data-aim-edit]").forEach(b => b.onclick = () => editModel(aiModelList.find(m => m.id === b.dataset.aimEdit)));
+  document.querySelectorAll("[data-aim-del]").forEach(b => b.onclick = async () => {
+    const m = aiModelList.find(x => x.id === b.dataset.aimDel);
+    if (!confirm(`Remove the model "${m.name}"? Conversations held with it continue with the default model.`)) return;
+    try { await LG.api(`/api/ai/models/${m.id}`, { method: "DELETE" }); editModel(null); aimMsg("Removed.", true); loadAiModels(); }
+    catch (e) { aimMsg(LG.esc(e.message)); }
+  });
+  document.querySelectorAll("[data-aim-default]").forEach(b => b.onclick = async () => {
+    const m = aiModelList.find(x => x.id === b.dataset.aimDefault);
+    try { await LG.api(`/api/ai/models/${m.id}/default`, { method: "POST" }); aimMsg(`“${LG.esc(m.name)}” is the default model now.`, true); loadAiModels(); }
+    catch (e) { aimMsg(LG.esc(e.message)); }
+  });
+  document.querySelectorAll("[data-aim-test]").forEach(b => b.onclick = async () => {
+    const m = aiModelList.find(x => x.id === b.dataset.aimTest);
+    aimMsg(`<span class="spinner"></span> testing ${LG.esc(m.name)}…`, true);
+    try { const r = await LG.api(`/api/ai/models/${m.id}/test`, { method: "POST" });
+      aimMsg(r.ok ? `${LG.esc(m.name)} answered “${LG.esc(r.reply)}”.` : `${LG.esc(m.name)}: ` + LG.esc(r.error), r.ok); }
+    catch (e) { aimMsg(LG.esc(e.message)); }
+  });
+}
+/* connections */
+const connValues = () => ({ id: aicForm.id.value || undefined, name: aicForm.name.value, base_url: aicForm.base_url.value, api_key: aicForm.api_key.value });
+function editConn(c) {
+  aicForm.id.value = c ? c.id : ""; aicForm.name.value = c ? c.name : ""; aicForm.base_url.value = c ? c.base_url : ""; aicForm.api_key.value = "";
+  document.getElementById("aic-key-note").textContent = c ? "(empty = keep the stored key)" : "(a local model without one: any word, e.g. none)";
+  document.getElementById("aic-title").textContent = c ? `Edit “${c.name}”` : "Add a connection";
+  document.getElementById("aic-save").textContent = c ? "Save connection" : "Add connection";
+  document.getElementById("aic-cancel").hidden = !c;
+  if (c) document.getElementById("aic-title").scrollIntoView({ behavior: "smooth", block: "center" });
+}
+document.getElementById("aic-cancel").onclick = () => { editConn(null); aicMsg("", true); };
+document.getElementById("aic-save").onclick = async () => {
+  const v = connValues();
+  try {
+    const c = await LG.api(v.id ? `/api/ai/connections/${v.id}` : "/api/ai/connections", { method: v.id ? "PUT" : "POST", body: v });
+    editConn(null); await loadAiModels();
+    document.getElementById("aim-conn").value = c.id;
+    aicMsg(v.id ? "Saved." : `Added. Now add its models below: <i>Load models</i> with “${LG.esc(c.name)}” chosen.`, true);
+  } catch (e) { aicMsg(LG.esc(e.message)); }
+};
+document.getElementById("aic-test").onclick = async () => {
+  aicMsg(`<span class="spinner"></span> testing…`, true);
+  try {
+    const r = await LG.api("/api/ai/connections/test", { method: "POST", body: connValues() });
+    aicMsg(r.ok ? `Connected: it offers ${r.count} model${r.count === 1 ? "" : "s"} (${LG.esc(r.sample.join(", "))}${r.count > 5 ? ", …" : ""}).` : "Failed: " + LG.esc(r.error), r.ok);
+  } catch (e) { aicMsg(LG.esc(e.message)); }
+};
+/* models: several of one connection at once, or one by one */
+function renderAvail() {
+  const q = document.getElementById("aim-filter").value.trim().toLowerCase(), cid = document.getElementById("aim-conn").value;
+  const have = new Set(aiModelList.filter(m => m.connection === cid).map(m => m.model));
+  const shown = aimAvail.filter(m => !q || m.toLowerCase().includes(q));
+  document.getElementById("aim-list").innerHTML = shown.map(m => `<label class="chk"><input type="checkbox" value="${LG.esc(m)}" ${have.has(m) ? "checked disabled" : ""}> <span class="mono">${LG.esc(m)}</span></label>`).join("")
+    || `<div class="empty small">Nothing matches.</div>`;
+}
+async function addModels(names) {
+  const cid = document.getElementById("aim-conn").value;
+  if (!names.length) return;
+  try {
+    const r = await LG.api("/api/ai/models", { method: "POST", body: { connection_id: cid, models: names } });
+    await loadAiModels(); renderAvail();
+    aimMsg(r.added.length ? `${r.added.length} model${r.added.length === 1 ? "" : "s"} added. Set prices or a name with <i>Edit</i>; pick them in the <a href="/ai">AI Analyst</a>.`
+      : "Those models are in the list already.", true);
+  } catch (e) { aimMsg(LG.esc(e.message)); }
+}
+document.getElementById("aim-load").onclick = async () => {
+  const cid = document.getElementById("aim-conn").value;
+  if (!cid) return aimMsg("Add a connection first.");
+  aimMsg(`<span class="spinner"></span> asking the connection for its models…`, true);
+  try {
+    const r = await LG.api("/api/ai/connections/available", { method: "POST", body: { connection_id: cid } });
+    if (!r.ok) return aimMsg(LG.esc(r.error));
+    aimAvail = r.models; document.getElementById("aim-filter").value = "";
+    document.getElementById("aim-avail").hidden = false; renderAvail();
+    aimMsg(`It offers ${r.models.length} model${r.models.length === 1 ? "" : "s"}: tick the ones you want, then <i>Add ticked</i>.`, true);
+  } catch (e) { aimMsg(LG.esc(e.message)); }
+};
+document.getElementById("aim-conn").onchange = () => { document.getElementById("aim-avail").hidden = true; };
+document.getElementById("aim-filter").oninput = renderAvail;
+document.getElementById("aim-all").onclick = () => document.querySelectorAll("#aim-list input:not(:disabled)").forEach(c => c.checked = true);
+document.getElementById("aim-take").onclick = () => addModels([...document.querySelectorAll("#aim-list input:checked:not(:disabled)")].map(c => c.value));
+document.getElementById("aim-close").onclick = () => document.getElementById("aim-avail").hidden = true;
+document.getElementById("aim-add").onclick = () => { const i = document.getElementById("aim-new"); addModels(i.value.split(/[,\n]/).map(x => x.trim()).filter(Boolean)); i.value = ""; };
+document.getElementById("aim-new").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); document.getElementById("aim-add").click(); } };
+function editModel(m) {
+  document.getElementById("aim-edit").hidden = !m;
+  if (!m) return;
+  aimForm.id.value = m.id; aimForm.name.value = m.name; aimForm.connection_id.value = m.connection; aimForm.model.value = m.model;
+  aimForm.price_in.value = String(m.price_in); aimForm.price_out.value = String(m.price_out);
+  document.getElementById("aim-edit-title").textContent = `Edit “${m.name}”`;
+  document.getElementById("aim-edit").scrollIntoView({ behavior: "smooth", block: "center" });
+}
+document.getElementById("aim-cancel").onclick = () => editModel(null);
+document.getElementById("aim-save").onclick = async () => {
+  const f = aimForm;
+  try {
+    await LG.api(`/api/ai/models/${f.id.value}`, { method: "PUT", body: { name: f.name.value, connection_id: f.connection_id.value,
+      model: f.model.value, price_in: f.price_in.value, price_out: f.price_out.value } });
+    editModel(null); aimMsg("Saved.", true); loadAiModels();
+  } catch (e) { aimMsg(LG.esc(e.message)); }
+};
+loadAiModels();
 </script>
 {% endblock %}

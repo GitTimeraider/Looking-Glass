@@ -94,6 +94,8 @@ CREATE TABLE IF NOT EXISTS ai_chats (
     title      TEXT NOT NULL,
     messages   JSONB NOT NULL DEFAULT '[]'::jsonb
 );
+-- the model the conversation is held with (an ai_api_models id; NULL = the default model)
+ALTER TABLE ai_chats ADD COLUMN IF NOT EXISTS model_id TEXT;
 
 CREATE TABLE IF NOT EXISTS kv (
     key   TEXT PRIMARY KEY,
@@ -637,6 +639,31 @@ CREATE TABLE IF NOT EXISTS ai_usage (
 );
 CREATE INDEX IF NOT EXISTS ai_usage_ts_idx ON ai_usage (ts DESC);
 CREATE INDEX IF NOT EXISTS ai_usage_ref_idx ON ai_usage (kind, ref);
+-- the model a request went to (ai_models.py: its ai_api_models id; 'default' before there were several) and its name then
+ALTER TABLE ai_usage ADD COLUMN IF NOT EXISTS profile TEXT;
+ALTER TABLE ai_usage ADD COLUMN IF NOT EXISTS profile_name TEXT;
+
+-- the AI analyst's API connections and models (Settings › AI analyst, ai_models.py): a connection = an address and API
+-- key; a model = a model of a connection with your name for it and its prices. One model is the default: alert
+-- triage, reports and plain-language search use it.
+CREATE TABLE IF NOT EXISTS ai_api_connections (
+    id          BIGSERIAL PRIMARY KEY,
+    name        TEXT NOT NULL,
+    base_url    TEXT NOT NULL,
+    api_key     TEXT NOT NULL DEFAULT '',         -- encrypted (crypto.py)
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS ai_api_models (
+    id            BIGSERIAL PRIMARY KEY,
+    name          TEXT NOT NULL,
+    connection_id BIGINT NOT NULL REFERENCES ai_api_connections (id) ON DELETE CASCADE,
+    model         TEXT NOT NULL,                  -- the provider's model name, e.g. gpt-5
+    price_in      TEXT NOT NULL DEFAULT '0',      -- per million tokens
+    price_out     TEXT NOT NULL DEFAULT '0',
+    is_default    BOOLEAN NOT NULL DEFAULT false,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ai_api_models_default_idx ON ai_api_models ((true)) WHERE is_default;
 
 -- key figures per month (stats.py): they outlive the event retention - year in review, month over month
 CREATE TABLE IF NOT EXISTS stats_monthly (

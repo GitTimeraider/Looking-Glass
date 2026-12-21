@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 import httpx
 import pytest
 
-from lookingglass import ai, ai_actions, ai_search, ai_subscription, ai_triage, ai_usage, db, privacy
+from lookingglass import ai, ai_actions, ai_models, ai_search, ai_subscription, ai_triage, ai_usage, db, privacy
 from lookingglass.config import Settings
 
 DSN = os.environ.get("TEST_DATABASE_URL")
@@ -304,6 +304,8 @@ def test_ai_features_use_privacy_mode(monkeypatch):
             new = await analyst.chat([], "Should device 192.168.1.50 be cut off?")
             assert any(t["function"]["name"] == "propose_action" for t in fake.sent[0]["tools"])
             assert "Approve / Dismiss" in fake.sent[0]["messages"][0]["content"]
+            assert "never replaces your answer" in fake.sent[0]["messages"][0]["content"]
+            assert "complete answer" in fake.sent[1]["messages"][-1]["content"]   # the card's tool result asks for it
             card = json.loads(next(m["content"] for m in new if m["role"] == "tool"))
             assert card["status"] == "pending" and card["proposal"]["params"]["ip"] == "192.168.1.50"  # the real address
             assert "192.168.1.50" not in json.dumps(fake.sent[1]["messages"][1:])   # the card goes back pseudonymized
@@ -333,8 +335,19 @@ def test_ai_features_use_privacy_mode(monkeypatch):
             assert out["status"] == "approved" and out["result"]["kind"] == "quarantine"
             b = await pool.fetchrow("SELECT host(ip) ip, kind, created_by, reason FROM blocks")
             assert (b["ip"], b["kind"], b["created_by"]) == ("192.168.1.50", "quarantine", "me") and "AI analyst" in b["reason"]
+            assert b["reason"].endswith("Reason: beaconing")                           # the analyst's why goes with it
             stored = await pool.fetchval("SELECT messages FROM ai_chats WHERE id = $1", chat_id)
             assert json.loads(next(m["content"] for m in stored if m["role"] == "tool"))["status"] == "approved"
+            # alert actions leave a comment with the analyst's reason on every alert they touched
+            await pool.execute("UPDATE alerts SET status = 'open', severity = 'high' WHERE id = $1", aid)
+            await ai_actions.execute(s, "change_severity", {"alert_ids": [aid], "severity": "low"}, "me", None,
+                                     "Known backup job.")
+            await ai_actions.execute(s, "close_alert", {"alert_ids": [aid], "reason": "false_positive"}, "me", None,
+                                     " Nightly\nbackup to the NAS. ")
+            notes = [r["body"] for r in await pool.fetch(
+                "SELECT body FROM alert_comments WHERE alert_id = $1 ORDER BY id", aid)][-2:]
+            assert notes == ["Severity set to low on a proposal of the AI analyst. Reason: Known backup job.",
+                             "Closed as false positive on a proposal of the AI analyst. Reason: Nightly backup to the NAS."]
             # actions switched off: the tool is not offered at all
             s.ai_actions = False
             fake = FakeAI([{"content": "ok"}])
@@ -354,8 +367,9 @@ def test_ai_features_use_privacy_mode(monkeypatch):
             # ---- a subscription: the windows from the answers, the pause percentage, the usage address
             ai_subscription.note(httpx.Headers({"anthropic-ratelimit-unified-5h-utilization": "0.85",
                                                 "anthropic-ratelimit-unified-5h-reset": "4102444800",
-                                                "anthropic-ratelimit-unified-7d-utilization": "0.2"}))
-            ai_subscription._stored_at = 0
+                                                "anthropic-ratelimit-unified-7d-utilization": "0.2"}),
+                                 ai_models.default(settings()))
+            ai_subscription._stored_at.clear()
             st = await ai_subscription.state(settings())
             assert st["applies"] and st["source"] == "answers" and not st["paused"]
             assert [(w["name"], w["pct"]) for w in st["windows"]] == [("5-hour window", 85.0), ("Week", 20.0)]
@@ -364,7 +378,7 @@ def test_ai_features_use_privacy_mode(monkeypatch):
             assert "5-hour window" in await ai_usage.wait_reason(settings(ai_sub_pause_pct="80"))
             assert not await ai_usage.over_budget(settings(ai_sub_pause_pct="90"))
             assert not await ai_usage.over_budget(settings(ai_sub_pause_pct="80", ai_price_in="3"))   # prices set: cost counts
-            assert (await ai_subscription.state(settings(ai_sub_usage="off"))) == {"applies": False, "windows": []}
+            assert (await ai_subscription.state(settings(ai_sub_usage="off"))) == {"applies": False, "windows": [], "rate": []}
             seen = []
 
             def gateway(request):
@@ -400,7 +414,7 @@ def test_ai_features_use_privacy_mode(monkeypatch):
             monkeypatch.setattr(ai_subscription.httpx, "AsyncClient",
                                 lambda **kw: real(transport=httpx.MockTransport(lambda r: httpx.Response(404, text="not found")), **kw))
             assert (await ai_subscription.state(settings(), force=True))["error"] == ""
-            ai_subscription._gateway = False
+            ai_subscription._gateway.clear()
             assert (await ai_triage.tick(ai.Analyst(settings(ai_triage=True, ai_budget_month="0.000001")),
                                          settings(ai_triage=True, ai_budget_month="0.000001"))).startswith("waiting: this month")
             await pool.execute("TRUNCATE alerts, ai_usage, ai_chats, blocks, ai_pseudonyms")

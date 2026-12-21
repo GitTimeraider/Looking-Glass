@@ -209,28 +209,76 @@ All of the above go through [privacy mode](#ai-privacy-mode-pseudonyms):
   pseudonyms, and the card - and Approve - use the real address.
 * **Report analyses** (standard, per device / network / tag, year in review) follow the general switch, as before.
 
+## API connections and models
+
+*Settings › AI analyst* starts with two lists:
+
+* **API connections** - where models are reached: a name, an OpenAI-compatible **API base URL** and its **API key**
+  (stored encrypted, never shown again). Anthropic `https://api.anthropic.com/v1/`, OpenAI `https://api.openai.com/v1/`,
+  a gateway such as OmniRoute or LiteLLM, or a local Ollama `http://<host>:11434/v1/` (no key needed there: enter any
+  word, e.g. `none`). **Test connection** reads the connection's model list.
+* **Models** - the models the analyst can use: your **name** for it (shown in the model picker), the **connection** it
+  goes through, the provider's **model** name and its **prices** per million input / output tokens (0 = a subscription
+  or free). One API key serves as many models as you like: under *Add models from a connection* pick the connection,
+  press **Load models** (it asks the endpoint which models it offers), tick the ones you want and **Add ticked** - or
+  type several names at once. **Edit** a model to rename it or set its prices; **Test** sends it one tiny question.
+
+One model is the **default** (**Make default** on any other): alert triage, scheduled and manual reports,
+plain-language search and new conversations use it. The default model, and the connection it goes through, cannot be
+removed while other models are left.
+
+On *Tools › AI Analyst*, the **model** picker in the header (grouped by connection) chooses who answers. A
+conversation remembers its model: open it again and the picker shows it; change the picker and the next answers come
+from the new model. When a model is removed, its conversations continue with the default one.
+
+**Upgrading**: the AI address, key, model and prices of earlier versions become the first connection and the default
+model, once, at the first start. `AI_BASE_URL` / `AI_API_KEY` / `AI_MODEL` from the environment do the same on a new
+installation.
+
+**Privacy mode** works the same for every model and connection: whichever model answers, local addresses and names
+are replaced by pseudonyms before anything is sent, and translated back in the answer.
+
 ## Usage and cost
 
 *Tools › AI Analyst › Usage & cost* shows the tokens and the cost per day, per kind of work (conversations, report analysis,
 alert triage, plain-language search) and per model, and the latest runs. Set under *Settings › AI analyst*:
 
-* **Price per million input / output tokens** and **Currency sign** - what your provider charges; without prices only
-  tokens are counted. A run marked *estimated* came from an endpoint that reports no token counts (about four
+* **Currency sign** - the prices themselves are set per model (Models › Edit); without prices only tokens are counted. A run marked *estimated* came from an endpoint that reports no token counts (about four
   characters per token).
 * **Monthly budget** - when this month's cost passes it, the automatic work (alert triage, the analysis of scheduled
   reports) stops until next month. Your own questions always work. 0 = no limit.
 * **Keep the usage log (days)**.
 
+Every request is counted for the model that answered, with **that model's prices** (Settings › AI analyst › Models).
+The page shows a card per API connection - each of its models with this month's cost or tokens, and the limits the
+provider reports for that key - and the totals and charts of all models together. The monthly budget counts all
+models together.
+
+### Limits per model: Claude, ChatGPT, API keys
+
+Each model's limits belong to its own connection (address + key), so a Claude and a ChatGPT model each show their own:
+
+* **Subscription windows** (Claude Pro / Max, ChatGPT Plus / Pro through Codex) - the 5-hour window and the week, for a
+  model **without prices** (see the next section). Read from the gateway (OmniRoute) with that model's address and key,
+  or from the headers the provider sends along with every answer: `anthropic-ratelimit-unified-…` (Claude) or
+  `x-codex-primary-…` / `x-codex-secondary-…` (ChatGPT / Codex), when the endpoint passes them on.
+* **API rate limits** (an API key with prices: OpenAI, Anthropic) - how much of the provider's per-minute request and
+  token limits is used, from the `x-ratelimit-…` (OpenAI) or `anthropic-ratelimit-requests-…` / `-tokens-…` (Anthropic)
+  headers of the answers. Shown whenever the provider sends them; they never pause anything.
+
+*Subscription: pause automatic AI work at this percentage* looks at the **default model** only - that is the one the
+automatic work uses.
+
 ### With a Claude subscription instead of a price per token
 
 A Claude subscription (Pro / Max - the login Claude Code uses, reached through a gateway such as OmniRoute that offers
 it as an OpenAI-compatible endpoint) has no price per token. What counts there is how much of the **5-hour window**
-and of the **week** is used. When no prices are set, *Tools › AI Analyst › Usage & cost* shows a **Subscription** card
+and of the **week** is used. For a model without prices, *Tools › AI Analyst › Usage & cost* shows on its connection's card
 with every limit of the connection: the percentage used and when it starts again. Tokens and runs are still counted
 below it.
 
-**Nothing extra to fill in in Looking Glass**: the numbers are asked from the gateway with the *Base URL* and *API
-key* the AI analyst already uses (`<address>/v1/me/status`).
+**Nothing extra to fill in in Looking Glass**: the numbers are asked from the gateway with the connection's *API base URL* and
+*API key* (`<address>/v1/me/status`).
 
 One thing to switch on, once, **in OmniRoute** (web UI › *API keys* › the key Looking Glass uses): **Own Cost and
 Token Usage** and **Shared Account Quota**. Without them the gateway refuses the question and the card says so. A key

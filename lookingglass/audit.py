@@ -17,7 +17,7 @@ log = logging.getLogger(__name__)
 # API calls that change nothing worth recording: page layouts, refresh buttons, previews and connection tests
 SKIP_PREFIXES = ("/api/layout/", "/api/periods/")
 SKIP_SUFFIXES = ("/preview", )
-SKIP_PATHS = {"/api/ai/message", "/api/events/ask", "/api/transfer/preview", "/api/stats/refresh"}  # the conversation itself is stored (AI analyst); every question would be noise
+SKIP_PATHS = {"/api/ai/message", "/api/ai/connections/available", "/api/events/ask", "/api/transfer/preview", "/api/stats/refresh"}  # the conversation itself is stored (AI analyst); every question would be noise
 
 # readable names for the most common changes; anything else is shown as "<METHOD> <path>"
 LABELS = [
@@ -27,6 +27,14 @@ LABELS = [
     ("POST", "/api/admin/purge", "Collected data deleted"),
     ("POST", "/api/admin/backup", "Backup downloaded"),
     ("POST", "/api/ai/actions", "AI proposal approved / dismissed"),
+    ("POST", "/api/ai/connections/test", "AI connection tested"),
+    ("POST", "/api/ai/connections", "AI connection added"),
+    ("PUT", "/api/ai/connections/", "AI connection changed"),
+    ("DELETE", "/api/ai/connections/", "AI connection removed"),
+    ("POST", "/api/ai/models", "AI model(s) added"),
+    ("PUT", "/api/ai/models/", "AI model changed"),
+    ("DELETE", "/api/ai/models/", "AI model removed"),
+    ("POST", "/api/ai/models/", "AI model made the default / tested"),
     ("POST", "/api/transfer/export", "Configuration exported"),
     ("POST", "/api/transfer/import", "Configuration imported"),
     ("POST", "/api/container-actions", "Unraid container stopped / started"),
