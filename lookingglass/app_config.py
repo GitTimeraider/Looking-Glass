@@ -44,6 +44,7 @@ GROUPS = {
     "swag": "SWAG & CrowdSec",
     "email": "Email",
     "ai": "AI analyst",
+    "ai_legacy": "AI analyst: the default model (Settings › AI analyst › Models)",  # not shown
     "reports": "Reports",
     "ingest": "Log ingestion & network",
     "data": "Data & detection",
@@ -285,15 +286,12 @@ FIELDS: list[Field] = [
     Field("mail_link_url", "email", "Looking Glass address for links", "str", "How you open Looking Glass in the browser - "
           "used for the links in mails.", placeholder="http://192.168.1.10:8080"),
     # AI
-    Field("ai_base_url", "ai", "API base URL", "str",
-          "Any OpenAI-compatible endpoint. Claude: https://api.anthropic.com/v1/ · OpenAI: https://api.openai.com/v1/ · "
-          "Ollama: http://<host>:11434/v1/", placeholder="https://api.anthropic.com/v1/"),
-    Field("ai_api_key", "ai", "API key", "secret", "Anthropic: console.anthropic.com › API keys."),
-    Field("ai_model", "ai", "Model", "str", "e.g. claude-opus-5-5. This is the default model: alert triage, reports, "
-          "plain-language search and new conversations use it. More models: Extra models below - the AI Analyst page "
-          "lets you pick one per conversation.", placeholder="claude-opus-5-5"),
-    Field("ai_name", "ai", "Name of the default model", "str", "How it is called in the AI Analyst's model picker and on "
-          "the usage page. Empty = the model name.", placeholder="Claude"),
+    # the default model of the AI analyst: kept in step with Settings › AI analyst › Models by ai_models.apply, not
+    # edited here (an AI_BASE_URL / AI_API_KEY / AI_MODEL from the environment becomes the first connection, once)
+    Field("ai_base_url", "ai_legacy", "API base URL", "str"),
+    Field("ai_api_key", "ai_legacy", "API key", "secret"),
+    Field("ai_model", "ai_legacy", "Model", "str"),
+    Field("ai_name", "ai_legacy", "Name of the default model", "str"),
     Field("ai_max_tool_rounds", "ai", "Max tool rounds per question", "int", "", min=1, max=50),
     Field("ai_timeout", "ai", "Request timeout (seconds)", "int", "Per request to the model; also the longest "
           "pause allowed while an answer streams in.", min=10, max=1800),

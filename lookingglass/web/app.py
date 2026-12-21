@@ -1327,8 +1327,8 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
         except LookupError as exc:
             raise HTTPException(400, str(exc)) from exc
         if not prof.enabled:
-            raise HTTPException(400, f"The model '{prof.name}' is not complete - Settings › AI analyst › Extra models")
-        model_id = None if prof.is_default else prof.id
+            raise HTTPException(400, f"The model '{prof.name}' is not complete - Settings › AI analyst › API connections")
+        model_id = None if prof.id == ai_models.DEFAULT else prof.id  # the model itself, also the default one
         pending = history + [{"role": "user", "content": text}]
         created = not chat_id
         if chat_id:

@@ -27,7 +27,7 @@ log = logging.getLogger(__name__)
 
 # never readable by the model: accounts and MFA, the session key, stored settings and API keys, the real names
 # behind the privacy mode pseudonyms
-DENIED = {"users", "webauthn_credentials", "kv", "app_settings", "unraid_servers", "ai_models", "ai_pseudonyms"}
+DENIED = {"users", "webauthn_credentials", "kv", "app_settings", "unraid_servers", "ai_api_connections", "ai_models", "ai_pseudonyms"}
 TIMEOUT = "30s"
 
 _lock = asyncio.Lock()

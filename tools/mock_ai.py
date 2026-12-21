@@ -64,6 +64,14 @@ infection. The rest is the usual internet background noise, all blocked.
 GATEWAY_504 = "<html><head><title>504 Gateway Time-out</title></head><body><h1>504 Gateway Time-out</h1>nginx</body></html>"
 
 
+@app.get("/v1/models")
+async def models():
+    """The model list (Settings › AI analyst › Models › Load models)."""
+    names = {"openai": ["gpt-5", "gpt-5-mini", "gpt-5-nano", "o4-mini"], "codex": ["gpt-5-codex", "gpt-5"]}.get(
+        LIMITS, ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"])
+    return {"object": "list", "data": [{"id": n, "object": "model"} for n in names]}
+
+
 @app.post("/v1/chat/completions")
 async def chat(request: Request):
     body = await request.json()

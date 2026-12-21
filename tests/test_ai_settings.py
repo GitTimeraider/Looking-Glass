@@ -26,7 +26,8 @@ def test_tabs_match_the_settings_page():
     tabs = {t.split(" › ")[0] for g, t in ai.SETTINGS_TABS.items() if g not in ai.SETTINGS_ELSEWHERE}
     assert tabs <= ui, tabs - ui
     # the recurring mute windows are edited on the Alerts page (Filters tab), next to the alert filters
-    assert set(ai.SETTINGS_ELSEWHERE) == {"mute"} and "Alert filters" not in ui
+    # the default model is kept in step with Settings › AI analyst › Models (ai_models.py), not edited as fields
+    assert set(ai.SETTINGS_ELSEWHERE) == {"mute", "ai_legacy"} and "Alert filters" not in ui
     page = Path("lookingglass/web/templates/alert_filters.html").read_text()
     assert 'id="mute-schedule"' in page and 'id="flt-q"' in page
     assert set(ai.SETTINGS_TABS) == set(app_config.GROUPS)
