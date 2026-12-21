@@ -197,6 +197,22 @@ async def _migrate(s: Settings) -> None:
             "VALUES ($1, $2, $3, $4, $5, true)", (str(getattr(s, "ai_name", "") or "").strip() or s.ai_model)[:60],
             cid, s.ai_model, str(s.ai_price_in or "0"), str(s.ai_price_out or "0"))
         log.info("AI analyst: the settings became the connection '%s' with the default model %s", _guess_name(s.ai_base_url), s.ai_model)
+    # the extra models of the first version (table ai_models: one address + key per model): one connection per
+    # address + key, the models under it
+    if await pool.fetchval("SELECT to_regclass('ai_models') IS NOT NULL"):
+        made: dict[tuple[str, str], int] = {}
+        for r in await pool.fetch("SELECT * FROM ai_models ORDER BY id"):
+            key = crypto.decrypt(r["api_key"]) if r["api_key"] else ""
+            if (r["base_url"], key) not in made:
+                made[(r["base_url"], key)] = await pool.fetchval(
+                    "INSERT INTO ai_api_connections (name, base_url, api_key) VALUES ($1, $2, $3) RETURNING id",
+                    r["name"], r["base_url"], r["api_key"] or "")
+            mid = await pool.fetchval(
+                "INSERT INTO ai_api_models (name, connection_id, model, price_in, price_out) VALUES ($1, $2, $3, $4, $5) "
+                "RETURNING id", r["name"], made[(r["base_url"], key)], r["model"], r["price_in"], r["price_out"])
+            await pool.execute("UPDATE ai_chats SET model_id = $1 WHERE model_id = $2", str(mid), str(r["id"]))
+        if made:
+            log.info("AI analyst: %d model(s) of the first version moved to the Models list", sum(1 for _ in made))
     await db.kv_set(MIGRATED, True)
 
 

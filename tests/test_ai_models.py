@@ -154,9 +154,23 @@ def test_models_end_to_end(monkeypatch, tmp_path):
             await pool.execute("TRUNCATE ai_usage, ai_chats, kv")
             s = settings(ai_name="Claude Max")
             await pool.execute("TRUNCATE ai_api_connections CASCADE")
+            # an extra model of the first version (table ai_models) and a conversation held with it
+            await pool.execute("CREATE TABLE IF NOT EXISTS ai_models (id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL, "
+                               "base_url TEXT NOT NULL, api_key TEXT NOT NULL DEFAULT '', model TEXT NOT NULL, "
+                               "price_in TEXT NOT NULL DEFAULT '0', price_out TEXT NOT NULL DEFAULT '0')")
+            await pool.execute("TRUNCATE ai_models")
+            old = await pool.fetchval("INSERT INTO ai_models (name, base_url, api_key, model, price_in) VALUES "
+                                      "('Old GPT', 'http://old.test/v1', $1, 'gpt-4o', '2.5') RETURNING id", crypto.encrypt("sk-old"))
+            old_chat = await pool.fetchval("INSERT INTO ai_chats (title, model_id) VALUES ('o', $1) RETURNING id", str(old))
             # the first start: the settings of before become the first connection and the default model
             await ai_models.load(s)
-            assert [(c.name, c.base_url, c.api_key) for c in ai_models.connections()] == [("claude.test", "http://claude.test/v1", "k-claude")]
+            assert [(c.name, c.base_url, c.api_key) for c in ai_models.connections()] == [
+                ("claude.test", "http://claude.test/v1", "k-claude"), ("Old GPT", "http://old.test/v1", "sk-old")]
+            moved = next(p for p in ai_models.every(s) if p.model == "gpt-4o")
+            assert (moved.name, moved.price_in, moved.is_default) == ("Old GPT", 2.5, False)
+            assert await pool.fetchval("SELECT model_id FROM ai_chats WHERE id = $1", old_chat) == moved.id
+            await ai_models.delete_connection(s, moved.connection)
+            await pool.execute("DROP TABLE ai_models")
             d = ai_models.default(s)
             assert (d.name, d.model, d.is_default) == ("Claude Max", "claude-x", True) and d.id != "default"
             claude_conn = ai_models.connections()[0]
