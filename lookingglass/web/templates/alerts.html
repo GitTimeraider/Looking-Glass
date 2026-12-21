@@ -173,6 +173,12 @@ function portList(a, side) {
 }
 /* one alert: a compact summary line (click to open) and the full details below it */
 const expanded = new Set();
+/* closed before, then opened again by a detection run (detections.raise_alert): an older alert, not a new one */
+const reopened = a => a.status !== "closed" && (a.data || {}).reopened || null;
+function reopenedPill(a) {
+  const r = reopened(a);
+  return r ? ` <span class="pill" title="First raised ${LG.esc(LG.time(a.created_at))}, closed, and re-opened ${LG.esc(LG.time(r.at))}: ${LG.esc(r.why)}">re-opened</span>` : "";
+}
 function statusPills(a) {
   return `<span class="pill st-${LG.esc(a.status)}">${LG.esc(a.status)}</span>` +
     (a.close_reason === "false_positive" ? `<span class="pill" title="Closed as false positive">false positive</span>` : "") +
@@ -303,6 +309,7 @@ function details(a) {
       <div>Rule</div><div class="mono small al-rule">${LG.esc(a.rule)}</div>
       <div>Count</div><div>${LG.num(a.count)}</div>
       ${timeRows(a)}
+      ${reopened(a) ? `<div>Re-opened</div><div>${LG.esc(LG.time(reopened(a).at))} <span class="muted">(${LG.ago(reopened(a).at)})</span> - ${LG.esc(reopened(a).why)}. Comments from before are about the earlier occurrence.</div>` : ""}
       <div>Status</div><div>${statusPills(a)}</div>
       ${a.incident_id ? `<div>Incident</div><div><a href="/incidents?id=${a.incident_id}" title="The case this alert belongs to: its other alerts, notes and timeline">incident #${a.incident_id}</a></div>` : ""}
     </div>
@@ -396,7 +403,7 @@ function item(a) {
       <input type="checkbox" value="${a.id}" ${picked.has(a.id) ? "checked" : ""} aria-label="Select this alert">
       <div class="al-sum" role="button" tabindex="0" aria-expanded="${open}" data-toggle="${a.id}">
         <div class="al-title">${LG.sev(a.severity)} <b>${LG.esc(a.title)}</b>${a.count > 1 ? ` <span class="al-n" title="${LG.num(a.count)} times">×${LG.num(a.count)}</span>` : ""}${triPill(a)}</div>
-        <div class="al-meta small muted">${meta}${status === "all" || status.includes(",") || a.close_reason ? " " + statusPills(a) : ""}${a.incident_id ? ` <span class="pill" title="Part of incident #${a.incident_id} (General › Incidents)">incident #${a.incident_id}</span>` : ""}${a.muted_by ? ` <span title="Muted by ${LG.esc(a.muted_by.name)}">🔇</span>` : ""}${(a.comments || []).length ? ` <span class="al-cm-n" title="${a.comments.length} comment(s): ${LG.esc(a.comments[a.comments.length - 1].body.slice(0, 120))}">💬 ${a.comments.length}</span>` : ""}</div>
+        <div class="al-meta small muted">${meta}${status === "all" || status.includes(",") || a.close_reason ? " " + statusPills(a) : ""}${reopenedPill(a)}${a.incident_id ? ` <span class="pill" title="Part of incident #${a.incident_id} (General › Incidents)">incident #${a.incident_id}</span>` : ""}${a.muted_by ? ` <span title="Muted by ${LG.esc(a.muted_by.name)}">🔇</span>` : ""}${(a.comments || []).length ? ` <span class="al-cm-n" title="${a.comments.length} comment(s): ${LG.esc(a.comments[a.comments.length - 1].body.slice(0, 120))}">💬 ${a.comments.length}</span>` : ""}</div>
       </div>
       <span class="al-chev" data-toggle="${a.id}" aria-hidden="true">▸</span>
     </div>

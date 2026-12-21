@@ -871,8 +871,10 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
         comment = _comment_text(payload.get("comment"), required=False)
         request.state.audit = {"alerts": ids[:50], "status": status, **({"reason": reason} if reason else {})}
         async with db.pool().acquire() as conn, conn.transaction():
-            await conn.execute("UPDATE alerts SET status = $1, close_reason = $3 WHERE id = ANY($2::bigint[])",
-                               status, ids, reason)
+            # opened by hand: an earlier automatic re-open no longer says why it is open
+            await conn.execute("UPDATE alerts SET status = $1, close_reason = $3, "
+                               "data = CASE WHEN $1 = 'open' THEN data - 'reopened' ELSE data END "
+                               "WHERE id = ANY($2::bigint[])", status, ids, reason)
             if comment:
                 await conn.execute("INSERT INTO alert_comments (alert_id, author, body) SELECT id, $2, $3 FROM alerts "
                                    "WHERE id = ANY($1::bigint[])", ids, _author(request), comment)

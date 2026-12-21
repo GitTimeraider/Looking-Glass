@@ -29,6 +29,10 @@ def test_closed_alerts_stay_closed_unless_worse():
             row = await pool.fetchrow("SELECT status, severity, close_reason, description FROM alerts")
             assert row["status"] == "open" and row["severity"] == "high" and row["close_reason"] is None
             assert "Re-opened" in row["description"]
+            # it says so on the alert itself, also after the next run rewrote the description
+            await raise_alert("beaconing", "high", "Beacon", "fp:1", src_ip="192.168.1.9")
+            ro = (await pool.fetchval("SELECT data FROM alerts"))["reopened"]
+            assert ro["from"] == "low" and ro["to"] == "high" and ro["at"] and "rose from low to high" in ro["why"]
             # closed by a mute filter that has since been removed -> open again on the next sighting
             await pool.execute("TRUNCATE alerts")
             await pool.execute("INSERT INTO alerts (rule, severity, title, fingerprint, status, data) VALUES "
@@ -53,6 +57,46 @@ def test_closed_alerts_stay_closed_unless_worse():
             await eng.attack_chains()
             row = await pool.fetchrow("SELECT severity, title FROM alerts WHERE rule = 'attack_chain'")
             assert row["severity"] == "high" and "New device" not in row["title"]
+            await pool.execute("TRUNCATE alerts, devices")
+        finally:
+            await db.close()
+
+    asyncio.run(main())
+
+
+@pytest.mark.skipif(not DSN, reason="TEST_DATABASE_URL not set")
+def test_closed_alert_does_not_reopen_without_getting_worse():
+    from lookingglass.detections import raise_alert
+
+    async def main():
+        await db.connect(DSN)
+        try:
+            pool = db.pool()
+            await pool.execute("TRUNCATE alerts, devices")
+            # you (or an approved AI proposal) lowered it by hand and closed it: the detection's own, unchanged level
+            # is not "worse"
+            override = {"severity_override": {"from": "high", "to": "low", "by": "me"}}
+            await pool.execute("INSERT INTO alerts (rule, severity, title, fingerprint, status, close_reason, data) VALUES "
+                               "('beaconing', 'low', 'B', 'fp:1', 'closed', 'resolved', $1)", override)
+            await raise_alert("beaconing", "high", "B", "fp:1")
+            assert await pool.fetchval("SELECT status FROM alerts") == "closed"
+            await raise_alert("beaconing", "critical", "B", "fp:1")  # above the detection's level: worse
+            row = await pool.fetchrow("SELECT status, data FROM alerts")
+            assert row["status"] == "open" and row["data"]["reopened"]["from"] == "high"
+            # you closed it, then a silent sighting (snooze) came in: it stays closed when the snooze is over
+            await pool.execute("TRUNCATE alerts")
+            await raise_alert("beaconing", "low", "B", "fp:2")
+            await pool.execute("UPDATE alerts SET status = 'closed', close_reason = 'resolved'")
+            await raise_alert("beaconing", "low", "B", "fp:2", silent=True)
+            await raise_alert("beaconing", "low", "B", "fp:2")
+            row = await pool.fetchrow("SELECT status, close_reason FROM alerts")
+            assert row["status"] == "closed" and row["close_reason"] == "resolved"
+            # never closed by you, only stored silently: open once it is no longer silent
+            await pool.execute("TRUNCATE alerts")
+            await raise_alert("beaconing", "low", "B", "fp:3", silent=True)
+            await raise_alert("beaconing", "low", "B", "fp:3")
+            row = await pool.fetchrow("SELECT status, data FROM alerts")
+            assert row["status"] == "open" and row["data"]["reopened"]["why"]
             await pool.execute("TRUNCATE alerts, devices")
         finally:
             await db.close()
