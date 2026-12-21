@@ -1,5 +1,6 @@
 """API of the newer AI analyst features: automatic triage of alerts, proposed actions (Approve / Dismiss),
-event search in plain language and the usage & cost counter."""
+event search in plain language, the models (Settings › AI analyst › Extra models, the model picker of the AI Analyst)
+and the usage & cost counter."""
 from __future__ import annotations
 
 import asyncio
@@ -8,7 +9,7 @@ from typing import Any
 
 from fastapi import Body, FastAPI, HTTPException, Query, Request
 
-from .. import ai_actions, ai_search, ai_subscription, ai_triage, ai_usage, db
+from .. import ai_actions, ai_models, ai_search, ai_subscription, ai_triage, ai_usage, db
 from ..config import Settings
 from .auth_routes import client_ip
 
@@ -101,11 +102,81 @@ def register(app: FastAPI, settings: Settings, analyst: Any) -> None:
         except RuntimeError as exc:
             raise HTTPException(502, str(exc)) from exc
 
+    # ---------------------------------------------------------------- models ---
+    @app.get("/api/ai/models")
+    async def models():
+        """The default model and the extra ones (never a key), for the model picker and Settings."""
+        return {"models": ai_models.public(settings), "default": ai_models.DEFAULT}
+
+    def _id(mid: str) -> int:
+        try:
+            return int(mid)
+        except ValueError as exc:
+            raise HTTPException(400, "The default model is changed in the settings above, not here.") from exc
+
+    @app.post("/api/ai/models")
+    async def model_add(request: Request, payload: dict = Body(...)):
+        try:
+            p = await ai_models.save(payload)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        request.state.audit = {"model": p.name, "id": p.id}
+        return p.public()
+
+    @app.put("/api/ai/models/{mid}")
+    async def model_change(mid: str, request: Request, payload: dict = Body(...)):
+        try:
+            p = await ai_models.save(payload, _id(mid))
+        except LookupError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        request.state.audit = {"model": p.name, "id": p.id}
+        return p.public()
+
+    @app.delete("/api/ai/models/{mid}")
+    async def model_delete(mid: str, request: Request):
+        request.state.audit = {"id": mid}
+        if not await ai_models.delete(_id(mid)):
+            raise HTTPException(404, "This model does not exist (any more).")
+        return {"ok": True}
+
+    @app.post("/api/ai/models/{mid}/default")
+    async def model_default(mid: str, request: Request):
+        """Swap an extra model with the default one (triage, reports and search then use it)."""
+        _id(mid)
+        try:
+            await ai_models.make_default(settings, mid)
+        except LookupError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        request.state.audit = {"id": mid, "model": settings.ai_model}
+        return {"ok": True, "models": ai_models.public(settings)}
+
+    @app.post("/api/ai/models/test")
+    async def model_test(payload: dict = Body(...)):
+        """Test an extra model with the values of the form; an empty key = the stored one of that model."""
+        key = str(payload.get("api_key") or "").strip()
+        if not key and payload.get("id") and not payload.get("clear_key"):
+            try:
+                key = ai_models.get(settings, str(payload["id"])).api_key
+            except LookupError:
+                key = ""
+        try:
+            v = ai_models.clean({**payload, "name": payload.get("name") or "test"})
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+        prof = ai_models.Profile(str(payload.get("id") or "new"), v["name"], v["base_url"], key, v["model"])
+        return await ai_models.test(prof)
+
     # ----------------------------------------------------------------- usage ---
     @app.get("/api/ai/usage")
     async def usage(days: int = Query(30, ge=1, le=3650), refresh: bool = False):
         out = await ai_usage.summary(settings, days)
-        out["subscription"] = db.jsonable(await ai_subscription.state(settings, force=refresh))
+        # the usage limits of every model (its own connection): subscription windows and API rate limits
+        for m in out["models"]:
+            prof = ai_models.find(settings, m["id"])
+            m["limits"] = db.jsonable(await ai_subscription.state(settings, prof, force=refresh))
+        out["subscription"] = next((m["limits"] for m in out["models"] if m["default"]), {"applies": False, "windows": []})
         out["triage"] = await ai_triage.state(settings)
         out["ai"] = settings.ai_enabled
         out["privacy"] = {"general": bool(settings.ai_privacy), "triage": str(settings.ai_triage_privacy),

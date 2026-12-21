@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 import httpx
 import pytest
 
-from lookingglass import ai, ai_actions, ai_search, ai_subscription, ai_triage, ai_usage, db, privacy
+from lookingglass import ai, ai_actions, ai_models, ai_search, ai_subscription, ai_triage, ai_usage, db, privacy
 from lookingglass.config import Settings
 
 DSN = os.environ.get("TEST_DATABASE_URL")
@@ -367,8 +367,9 @@ def test_ai_features_use_privacy_mode(monkeypatch):
             # ---- a subscription: the windows from the answers, the pause percentage, the usage address
             ai_subscription.note(httpx.Headers({"anthropic-ratelimit-unified-5h-utilization": "0.85",
                                                 "anthropic-ratelimit-unified-5h-reset": "4102444800",
-                                                "anthropic-ratelimit-unified-7d-utilization": "0.2"}))
-            ai_subscription._stored_at = 0
+                                                "anthropic-ratelimit-unified-7d-utilization": "0.2"}),
+                                 ai_models.default(settings()))
+            ai_subscription._stored_at.clear()
             st = await ai_subscription.state(settings())
             assert st["applies"] and st["source"] == "answers" and not st["paused"]
             assert [(w["name"], w["pct"]) for w in st["windows"]] == [("5-hour window", 85.0), ("Week", 20.0)]
@@ -377,7 +378,7 @@ def test_ai_features_use_privacy_mode(monkeypatch):
             assert "5-hour window" in await ai_usage.wait_reason(settings(ai_sub_pause_pct="80"))
             assert not await ai_usage.over_budget(settings(ai_sub_pause_pct="90"))
             assert not await ai_usage.over_budget(settings(ai_sub_pause_pct="80", ai_price_in="3"))   # prices set: cost counts
-            assert (await ai_subscription.state(settings(ai_sub_usage="off"))) == {"applies": False, "windows": []}
+            assert (await ai_subscription.state(settings(ai_sub_usage="off"))) == {"applies": False, "windows": [], "rate": []}
             seen = []
 
             def gateway(request):
@@ -413,7 +414,7 @@ def test_ai_features_use_privacy_mode(monkeypatch):
             monkeypatch.setattr(ai_subscription.httpx, "AsyncClient",
                                 lambda **kw: real(transport=httpx.MockTransport(lambda r: httpx.Response(404, text="not found")), **kw))
             assert (await ai_subscription.state(settings(), force=True))["error"] == ""
-            ai_subscription._gateway = False
+            ai_subscription._gateway.clear()
             assert (await ai_triage.tick(ai.Analyst(settings(ai_triage=True, ai_budget_month="0.000001")),
                                          settings(ai_triage=True, ai_budget_month="0.000001"))).startswith("waiting: this month")
             await pool.execute("TRUNCATE alerts, ai_usage, ai_chats, blocks, ai_pseudonyms")

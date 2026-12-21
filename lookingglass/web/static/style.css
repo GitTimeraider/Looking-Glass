@@ -749,3 +749,13 @@ dialog.pal::backdrop { background: rgba(0, 0, 0, .45); }
 .tri-pill.malicious { color: var(--bad); border-color: var(--bad); }
 .ask-row { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
 .ask-row input { flex: 1; min-width: 260px; }
+
+/* AI Analyst: the model picker in the header */
+.model-pick { display: inline-flex; align-items: center; gap: 6px; }
+.model-pick select { padding: 3px 6px; font-size: 13px; max-width: 320px; }
+#aim-form > label:not(.chk) { display: grid; gap: 4px; align-content: start; }
+/* Usage & cost: one card per model */
+.model-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
+.model-card { border: 1px solid var(--border, rgba(127,127,127,.25)); border-radius: 8px; padding: 10px 12px; }
+.model-card h4 { margin: 0 0 4px; }
+.model-card .model-nums { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 6px 0; }

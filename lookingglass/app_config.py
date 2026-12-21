@@ -289,7 +289,11 @@ FIELDS: list[Field] = [
           "Any OpenAI-compatible endpoint. Claude: https://api.anthropic.com/v1/ · OpenAI: https://api.openai.com/v1/ · "
           "Ollama: http://<host>:11434/v1/", placeholder="https://api.anthropic.com/v1/"),
     Field("ai_api_key", "ai", "API key", "secret", "Anthropic: console.anthropic.com › API keys."),
-    Field("ai_model", "ai", "Model", "str", "e.g. claude-opus-5-5", placeholder="claude-opus-5-5"),
+    Field("ai_model", "ai", "Model", "str", "e.g. claude-opus-5-5. This is the default model: alert triage, reports, "
+          "plain-language search and new conversations use it. More models: Extra models below - the AI Analyst page "
+          "lets you pick one per conversation.", placeholder="claude-opus-5-5"),
+    Field("ai_name", "ai", "Name of the default model", "str", "How it is called in the AI Analyst's model picker and on "
+          "the usage page. Empty = the model name.", placeholder="Claude"),
     Field("ai_max_tool_rounds", "ai", "Max tool rounds per question", "int", "", min=1, max=50),
     Field("ai_timeout", "ai", "Request timeout (seconds)", "int", "Per request to the model; also the longest "
           "pause allowed while an answer streams in.", min=10, max=1800),

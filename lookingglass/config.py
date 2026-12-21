@@ -246,6 +246,7 @@ class Settings(FeatureSettings):
     ai_base_url: str = "https://api.anthropic.com/v1/"
     ai_api_key: str = ""
     ai_model: str = "claude-opus-5-5"
+    ai_name: str = ""  # the default model's name in the AI Analyst's model picker (ai_models.py)
     ai_max_tool_rounds: int = 12
     ai_timeout: int = 300
     ai_stream: bool = True
