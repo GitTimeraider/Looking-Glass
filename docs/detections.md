@@ -160,7 +160,9 @@ pre-fills one) stops alerts you don't want:
 ## Closing an alert
 
 **Close** sticks: while the same thing keeps happening, the closed alert only counts the new sightings - it comes back
-as open only when it gets **worse** (higher severity) or after 24 quiet hours. **Close as false positive** does the same
+as open only when it gets **worse** (higher severity) or after 24 quiet hours. An alert that got worse is the same alert
+opened again, with its number, first-seen time and comments: it is marked **re-opened**, and its details say when and
+why. **Close as false positive** does the same
 and also teaches Looking Glass: the *exact same* alert coming back later (same rule, device, port and remote address,
 no higher severity) is stored closed as **known false positive #id**, linked to your verdict and not notified - for 30
 days after it was last seen (*Settings › Behaviour & ML › Repeats of a false positive*: close / info / off, and for how
