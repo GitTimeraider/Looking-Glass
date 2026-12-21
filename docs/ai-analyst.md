@@ -209,6 +209,24 @@ All of the above go through [privacy mode](#ai-privacy-mode-pseudonyms):
   pseudonyms, and the card - and Approve - use the real address.
 * **Report analyses** (standard, per device / network / tag, year in review) follow the general switch, as before.
 
+## Several models
+
+The model under *Settings › AI analyst* (API base URL, API key, Model, prices) is the **default model**: alert triage,
+scheduled and manual reports, plain-language search and new conversations use it. *Name of the default model* is how
+it is called in the model picker (empty = the model name).
+
+More models go under **Settings › AI analyst › Extra models** (below the settings): a name, an OpenAI-compatible base
+URL, an API key (empty for a local model that needs none), the model name and its prices per million tokens. Each one
+can be tested, edited and removed; **Make default** swaps it with the default model (triage, reports and search then
+use it; the former default moves into the list). Keys are stored encrypted, like the other secrets.
+
+On *Tools › AI Analyst*, the **model** picker in the header chooses who answers. A conversation remembers its model:
+open it again and the picker shows it; change the picker and the next answers come from the new model. When a model
+is removed, its conversations continue with the default one.
+
+Examples: Claude (`https://api.anthropic.com/v1/`) as default and ChatGPT (`https://api.openai.com/v1/`, model e.g.
+`gpt-5`) as an extra model - or both through one gateway (OmniRoute, LiteLLM) with different model names.
+
 ## Usage and cost
 
 *Tools › AI Analyst › Usage & cost* shows the tokens and the cost per day, per kind of work (conversations, report analysis,
@@ -220,6 +238,26 @@ alert triage, plain-language search) and per model, and the latest runs. Set und
 * **Monthly budget** - when this month's cost passes it, the automatic work (alert triage, the analysis of scheduled
   reports) stops until next month. Your own questions always work. 0 = no limit.
 * **Keep the usage log (days)**.
+
+Every request is counted for the model that answered, with **that model's prices** (the default model's prices are
+the settings above; each extra model has its own). The page shows a card per model - this month's cost or tokens and
+the limits its provider reports - and the totals and charts of all models together. The monthly budget counts all
+models together.
+
+### Limits per model: Claude, ChatGPT, API keys
+
+Each model's limits belong to its own connection (address + key), so a Claude and a ChatGPT model each show their own:
+
+* **Subscription windows** (Claude Pro / Max, ChatGPT Plus / Pro through Codex) - the 5-hour window and the week, for a
+  model **without prices** (see the next section). Read from the gateway (OmniRoute) with that model's address and key,
+  or from the headers the provider sends along with every answer: `anthropic-ratelimit-unified-…` (Claude) or
+  `x-codex-primary-…` / `x-codex-secondary-…` (ChatGPT / Codex), when the endpoint passes them on.
+* **API rate limits** (an API key with prices: OpenAI, Anthropic) - how much of the provider's per-minute request and
+  token limits is used, from the `x-ratelimit-…` (OpenAI) or `anthropic-ratelimit-requests-…` / `-tokens-…` (Anthropic)
+  headers of the answers. Shown whenever the provider sends them; they never pause anything.
+
+*Subscription: pause automatic AI work at this percentage* looks at the **default model** only - that is the one the
+automatic work uses.
 
 ### With a Claude subscription instead of a price per token
 
