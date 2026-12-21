@@ -334,7 +334,7 @@ _FORBIDDEN = re.compile(r"\b(insert|update|delete|drop|alter|create|truncate|gra
 
 
 # secrets the model must never read (credentials, MFA material, session key)
-_SECRET = re.compile(r"\b(users|webauthn_credentials|kv|app_settings|unraid_servers|ai_models|api_key|password_hash|totp_secret|secret_key|"
+_SECRET = re.compile(r"\b(users|webauthn_credentials|kv|app_settings|unraid_servers|ai_api_connections|api_key|password_hash|totp_secret|secret_key|"
                      r"pg_shadow|pg_authid|pg_user|current_setting|pg_settings|pg_stat_activity)\b", re.I)
 
 
@@ -670,9 +670,14 @@ SETTINGS_TABS = {**{g: label for g, label in GROUPS.items()}, "ingest": "Ingesti
                  "email": "Email & notifications", "packages": "Unraid servers › Container packages",
                  "mute": "Recurring mute windows"}
 # settings that are edited outside the Settings page: group -> where
-SETTINGS_ELSEWHERE = {"mute": "Alerts › Filters › Recurring mute windows"}
+SETTINGS_ELSEWHERE = {"mute": "Alerts › Filters › Recurring mute windows",
+                      "ai_legacy": "Settings › AI analyst › Models (the default model; read only here)"}
 # settings pages that are not plain fields (managed in their own lists / pages)
 SETTINGS_PAGES = [
+    {"path": "Settings › AI analyst › API connections and Models", "what": "API connections (an OpenAI-compatible address "
+     "and API key) and the models of the AI analyst (a name, the connection, the provider's model name, prices per "
+     "million tokens). Load models adds several models of one connection at once; one model is the default (alert "
+     "triage, reports, plain-language search); any model can be picked per conversation in the AI Analyst."},
     {"path": "Admin › Export / import (/transfer)", "what": "The configuration as one JSON file: settings (secrets only "
      "when ticked), alert filters, notification rules, custom rules, container log rules and device names / notes / "
      "tags. Import shows a preview first; merge (rules matched by name) or replace."},
@@ -1028,9 +1033,9 @@ class Analyst:
 
     def _need(self, p: ai_models.Profile) -> None:
         if not p.enabled:
-            raise RuntimeError("AI is not configured: set AI_BASE_URL, AI_API_KEY and AI_MODEL" if p.is_default else
-                               f"The model '{p.name}' is not complete: enter its address and model under Settings › AI "
-                               "analyst › Extra models")
+            raise RuntimeError("AI is not configured: add an API connection and a model under Settings › AI analyst"
+                               if p.is_default else f"The model '{p.name}' has no API key: enter it for its connection "
+                               "under Settings › AI analyst › API connections")
 
     def wants_privacy(self, feature: str | None = None) -> bool:
         """Privacy mode for a request: the general switch, unless the feature (ai_triage_privacy, ai_nl_privacy) says

@@ -482,22 +482,23 @@ FIELDS: list[dict[str, Any]] = [
     _f("ai_nl_devices", "ai", "Plain-language search: send the device list", "bool",
        "The names and addresses of your devices go along with the question, so 'the TV' can be turned into its "
        "address (pseudonymized in privacy mode). Off = only the question is sent; name devices by address then."),
-    _f("ai_price_in", "ai", "Price per million input tokens", "str", "For the cost counter (Tools › AI Analyst › Usage & cost). 0 = "
+    _f("ai_price_in", "ai_legacy", "Price per million input tokens", "str", "For the cost counter (Tools › AI Analyst › Usage & cost). 0 = "
        "count tokens only.", placeholder="3"),
-    _f("ai_price_out", "ai", "Price per million output tokens", "str", "", placeholder="15"),
+    _f("ai_price_out", "ai_legacy", "Price per million output tokens", "str", "", placeholder="15"),
     _f("ai_currency", "ai", "Currency sign", "str", "", placeholder="$"),
     _f("ai_budget_month", "ai", "Monthly budget", "str",
        "When this month's cost passes it, automatic AI work (triage, the analysis of scheduled reports) stops until "
        "next month; your own questions still work. 0 = no limit.", placeholder="0"),
     _f("ai_usage_keep_days", "ai", "Keep the usage log (days)", "int", "", min=30, max=3650),
     _f("ai_sub_usage", "ai", "Subscription: show the 5-hour and weekly window", "choice",
-       "For a Claude subscription (Pro / Max, the login of Claude Code) instead of an API key with a price per token. "
-       "auto = when no prices are set above. Tools › AI Analyst › Usage & cost then shows how much of the 5-hour "
-       "window and of the week is used. Nothing else to fill in: the address and API key above are used to ask the "
-       "gateway (OmniRoute: switch on 'Own Cost and Token Usage' and 'Shared Account Quota' for that key).",
+       "For a subscription (Claude Pro / Max, ChatGPT Plus / Pro) instead of an API key with a price per token. "
+       "auto = for a model without prices (Models list). Tools › AI Analyst › Usage & cost then shows how much of "
+       "the 5-hour window and of the week is used, per connection. Nothing else to fill in: the connection's address "
+       "and API key are used to ask the gateway (OmniRoute: switch on 'Own Cost and Token Usage' and 'Shared Account "
+       "Quota' for that key). An API key's rate limits are shown whenever the provider reports them.",
        choices=("auto", "on", "off")),
     _f("ai_sub_pause_pct", "ai", "Subscription: pause automatic AI work at this percentage", "str",
-       "When the 5-hour window or the week is used up to this percentage, automatic work (triage, the analysis of "
+       "When the 5-hour window or the week of the default model's connection is used up to this percentage, automatic work (triage, the analysis of "
        "scheduled reports) waits until the window starts again, so something is left for you. Your own questions "
        "still work. 0 = never pause.", placeholder="80"),
     _f("ai_sub_minutes", "ai", "Subscription: ask the gateway at most every (minutes)", "int", "", min=1, max=1440),

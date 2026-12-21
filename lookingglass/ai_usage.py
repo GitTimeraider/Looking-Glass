@@ -133,7 +133,15 @@ async def summary(s: Settings, days: int = 30) -> dict[str, Any]:
     budget = as_float(s.ai_budget_month)
     profiles = ai_models.every(s)
     empty = {"requests": 0, "tin": 0, "tout": 0, "cost": 0.0, "estimated": False}
-    models = [{**p.public(), "priced": p.priced, "month": {**empty, **month_by.get(p.id, {})}} for p in profiles]
+    def month_of(p: ai_models.Profile) -> dict[str, Any]:
+        got = dict(month_by.get(p.id) or {})
+        old = month_by.get(ai_models.DEFAULT) if p.is_default and p.id != ai_models.DEFAULT else None
+        if old:  # requests recorded before there were several models went to the default one
+            for k in ("requests", "tin", "tout", "cost"):
+                got[k] = (got.get(k) or 0) + (old.get(k) or 0)
+            got["estimated"] = bool(got.get("estimated") or old.get("estimated"))
+        return {**empty, **got}
+    models = [{**p.public(), "priced": p.priced, "month": month_of(p)} for p in profiles]
     return db.jsonable({
         "days": days, "month": dict(month), "by_kind": [dict(r) for r in by_kind], "by_day": [dict(r) for r in by_day],
         "by_model": [dict(r) for r in by_model], "runs": [dict(r) for r in runs],
