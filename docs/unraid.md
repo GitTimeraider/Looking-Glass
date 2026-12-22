@@ -153,7 +153,9 @@ parts; checking them for known vulnerabilities is a separate switch:
   recreated by Unraid), and then **only that image**,
 * when you press **Update** on one image or **Update all**.
 
-Never on a schedule. Images no container uses any more are removed from the list.
+Never on a schedule. Images no container uses any more are removed from the list. A container that was recreated with
+the **same** image (e.g. only its settings changed) is not read again: *Read* then keeps its time and adds *same image,
+checked … ago*. An update that was interrupted (Looking Glass itself restarted) is finished after the restart.
 
 **Image source** (*Settings › Unraid servers › Container packages › Image source*) - where Syft gets the image:
 
@@ -172,10 +174,10 @@ processor your server has) and also reads images you built yourself, which are i
 * the whole image goes over your network from Unraid to Looking Glass each time it is read, and Unraid does the
   export work - very large images may need a higher **Time limit per image**.
 
-**Connections it makes** - only when an image is read:
+**Connections it makes** - to the registry only when an image is read:
 
-* the **Docker API** of your Unraid server (in your own network): which image each container runs, and the image
-  export with source *docker* or *auto*,
+* the **Docker API** of your Unraid server (in your own network): which image each container runs (looked at every
+  minute, to notice updates), and the image export with source *docker* or *auto*,
 * the image's **registry** (Docker Hub, ghcr.io, lscr.io, …) with source *auto* or *registry*: Syft downloads the
   image to read it - the same registries Unraid pulls the images from. With **Registry login** set, it logs in
   there (Docker Hub limits anonymous pulls; private registries need a login).
