@@ -195,12 +195,12 @@ class PackageReader:
         return env
 
     # ----------------------------------------------------------- inventory ---
-    async def inventory(self) -> tuple[list[Target], bool]:
-        """Images of the containers on your Unraid servers (+ exact digests from the Docker API); and whether every
-        server could be listed (only then are images no container uses any more removed)."""
+    async def inventory(self) -> tuple[list[Target], set[str]]:
+        """Images of the containers on your Unraid servers (+ exact digests from the Docker API); and the names of the
+        servers that could not be listed completely (images last seen there are kept)."""
         targets: dict[str, Target] = {}
         inv: dict[str, Any] = {}
-        all_ok = True
+        unlisted: set[str] = set()
         excl = patterns(self.s.pkg_exclude)
         for srv in await db.pool().fetch("SELECT id, name, docker_url FROM unraid_servers WHERE enabled ORDER BY id"):
             snap = await db.get_snapshot(f"unraid:{srv['id']}:docker")
@@ -208,7 +208,7 @@ class PackageReader:
             if snap is None:
                 st.update(ok=False, error="no container list from the Unraid API yet (Unraid › Overview › Connection)")
                 inv[str(srv["id"])] = st
-                all_ok = False
+                unlisted.add(srv["name"])
                 continue
             details: dict[str, dict[str, Any]] = {}
             if srv["docker_url"]:
@@ -227,6 +227,9 @@ class PackageReader:
                 image = str(c.get("image") or "")
                 if not image:
                     continue
+                if details and cname not in details:
+                    unlisted.add(srv["name"])  # being recreated right now, or just removed: looked at again once it is
+                    continue
                 d = details.get(cname) or {}
                 img_name = parse_image(d.get("image") if d.get("image") and not str(d["image"]).startswith("sha256:") else image)
                 if excl and matches(excl, img_name.names() + [cname, image]):
@@ -238,12 +241,12 @@ class PackageReader:
                     t = targets[key] = Target(key, image, img_name, digest=digest, image_id=d.get("image_id"),
                                               docker_url=srv["docker_url"] or None, local_only=bool(d) and not digest)
                 t.containers.append({"server": srv["name"], "name": cname, "state": c.get("state"),
-                                     "created": c.get("created")})
+                                     "created": d.get("created") or c.get("created")})
                 st["containers"] += 1
             st["ok"] = True
             inv[str(srv["id"])] = st
         await self.save_status(inventory=inv)
-        return list(targets.values()), all_ok
+        return list(targets.values()), unlisted
 
     async def docker_details(self, docker_url: str) -> dict[str, dict[str, Any]]:
         """{container name: {image, image_id, digest}} from a (read-only) Docker API."""
@@ -272,7 +275,7 @@ class PackageReader:
                 name = parse_image(str(ctr.get("Image") or ""))
                 digests = [d for d in info.get("RepoDigests") or [] if "@" in d]
                 mine = [d for d in digests if parse_image(d).full == name.full]
-                entry = {"image": ctr.get("Image"), "image_id": iid,
+                entry = {"image": ctr.get("Image"), "image_id": iid, "created": ctr.get("Created"),
                          "digest": (mine or digests or [""])[0].split("@")[-1] or None}
                 for n in ctr.get("Names") or []:
                     out[str(n).lstrip("/")] = entry
@@ -352,13 +355,14 @@ class PackageReader:
         dest.write_bytes(gzip.compress(raw, 6))
 
     # ----------------------------------------------------------------- run ---
-    async def update(self, request: dict[str, Any] | None = None) -> None:
+    async def update(self, request: dict[str, Any] | None = None) -> bool:
         """Find the images in use and read the ones that need it: all / one (asked for), else only new or changed
-        images. Images no container uses any more are removed (when every server could be listed)."""
+        images. Images no container uses any more are removed (unless their server could not be listed). False when it
+        stopped on an error (tried again on the next tick)."""
         started = time.time()
         await self.save_status(running=True, phase="listing containers", error=None)
         try:
-            targets, all_ok = await self.inventory()
+            targets, unlisted = await self.inventory()
             pool = db.pool()
             rows = {r["key"]: dict(r) for r in await pool.fetch("SELECT * FROM image_packages")}
             want_all = bool((request or {}).get("all"))
@@ -384,22 +388,26 @@ class PackageReader:
                     await pool.execute(
                         "UPDATE image_packages SET status = 'ok', error = NULL, read_at = now(), source = $2, packages = $3, "
                         "distro = $4, created = $5 WHERE key = $1", t.key, how, len(listed["packages"]), listed["distro"], t.created())
-                except ToolError as exc:
-                    await pool.execute("UPDATE image_packages SET status = 'error', error = $2, created = $3 WHERE key = $1",
-                                       t.key, str(exc)[:1500], t.created())
+                except Exception as exc:  # noqa: BLE001 - one image must not stop the others
+                    # "created" stays as it was: the image counts as not read yet, the next run tries it again
+                    msg = str(exc) if isinstance(exc, ToolError) else f"{type(exc).__name__}: {exc}"
+                    await pool.execute("UPDATE image_packages SET status = 'error', error = $2 WHERE key = $1", t.key, msg[:1500])
                     log.warning("could not read the packages of %s: %s", t.image, exc)
-            if all_ok:
-                gone = [k for k in rows if k not in {t.key for t in targets}]
-                if gone:
-                    await pool.execute("DELETE FROM image_packages WHERE key = ANY($1::text[])", gone)
-                    from .vulns import sbom_path
-                    for k in gone:
-                        self.list_path(k).unlink(missing_ok=True)
-                        sbom_path(self.s, k).unlink(missing_ok=True)
+            used = {t.key for t in targets}
+            gone = [k for k, row in rows.items()
+                    if k not in used and not any(c.get("server") in unlisted for c in row["containers"] or [])]
+            if gone:
+                await pool.execute("DELETE FROM image_packages WHERE key = ANY($1::text[])", gone)
+                from .vulns import sbom_path
+                for k in gone:
+                    self.list_path(k).unlink(missing_ok=True)
+                    sbom_path(self.s, k).unlink(missing_ok=True)
             await self.save_status(last_run=time.time(), read=len(todo), duration=round(time.time() - started), phase=None)
+            return True
         except Exception as exc:
             log.exception("reading container packages failed")
             await self.save_status(error=f"{type(exc).__name__}: {exc}"[:600], phase=None)
+            return False
         finally:
             await self.save_status(running=False)
 
@@ -411,6 +419,22 @@ class PackageReader:
                 parts.append(f"{r['id']}|{(c.get('names') or ['?'])[0]}|{c.get('image')}|{c.get('created')}")
         return hashlib.sha256("\n".join(sorted(parts)).encode()).hexdigest()
 
+    async def docker_state(self) -> dict[str, str]:
+        """{server id: which container runs which image id} from the Docker APIs that answer: the Unraid API's container
+        list can lag behind or fail, and does not say which image a container really runs."""
+        out: dict[str, str] = {}
+        for srv in await db.pool().fetch("SELECT id, docker_url FROM unraid_servers WHERE enabled AND docker_url <> '' ORDER BY id"):
+            try:
+                async with httpx.AsyncClient(base_url=srv["docker_url"].rstrip("/"), timeout=httpx.Timeout(20.0, connect=5.0)) as c:
+                    r = await c.get("/containers/json", params={"all": "1"})
+                r.raise_for_status()
+                parts = sorted(f"{(x.get('Names') or ['?'])[0]}|{x.get('ImageID')}|{x.get('Created')}" for x in r.json())
+            except Exception as exc:  # noqa: BLE001 - shown by the inventory; not answering is no change
+                log.debug("Docker API %s: %s", srv["docker_url"], exc)
+                continue
+            out[str(srv["id"])] = hashlib.sha256("\n".join(parts).encode()).hexdigest()
+        return out
+
     async def tick(self) -> None:
         if not self.s.pkg_enabled:
             return
@@ -418,9 +442,11 @@ class PackageReader:
         if req:
             await db.pool().execute("DELETE FROM kv WHERE key = 'packages:request'")
         sig = await self.signature()
-        if req or sig != self.status.get("signature"):
-            await self.save_status(signature=sig)
-            await self.update(req)
+        docker, known = await self.docker_state(), self.status.get("docker") or {}
+        if req or sig != self.status.get("signature") or any(known.get(k) != v for k, v in docker.items()):
+            # remembered only when it is done: interrupted (Looking Glass itself updated) or failed, it runs again
+            if await self.update(req):
+                await self.save_status(signature=sig, docker={**known, **docker})
 
     async def run(self) -> None:
         self.status = await db.kv_get("packages:status", {}) or {}
