@@ -467,7 +467,7 @@ async function pkImages() {
     {k: "containers", l: "Containers", f: v => (v || []).map(c => LG.esc(c.name) + (c.server ? ` <span class="muted small">(${LG.esc(c.server)})</span>` : "")).join("<br>")},
     {k: "distro", l: "Base OS", f: v => v ? LG.esc(v) : `<span class="muted">–</span>`},
     {k: "packages", l: "Packages", num: true, f: (v, r) => v != null ? `<a href="#packages" data-pk-show="${LG.esc(r.key)}" title="List them below">${LG.num(v)}</a>` : `<span class="muted">–</span>`},
-    {k: "status", l: "Read", f: (v, r) => v === "ok" ? `<span title="${LG.esc(r.source || "")}">${LG.ago(r.read_at)}</span>` : v === "error" ? `<span class="badge high" title="${LG.esc(r.error)}">error</span><div class="small err">${LG.esc((r.error || "").slice(0, 160))}</div>` : `<span class="muted">waiting</span>`},
+    {k: "status", l: "Read", f: (v, r) => v === "ok" ? `<span title="${LG.esc(r.source || "")}">${LG.ago(r.read_at)}</span>${Date.parse(r.seen_at) - Date.parse(r.read_at) > 3600e3 ? `<div class="small muted" title="The containers were looked at then: they still run the image that was read, so there was nothing new to read">same image, checked ${LG.ago(r.seen_at)}</div>` : ""}` : v === "error" ? `<span class="badge high" title="${LG.esc(r.error)}">error</span><div class="small err">${LG.esc((r.error || "").slice(0, 160))}</div>` : `<span class="muted">waiting</span>`},
     {k: "key", l: "", f: (v) => PK.enabled ? `<button class="small-btn secondary" data-pk-one="${LG.esc(v)}" title="Read this image's packages again">Update</button>` : ""},
   ], imgs, PK.enabled ? "No containers found yet (needs an Unraid server whose container list is read)." : "", null, { sortAll: true });
   const sel = document.getElementById("pimg"), cur = sel.value;
