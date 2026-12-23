@@ -179,7 +179,6 @@ DOH_ADDRESSES: dict[str, str] = {
     **{ip: "AliDNS" for ip in ("223.5.5.5", "223.6.6.6")},
     **{ip: "dns0.eu" for ip in ("193.110.81.0", "185.253.5.0")},
 }
-KIND_NAMES = tuple(KINDS)
 # kinds where the listed name is also the vendor's website: opening www.teamviewer.com or ngrok.com in a browser is not
 # using the tool - its own traffic goes to other host names under it (router7.teamviewer.com, tunnel.eu.ngrok.com)
 WEBSITE_KINDS = {"proxyware", "tunnels", "remote_access"}

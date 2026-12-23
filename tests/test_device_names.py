@@ -4,7 +4,6 @@ import os
 import pytest
 
 from lookingglass import db
-from lookingglass.config import Settings
 from lookingglass.opnsense import Poller
 from lookingglass.parsers.common import real_name
 

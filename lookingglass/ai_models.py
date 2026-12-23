@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
-from . import crypto, db
+from . import app_config, crypto, db
 from .config import Settings
 from .feature_config import as_float
 
@@ -135,10 +135,6 @@ def every(s: Settings) -> list[Profile]:
         return [default(s)]
     out = [_profile(m) for m in _models]
     return sorted(out, key=lambda p: not p.is_default)
-
-
-def extras(s: Settings) -> list[Profile]:
-    return [p for p in every(s) if not p.is_default]
 
 
 def get(s: Settings, pid: Any = None) -> Profile:
@@ -277,6 +273,17 @@ def clean_model(payload: dict[str, Any]) -> dict[str, str]:
 
 
 # ------------------------------------------------------------- connections ---
+def stored_key(cid: Any, base_url: str) -> str:
+    """The stored key of a connection, for use with ``base_url``. ValueError when that is another server: a key only
+    goes to the server it was entered for."""
+    c = next((c for c in _conns if c.id == str(cid)), None)
+    if c is None or not c.api_key:
+        return ""
+    if not app_config.same_server(c.base_url, base_url):
+        raise ValueError("API key: enter it again - the address is another server than the one the stored key is for")
+    return c.api_key
+
+
 async def save_connection(s: Settings, payload: dict[str, Any], cid: Any = None) -> Connection:
     """Add (cid None) or change a connection. A key left empty keeps the stored one; ``clear_key`` removes it."""
     v = clean_connection(payload)
@@ -287,6 +294,8 @@ async def save_connection(s: Settings, payload: dict[str, Any], cid: Any = None)
         row = await pool.fetchrow("INSERT INTO ai_api_connections (name, base_url, api_key) VALUES ($1, $2, $3) RETURNING *",
                                   v["name"], v["base_url"], crypto.encrypt(v["api_key"]))
     else:
+        if not v["api_key"] and not payload.get("clear_key"):
+            stored_key(cid, v["base_url"])  # refuses to take the stored key along to another server
         args: list[Any] = [int(cid), v["name"], v["base_url"]]
         key_sql = "api_key"
         if v["api_key"]:

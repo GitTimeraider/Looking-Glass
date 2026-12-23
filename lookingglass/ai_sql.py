@@ -8,8 +8,8 @@ itself then refuses the rest, however the query is written.
 
 The role (``lg_ai_<hash of the database name>``) is made here, with a password that exists only in memory and is set
 again at every start. That needs a database user that may create roles (the one of the bundled PostgreSQL may). If
-it may not, or the role cannot log in (pg_hba.conf), the queries run as before - checked by the word list only -
-and Setup & status says so.
+it may not, or the role cannot log in (pg_hba.conf), the tool is off: a word list alone does not keep the password
+hashes safe, so there is no fallback to the normal connection. Setup & status says so, and it is tried again later.
 """
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ import asyncio
 import hashlib
 import logging
 import secrets
+import time
 from typing import Any
 
 import asyncpg
@@ -29,11 +30,17 @@ log = logging.getLogger(__name__)
 # behind the privacy mode pseudonyms
 DENIED = {"users", "webauthn_credentials", "kv", "app_settings", "unraid_servers", "ai_api_connections", "ai_models", "ai_pseudonyms"}
 TIMEOUT = "30s"
+RETRY = 60.0  # seconds before the login is tried again after it failed
 
 _lock = asyncio.Lock()
 _conn: asyncpg.Connection | None = None
 _owner: Any = None  # the pool the role was prepared with (a new pool = another database: prepare again)
-STATE: dict[str, Any] = {"mode": "unknown", "detail": ""}  # restricted | fallback | unknown; for Setup & status
+STATE: dict[str, Any] = {"mode": "unknown", "detail": ""}  # restricted | unavailable | unknown; for Setup & status
+_failed_at = 0.0  # time.monotonic() of the last failed login
+
+
+class Unavailable(RuntimeError):
+    """The read-only login cannot be had: no query runs."""
 
 
 def _q(name: str) -> str:
@@ -74,46 +81,42 @@ async def _prepare() -> asyncpg.Connection:
     return ro
 
 
-async def _connection() -> asyncpg.Connection | None:
-    """The role's connection, or None when it cannot be had (the caller then falls back)."""
-    global _conn, _owner
+async def _connection() -> asyncpg.Connection:
+    """The role's connection; Unavailable when it cannot be had."""
+    global _conn, _owner, _failed_at
     pool = db.pool()
     if _conn is not None and not _conn.is_closed() and _owner is pool:
         return _conn
-    if _owner is pool and STATE["mode"] == "fallback" and _conn is None:
-        return None  # tried with this database already: not again for every question
+    if _owner is pool and STATE["mode"] == "unavailable" and time.monotonic() - _failed_at < RETRY:
+        raise Unavailable(STATE["detail"])  # tried a moment ago: not again for every question
     if _conn is not None and not _conn.is_closed():
         await _conn.close()
     _conn, _owner = None, pool
     try:
         _conn = await _prepare()
         STATE.update(mode="restricted", detail="")
-    except (asyncpg.PostgresError, OSError, asyncio.TimeoutError, ValueError) as exc:
-        STATE.update(mode="fallback", detail=f"{type(exc).__name__}: {exc}"[:300])
-        log.warning("AI analyst: no separate read-only database login (%s) - its SQL queries are only checked by "
-                    "the word list. Give the Looking Glass database user the CREATEROLE right to change that.", exc)
+    except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError, asyncio.TimeoutError, ValueError) as exc:
+        _failed_at = time.monotonic()
+        STATE.update(mode="unavailable", detail=f"{type(exc).__name__}: {exc}"[:300])
+        log.warning("AI analyst: no separate read-only database login (%s) - its SQL queries are off until there is one. "
+                    "If this stays, give the Looking Glass database user the CREATEROLE right.", exc)
+        raise Unavailable(STATE["detail"]) from exc
     return _conn
 
 
 async def fetch(query: str) -> list[asyncpg.Record]:
-    """Run one read-only query as the restricted role (or, without it, read-only on the normal connection)."""
+    """Run one read-only query as the restricted role - never on the normal connection (Unavailable without the role)."""
     async with _lock:  # one connection: one query at a time
         conn = await _connection()
-        if conn is not None:
-            try:
-                async with conn.transaction(readonly=True):
-                    return await conn.fetch(query)
-            except (asyncpg.PostgresConnectionError, asyncpg.InterfaceError, OSError):
-                # the database restarted (or another replica set a new password): once more with a new login
-                await close()
-                conn = await _connection()
-                if conn is not None:
-                    async with conn.transaction(readonly=True):
-                        return await conn.fetch(query)
-    async with db.pool().acquire() as conn:
-        async with conn.transaction(readonly=True):
-            await conn.execute(f"SET LOCAL statement_timeout = '{TIMEOUT}'")
-            return await conn.fetch(query)
+        try:
+            async with conn.transaction(readonly=True):
+                return await conn.fetch(query)
+        except (asyncpg.PostgresConnectionError, asyncpg.InterfaceError, OSError):
+            # the database restarted (or another replica set a new password): once more with a new login
+            await close()
+            conn = await _connection()
+            async with conn.transaction(readonly=True):
+                return await conn.fetch(query)
 
 
 async def close() -> None:

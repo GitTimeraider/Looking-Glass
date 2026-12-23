@@ -141,19 +141,21 @@ def register(app: FastAPI, settings: Settings, analyst: Any) -> None:
         return {"ok": True}
 
     def _address(payload: dict) -> tuple[str, str]:
-        """Address and key of the connection form; an empty key = the stored one of that connection."""
+        """Address and key of the connection form; an empty key = the stored one of that connection (ValueError when
+        the address is another server than the stored one)."""
+        base = str(payload.get("base_url") or "").strip()
         key = str(payload.get("api_key") or "").strip()
         if not key and payload.get("id") and not payload.get("clear_key"):
-            key = next((c.api_key for c in ai_models.connections() if c.id == str(payload["id"])), "")
-        return str(payload.get("base_url") or "").strip(), key
+            key = ai_models.stored_key(payload["id"], base)
+        return base, key
 
     @app.post("/api/ai/connections/available")
     async def models_available(payload: dict = Body(...)):
         """The models a connection offers (Load models): a saved one by ``connection_id``, or the connection form."""
         cid = str(payload.get("connection_id") or "")
         conn = next((c for c in ai_models.connections() if c.id == cid), None)
-        base, key = (conn.base_url, conn.api_key) if conn else _address(payload)
         try:
+            base, key = (conn.base_url, conn.api_key) if conn else _address(payload)
             return {"ok": True, "models": await ai_models.available(base, key)}
         except ValueError as exc:
             return {"ok": False, "error": str(exc)}
@@ -161,8 +163,8 @@ def register(app: FastAPI, settings: Settings, analyst: Any) -> None:
     @app.post("/api/ai/connections/test")
     async def connection_test(payload: dict = Body(...)):
         """Test the connection form: can its model list be read with this address and key?"""
-        base, key = _address(payload)
         try:
+            base, key = _address(payload)
             names = await ai_models.available(base, key)
         except ValueError as exc:
             return {"ok": False, "error": str(exc)}

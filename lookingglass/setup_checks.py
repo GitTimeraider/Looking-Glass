@@ -121,7 +121,7 @@ async def run(settings: Settings) -> dict[str, Any]:
               link="/settings#ingest")
 
     # ----------------------------------------------------------- firewall ---
-    fw_sys, fw_api = n("firewall:syslog"), _job(poller, "firewall_log")
+    fw_sys = n("firewall:syslog")
     pull = settings.firewall_log_pull.lower()
     if STATS.by_source.get("firewall") and pull == "always":
         check("firewall", "Firewall", "duplicate", ["syslog", "API"], "filterlog arrives via syslog and is also pulled via the API.",
@@ -463,13 +463,13 @@ async def run(settings: Settings) -> dict[str, Any]:
               "not believed, so nothing is wrong: a monitoring program or a proxy on that machine calls Looking Glass.",
               ["Nothing to do - unless this is the reverse proxy you use for Looking Glass: then add its address to "
                "FORWARDED_ALLOW_IPS in the environment of the Looking Glass container."])
-    if settings.ai_enabled and ai_sql.STATE["mode"] == "fallback":
-        check("ai_sql", "AI analyst database login", "info", [],
-              "The analyst's SQL queries run with the normal database login (checked by a word list only): the separate "
-              f"read-only login could not be made ({ai_sql.STATE['detail']}).",
+    if settings.ai_enabled and ai_sql.STATE["mode"] == "unavailable":
+        check("ai_sql", "AI analyst database login", "action", [],
+              "The analyst cannot run SQL queries (its other tools work): the separate read-only login they need could "
+              f"not be made ({ai_sql.STATE['detail']}).",
               ["In PostgreSQL: ALTER ROLE <the Looking Glass database user> CREATEROLE;  and allow password logins "
-               "of other users in pg_hba.conf (the bundled PostgreSQL container needs neither). Then restart "
-               "Looking Glass."])
+               "of other users in pg_hba.conf (the bundled PostgreSQL container needs neither). It is "
+               "tried again with the analyst's next SQL query, at most once a minute."])
     check("ai", "AI analyst", "ok" if settings.ai_enabled else "optional", [],
           f"{settings.ai_model} configured." if settings.ai_enabled else "Not configured. Optional: Settings › AI analyst.",
           link="/settings#ai")

@@ -16,7 +16,6 @@ from __future__ import annotations
 import asyncio
 import csv
 import fnmatch
-import io
 import ipaddress
 import json
 import logging
