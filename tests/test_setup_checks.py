@@ -27,7 +27,7 @@ def test_channels_and_duplicates():
             ]
             await db.insert_events_dedup([e for e in evs if e.get("uid")])
             await db.copy_events([e for e in evs if not e.get("uid")])
-            await db.set_snapshot("poller_status", {"system": {"ok": True}, "nginx_logs": {"ok": True}, "ids": {"ok": True},
+            await db.set_snapshot("poller_status", {"system": {"ok": True}, "ids": {"ok": True},
                                                     "crowdsec": {"ok": False, "forbidden": True, "error": "HTTP 403"}})
             res = await setup_checks.run(Settings(opnsense_url="http://x", opnsense_api_key="k", opnsense_api_secret="s"))
             by = {c["id"]: c for c in res["checks"]}
@@ -132,17 +132,17 @@ def test_dropped_data_turns_a_check_to_info():
 
     now = time.time()
     checks = [{"id": "dns", "status": "ok", "summary": "Per-client queries.", "todo": []},
-              {"id": "nginx", "status": "ok", "summary": "Access logs.", "todo": []},
+              {"id": "ids", "status": "ok", "summary": "Alerts.", "todo": []},
               {"id": "unraid1", "status": "ok", "summary": "Connected.", "todo": []},
               {"id": "unifi", "status": "ok", "summary": "Connected.", "todo": []}]
     poller = {"unbound_queries": {"ok": True, "dropped": {"what": "over 1000 DNS queries", "at": now - 300, "times": 3}},
-              "nginx_logs": {"ok": True, "dropped": {"what": "old", "at": now - 90000, "times": 1}}}  # over a day: gone
+              "ids": {"ok": True, "dropped": {"what": "old", "at": now - 90000, "times": 1}}}  # over a day: gone
     unraid = {"1": {"sections": {"syslog": {"ok": True, "warning": "syslog rotated", "warned": now},
                                  "container_logs": {"ok": True, "warning": "stdout only"}}}}  # a setup hint, not loss
     _flag_dropped(checks, poller, unraid, {"sections": {"events": {"ok": True}}})
-    dns, nginx, unraid_c, unifi = checks
+    dns, ids, unraid_c, unifi = checks
     assert dns["status"] == "info" and "3× in 24 hours" in dns["summary"] and dns["todo"]
-    assert nginx["status"] == "ok" and "⚠" not in nginx["summary"]
+    assert ids["status"] == "ok" and "⚠" not in ids["summary"]
     assert unraid_c["status"] == "info" and "syslog rotated" in unraid_c["summary"] and "stdout" not in unraid_c["summary"]
     assert unifi["status"] == "ok"
 

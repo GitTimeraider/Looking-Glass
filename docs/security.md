@@ -40,8 +40,10 @@ How logins, secrets and the AI analyst are protected, and how to run Looking Gla
 * The AI's SQL tool only accepts `SELECT`, with a statement timeout, and runs over a database login of its own
   (`lg_ai_…`, made automatically, password only in memory) that can read nothing but the tables without
   credentials: what the model was talked into by a log line, PostgreSQL itself refuses. This needs a database
-  user that may create roles (the bundled PostgreSQL's may); otherwise *Setup & status* says the queries are
-  checked by a word list only.
+  user that may create roles (the bundled PostgreSQL's may); otherwise the SQL tool is off (the analyst's
+  other tools still work) and *Setup & status* says what to change.
+* A stored password, token or API key only goes to the address it was entered for: when you change the server address
+  of an integration (or test another one), its credentials have to be entered again.
 * *Settings › AI analyst › Privacy mode* keeps your local addresses, MAC addresses and names away from the AI provider
   (it sees consistent pseudonyms) - see [AI privacy mode](ai-analyst.md#ai-privacy-mode-pseudonyms). For no data leaving your network
   at all, use a local model (Ollama, LM Studio).

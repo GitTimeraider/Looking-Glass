@@ -3,13 +3,11 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import ipaddress
 import json
 import math
 import re
 import secrets
 import time
-from datetime import datetime
 import logging
 from pathlib import Path
 from typing import Any
@@ -23,7 +21,7 @@ from markupsafe import Markup, escape
 from starlette.middleware.sessions import SessionMiddleware
 
 from .. import __version__, ai_models, app_config, audit, auth, crypto, db, event_filter
-from ..ai import Analyst, request_log
+from ..ai import Analyst
 from ..config import Settings
 from . import asset_version
 from ..ingest import STATS
@@ -1232,7 +1230,6 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
         instructions, questions, the AI's tool calls, the data returned to it and its answers - in privacy mode with
         the pseudonyms, each one paired with the real value it stands for."""
         from .. import privacy
-        from ..ai import TOOLS
         row = await db.pool().fetchrow("SELECT messages, model_id FROM ai_chats WHERE id = $1", chat_id)
         if not row:
             raise HTTPException(404, "This chat does not exist (any more).")
@@ -1814,9 +1811,20 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
             "VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id", *{**v, "api_key": crypto.encrypt(v["api_key"])}.values())
         return {"id": sid}
 
+    async def _stored_unraid_key(sid: int, url: str) -> str:
+        """The stored API key of a server - only for the address it was entered for."""
+        r = await db.pool().fetchrow("SELECT url, api_key FROM unraid_servers WHERE id = $1", sid)
+        if not r or not r["api_key"]:
+            return ""
+        if not app_config.same_server(r["url"], url):
+            raise HTTPException(400, "API key: enter it again - the URL is another server than the one the stored key is for")
+        return crypto.decrypt(r["api_key"])
+
     @app.put("/api/unraid/servers/{sid}")
     async def edit_unraid(sid: int, payload: dict = Body(...)):
         v = _validate_server(payload)
+        if not v["api_key"]:
+            await _stored_unraid_key(sid, v["url"])  # refuses to take the stored key along to another server
         await db.pool().execute(
             "UPDATE unraid_servers SET name = $2, url = $3, api_key = COALESCE(nullif($4, ''), api_key), verify_ssl = $5, "
             "docker_url = $6, collect_logs = $7, enabled = $8, nut = $9 WHERE id = $1", sid,
@@ -1833,8 +1841,7 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
     async def test_unraid(payload: dict = Body(...)):
         v = _validate_server(payload)
         if not v["api_key"] and payload.get("id"):
-            v["api_key"] = crypto.decrypt(await db.pool().fetchval("SELECT api_key FROM unraid_servers WHERE id = $1",
-                                                                  int(payload["id"])) or "")
+            v["api_key"] = await _stored_unraid_key(int(payload["id"]), v["url"])
         return await unraid_test(v["url"], v["api_key"], v["verify_ssl"], v["docker_url"], v["nut"])
 
     # log alert rules for containers (Unraid › Docker); registered before /api/unraid/{sid}
@@ -1932,6 +1939,7 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
     @app.put("/api/settings")
     async def put_app_settings(request: Request, payload: dict = Body(...)):
         try:
+            app_config.check_destinations(settings, payload.get("values") or {})
             changed = await app_config.save(settings, payload.get("values") or {})
         except app_config.SettingsError as exc:
             request.state.audit = {"error": str(exc)[:300]}
@@ -1942,14 +1950,19 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
         return {"ok": True, "changed": changed}
 
     def _candidate(values: dict) -> Any:
-        """Settings copy with the (unsaved) form values; empty secrets fall back to the stored ones."""
+        """Settings copy with the (unsaved) form values; empty secrets fall back to the stored ones (not for another
+        server than they were entered for), None = removed."""
+        try:
+            app_config.check_destinations(settings, values or {})
+        except app_config.SettingsError as exc:
+            raise HTTPException(400, str(exc)) from exc
         update = {}
         for key, value in (values or {}).items():
             f = app_config.BY_KEY.get(key)
-            if f is None or (f.kind == "secret" and not value):
+            if f is None or (f.kind == "secret" and value == ""):
                 continue
             try:
-                update[key] = value if f.kind == "secret" else app_config._coerce(f, value)
+                update[key] = (value or "") if f.kind == "secret" else app_config._coerce(f, value)
             except app_config.SettingsError as exc:
                 raise HTTPException(400, str(exc)) from exc
         return settings.model_copy(update=update)
@@ -2032,14 +2045,5 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
         except notify.MailError as exc:
             return {"ok": False, "error": str(exc)}
         return {"ok": True, "to": ", ".join(to)}
-
-    @app.post("/api/settings/test/ai")
-    async def test_ai(payload: dict = Body(...)):
-        cand = _candidate(payload.get("values"))
-        if not cand.ai_enabled:
-            return {"ok": False, "error": "base URL, API key and model are required"}
-        request_log.info("AI connection test (Settings › AI analyst › Test)")
-        from .. import ai_models
-        return await ai_models.test(ai_models.default(cand))
 
     return app

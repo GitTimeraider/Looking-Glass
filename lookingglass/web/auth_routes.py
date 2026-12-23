@@ -18,7 +18,7 @@ from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
 from webauthn.helpers.structs import (AuthenticatorSelectionCriteria, PublicKeyCredentialDescriptor,
                                       ResidentKeyRequirement, UserVerificationRequirement)
 
-from .. import __version__, audit, auth, db
+from .. import __version__, audit, auth, crypto, db
 from ..config import Settings
 
 log = logging.getLogger("lookingglass.auth")
@@ -321,7 +321,8 @@ def register(app: FastAPI, settings: Settings, templates: Jinja2Templates) -> No
             raise HTTPException(400, "start TOTP setup first")
         if not auth.verify_totp(secret, str(payload.get("code", "")), user["id"]):
             raise HTTPException(400, "code does not match - check the time on your phone and try again")
-        await db.pool().execute("UPDATE users SET totp_secret = $2, totp_enabled = true WHERE id = $1", user["id"], secret)
+        await db.pool().execute("UPDATE users SET totp_secret = $2, totp_enabled = true WHERE id = $1",
+                                user["id"], crypto.encrypt(secret))
         request.session.pop("totp_pending", None)
         invalidate_cache(user["id"])
         return {"ok": True}

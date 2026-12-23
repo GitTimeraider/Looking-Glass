@@ -889,6 +889,48 @@ async def load(settings: Settings) -> None:
     STATE.version += 1
 
 
+# where each stored secret is sent to: address setting -> the secrets that go there
+SECRET_DESTINATIONS = {
+    "opnsense_url": ("opnsense_api_key", "opnsense_api_secret"),
+    "unifi_url": ("unifi_api_key", "unifi_password"),
+    "backrest_url": ("backrest_password",),
+    "bichon_url": ("bichon_token",),
+    "crowdsec_lapi_url": ("crowdsec_lapi_password", "crowdsec_lapi_bouncer_key"),
+    "smtp_host": ("smtp_password",),
+    "ai_base_url": ("ai_api_key",),
+    "pkg_registry_host": ("pkg_registry_password",),
+}
+
+
+def same_server(a: str, b: str) -> bool:
+    """Do two addresses (URLs or host names) name the same server: protocol, host and port? The path may differ."""
+    from urllib.parse import urlsplit
+
+    def server(v: str) -> tuple[str, str | None, int | None]:
+        v = v.strip()
+        u = urlsplit(v if "://" in v else "//" + v)
+        return u.scheme, u.hostname, u.port or {"http": 80, "https": 443}.get(u.scheme)
+    try:
+        return server(a) == server(b)
+    except ValueError:  # not an address
+        return False
+
+
+def check_destinations(settings: Settings, values: dict[str, Any]) -> None:
+    """Form values that point an integration at another server need its secrets entered again (or removed: None):
+    otherwise whoever can change the address could have the stored ones, which are never shown, sent to it."""
+    for dest, keys in SECRET_DESTINATIONS.items():
+        new, old = str(values.get(dest) or "").strip(), str(getattr(settings, dest) or "").strip()
+        if dest == "pkg_registry_host" and dest in values:
+            new, old = new or "docker.io", old or "docker.io"  # empty = Docker Hub
+        if not new or same_server(old, new):
+            continue
+        missing = [BY_KEY[k].label for k in keys if getattr(settings, k) and values.get(k, "") == ""]
+        if missing:
+            raise SettingsError(f"{BY_KEY[dest].label}: this is another server than the stored credentials are for - "
+                                f"enter again (or remove): {', '.join(missing)}")
+
+
 async def save(settings: Settings, changes: dict[str, Any]) -> list[str]:
     """Validate and store changes. Secrets: '' keeps the current value, None clears it. Returns changed keys."""
     pool = db.pool()
