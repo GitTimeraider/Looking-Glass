@@ -88,11 +88,6 @@ async def has_mfa(user: dict[str, Any]) -> bool:
     return bool(await db.pool().fetchval("SELECT count(*) FROM webauthn_credentials WHERE user_id = $1", user["id"]))
 
 
-async def set_password(user_id: int, password: str) -> None:
-    await db.pool().execute("UPDATE users SET password_hash = $2, session_version = session_version + 1 WHERE id = $1",
-                            user_id, hash_password(password))
-
-
 # ------------------------------------------------------------------- TOTP ---
 def new_totp_secret() -> str:
     return pyotp.random_base32()

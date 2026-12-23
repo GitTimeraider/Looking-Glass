@@ -103,7 +103,6 @@ class FeatureSettings(BaseSettings):
 
     # ------------------------------------------------------ upload volume ---
     exfil_enabled: bool = True
-    exfil_sources: str = "unifi"
     exfil_unifi_counter: str = "rx_bytes"
     exfil_window_hours: int = 24
     exfil_factor: int = 5

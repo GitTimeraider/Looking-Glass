@@ -17,9 +17,10 @@ def test_ai_sql_runs_as_a_role_that_cannot_read_secrets():
     async def main():
         await db.connect(DSN)
         try:
-            assert "rows" in await ai.tool_sql_query("SELECT count(*) FROM events")
+            res = await ai.tool_sql_query("SELECT count(*) FROM events")
             if ai_sql.STATE["mode"] != "restricted":
                 pytest.skip("the test database user may not create roles")
+            assert "rows" in res
             # the word list refuses these ...
             for q in ("SELECT query_to_xml('select 1', true, true, '')", 'SELECT * FROM U&"\\0075sers"',
                       "SELECT set_config('role', 'x', true)", "SELECT * FROM kv"):

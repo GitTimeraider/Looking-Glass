@@ -371,6 +371,9 @@ async def tool_sql_query(query: str) -> Any:
         rows = await ai_sql.fetch(f"SELECT * FROM ({q}) AS _q LIMIT 200" if not q.lower().startswith("explain") else q)
     except asyncpg.InsufficientPrivilegeError:
         return {"error": "that table or function is not accessible to the analyst"}
+    except ai_sql.Unavailable:
+        return {"error": "SQL queries are off: the read-only database login is not available (see Setup & status). "
+                         "Use the other tools."}
     return {"rows": db.records(rows), "row_count": len(rows)}
 
 
