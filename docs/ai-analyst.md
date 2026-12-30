@@ -195,6 +195,12 @@ It never closes, mutes or blocks anything. The only thing it may do by itself, a
 | **Triage: put the verdict in notification mails** | off = mails stay as they were |
 | **Triage: privacy mode** | *follow* / *on* / *off* - see [below](#privacy-mode-and-the-newer-ai-features) |
 
+**No verdict?** The alert says why. *General › Alerts* shows a label for alerts your settings do want triaged: **AI:
+waiting**, **AI: not triaged** (e.g. closed before its turn, with what held it up: the limit per hour, the budget ...) or
+**AI: failed**; hover it or open the alert for the reason. Alerts that are left out on purpose (severity too low, rule on
+the skip list, silent, snoozed, a known false positive) only say so when you open them. Reasons are written while automatic
+triage is on; alerts from before this feature have none.
+
 ## Proposed actions (with your approval)
 
 Off by default: *Settings › AI analyst* › **Let the AI propose actions**, and tick under **Actions it may propose**
