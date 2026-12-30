@@ -39,7 +39,8 @@ How logins, secrets and the AI analyst are protected, and how to run Looking Gla
   senders are not read at all over TCP, and one TCP message is at most 64 KiB.
 * The AI's SQL tool only accepts `SELECT`, with a statement timeout, and runs over a database login of its own
   (`lg_ai_…`, made automatically, password only in memory) that can read nothing but the tables without
-  credentials: what the model was talked into by a log line, PostgreSQL itself refuses. This needs a database
+  credentials (and not the mail addresses of the notification rules): what the model was talked into by a log line,
+  PostgreSQL itself refuses. This needs a database
   user that may create roles (the bundled PostgreSQL's may); otherwise the SQL tool is off (the analyst's
   other tools still work) and *Setup & status* says what to change.
 * A stored password, token or API key only goes to the address it was entered for: when you change the server address

@@ -464,6 +464,30 @@ class PackageReader:
             self.wake.clear()
 
 
+async def search(settings: Settings, q: str | None = None, type_: str | None = None, language: str | None = None,
+                 image: str | None = None, names_only: bool = False) -> dict[str, Any]:
+    """Every part of every image in use: search (all words, in name / version / type / language / image / containers /
+    files; ``names_only``: name and version) and filter by type, language and image; counts per type and language."""
+    words = [w.lower() for w in (q or "").split() if w]
+    rows, types, langs = [], {}, {}
+    for img in db.records(await db.pool().fetch("SELECT key, image, containers FROM image_packages ORDER BY image")):
+        if image and img["key"] != image:
+            continue
+        ctrs = [c.get("name") for c in img["containers"] or [] if c.get("name")]
+        for p in (await asyncio.to_thread(listed, settings, img["key"]))["packages"]:
+            text = " ".join([p["name"], p["version"]] if names_only else [
+                p["name"], p["version"], p["type"], p["language"], img["image"], *ctrs, *p["locations"]]).lower()
+            if words and not all(w in text for w in words):
+                continue
+            types[p["type"]] = types.get(p["type"], 0) + 1  # counted before the type / language filter
+            langs[p["language"]] = langs.get(p["language"], 0) + 1
+            if (type_ and p["type"] != type_) or (language and p["language"] != language):
+                continue
+            rows.append({**p, "image_key": img["key"], "image": img["image"], "containers": ctrs})
+    rows.sort(key=lambda r: (r["name"].lower(), r["version"], r["image"]))
+    return {"rows": rows, "types": types, "languages": {k: v for k, v in langs.items() if k}}
+
+
 def listed(settings: Settings, key: str) -> dict[str, Any]:
     """The stored list of an image (cached until its file changes)."""
     path = Path(settings.data_dir) / "packages" / f"{safe_name(key)}.json"

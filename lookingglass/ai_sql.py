@@ -29,6 +29,8 @@ log = logging.getLogger(__name__)
 # never readable by the model: accounts and MFA, the session key, stored settings and API keys, the real names
 # behind the privacy mode pseudonyms
 DENIED = {"users", "webauthn_credentials", "kv", "app_settings", "unraid_servers", "ai_api_connections", "ai_models", "ai_pseudonyms"}
+# columns left out of a table the model may read otherwise: mail addresses (last_error: the mail server's answer names them)
+HIDDEN_COLUMNS = {"notification_rules": {"recipients", "last_error"}}
 TIMEOUT = "30s"
 RETRY = 60.0  # seconds before the login is tried again after it failed
 
@@ -71,9 +73,14 @@ async def _prepare() -> asyncpg.Connection:
                 # not the daily partitions of events: the role reads them through the parent
                 "SELECT c.relname AS tablename FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
                 "WHERE n.nspname = $1 AND c.relkind IN ('r', 'p') AND NOT c.relispartition", schema)]
-            allowed = [t for t in tables if t not in DENIED]
+            allowed = [t for t in tables if t not in DENIED and t not in HIDDEN_COLUMNS]
             if allowed:
                 await conn.execute(f"GRANT SELECT ON {', '.join(_q(schema) + '.' + _q(t) for t in allowed)} TO {_q(role)}")
+            for table in HIDDEN_COLUMNS.keys() & set(tables):
+                cols = [r["column_name"] for r in await conn.fetch(
+                    "SELECT column_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 "
+                    "ORDER BY ordinal_position", schema, table) if r["column_name"] not in HIDDEN_COLUMNS[table]]
+                await conn.execute(f"GRANT SELECT ({', '.join(_q(c) for c in cols)}) ON {_q(schema)}.{_q(table)} TO {_q(role)}")
     dsn, kwargs = db.connect_args()
     ro = await asyncpg.connect(dsn, **{**kwargs, "user": role, "password": password}, timeout=15, command_timeout=60,
                                server_settings=db.SERVER_SETTINGS)

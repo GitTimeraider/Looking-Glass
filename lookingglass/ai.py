@@ -17,7 +17,7 @@ from typing import Any
 import asyncpg
 import httpx
 
-from . import ai_models, ai_sql, ai_subscription, db, privacy
+from . import ai_data, ai_models, ai_sql, ai_subscription, db, privacy
 from .app_config import FIELDS, GROUPS
 from .config import Settings, local_time, time_style
 from .reports import CATEGORIES, build_report, category_label, is_all, parse_categories
@@ -64,8 +64,7 @@ incidents(id, created_at, updated_at, closed_at, title, status /*open|investigat
           subject /*'device:<mac>' | 'ip:<address>' | NULL*/, auto bool, created_by)  -- related alerts as one case:
           -- alerts.incident_id = incidents.id
 incident_notes(id, incident_id, created_at, author, kind /*note = the user's own | status = history*/, body)
-metrics(ts, name, labels, value)  names: memory_used_pct, load1, pf_states, pf_states_pct, disk_used_pct, temperature,
-       gateway_delay_ms, gateway_loss_pct, if_rx_bps, if_tx_bps (labels = interface), if_received_errors, ...
+{stored}
 devices(mac, ip, hostname, name_source, vendor, interface, sources text[], lease_type, lease_expires, online, trusted, notes,
         conn_type /*wifi|wired, from UniFi*/, conn_where /*'AP Living room · Home (5 GHz)' / 'Switch Office port 5'*/,
         conn_signal /*dBm*/, conn_seen, first_seen, last_seen,
@@ -78,19 +77,6 @@ device_profile(key /*MAC or IP*/, kind /*country|port|domain|tls|hour*/, value, 
 risk_scores(entity /*IP*/, score, parts jsonb [{rule, severity, points}], updated)  -- alerts add points that fade
 intel_indicators(kind /*domain|ip|ja3*/, value, feed /*urlhaus|threatfox|feodo|sslbl_ja3|tor_relay|tor_exit*/, info)
 seen_domains(domain, first_seen, first_client, registered /*RDAP*/)  -- first lookup of each domain on the network
-snapshots(key, ts, data jsonb)  keys: system, activity (top processes), gateways, interfaces, services, firmware, arp,
-       leases_kea / leases_dnsmasq / leases_isc, unbound_totals, qfeeds_stats, poller_status,
-       crowdsec_decisions (OPNsense plugin) / crowdsec_lapi_decisions (CrowdSec in Docker): the decisions in force now -
-       prefer the crowdsec_status tool for bans, CrowdSec metrics and whether both CrowdSecs share one Local API,
-       unifi:devices (APs / switches: state, model, firmware, upgradable, cpu, mem, clients, ports[], radios[]),
-       unifi:clients (connected now: mac, ip, alias, hostname, wired, ssid, ap, switch, port, signal, satisfaction, tx/rx_bytes),
-       unifi:health, unifi:rogue (neighbouring APs; evil_twin = foreign AP using one of your SSIDs), unifi:status,
-       unraid:<server id>:<info|metrics|temps|storage (array + per-pool groups, spin state)|array|docker|docker_stats|notifications|vms|ups|shares|disks (SMART)>, unraid_status
-metrics also: cpu_used_pct, swap_used_pct, unraid_cpu_pct / unraid_mem_pct / unraid_temp / unraid_disk_temp /
-       unraid_array_used_pct / unraid_pool_used_pct / unraid_group_spinning (labels '<server id>[:<item>]'), container_cpu_pct / container_mem_bytes ('<server id>:<container>'),
-       unifi_clients (labels wifi|wired), unifi_ssid_clients / unifi_ap_clients (labels = SSID / AP name), unifi_wifi_satisfaction,
-       unifi_device_cpu / unifi_device_mem / unifi_device_tx_bps / unifi_device_rx_bps (labels = device name)
-
 blocks(id, ip inet, created_at, expires_at /*NULL = until removed*/, created_by /*user, or 'auto'*/, reason, alert_id,
        auto bool, status /*active|removed|expired*/, removed_at, removed_by, in_alias bool, last_error)
        kind /*block | quarantine = an INTERNAL device cut off through a second OPNsense alias*/, mac,
@@ -121,7 +107,7 @@ stats_monthly(month date, key /*'summary'*/, value jsonb {events, by_source, fw_
 ai_usage(id, ts, kind /*chat|report|triage|search|other*/, ref, model, tokens_in, tokens_out, estimated, cost)
        -- your own token use, one row per request (Tools › AI Analyst › Usage & cost)
 reports(id, created_at, period_h, title, kind /*NULL = standard | scope = one device / network / tag | year*/, scope jsonb,
-       ai_state, ai_error)  -- data jsonb is large: do not select it whole
+       ai_state, ai_error, ai_summary /*your analysis in that report*/)  -- data jsonb is large: do not select it whole
 alerts.data also: triage {verdict, summary, ...} = the automatic AI triage of that alert (written by an earlier run of
        you; the user sees it on the alert), mitre (ATT&CK technique ids)
 snoozes(id, name, starts_at, ends_at, networks /*IPs / CIDRs, NULL = all*/, rules text[] /*empty = all*/, hits, created_by)
@@ -139,13 +125,21 @@ backup_runs(source /*backrest|bichon*/, ext_id, kind /*backup|forget|prune|check
        -- Bichon (mail archive): kind 'backup' = a mail sync (files_new = mails archived, data.error_count /
        data.errors = failed folders), kind 'stats' = hourly archive size (data.stats {total_size, index_size, emails,
        attachments}, data.accounts {address: mails})
-snapshots also: backrest:config (plans with schedule / retention, repositories), backrest:summary, backrest:status,
-       bichon:state (accounts with sync state, archive totals), bichon:status,
-       backup_jobs:<source> (jobs with schedule and overdue threshold_s)
+alert_filters(id, name, enabled, action /*suppress | close | severity*/, set_severity, max_severity, rules, contains, networks,
+       src_ports, dst_ports, tags, match_mode, hits, last_hit)  -- the user's filters: why an alert is missing or closed
+notification_rules(id, name, enabled, min_severity, rules, contains, networks, tags, min_interval, last_sent, sent_count)
+       -- which alerts are mailed; name the columns (SELECT * is refused: the mail addresses are hidden)
+container_log_rules(id, name, enabled, server_id /*NULL = every server*/, containers text[] /*patterns*/, match text[], ignore text[],
+       threshold /*lines; 0 = no log alerts*/, minutes, severity)  -- the user's rules behind unraid_container_errors alerts
+event_rollup(bucket /*hour*/, source, action, proto, interface, direction, dst_port, src_country, severity,
+       src_scope /*local|public*/, n /*events*/)  -- events counted per hour, '' / -1 = none, at most a few minutes behind:
+       -- use sum(n) here instead of count(*) on events for periods of days; it has no addresses, domains or programs
+hourly_stats(metric /*blocks | login_failed | dns | nxdomain | source:<events.source>*/, hour, value)  -- totals of the whole
+       -- network per hour, 70 days: "is this hour normal?" (same hour in earlier weeks)
 
 Tips: use host(src_ip) to print addresses, `src_ip << '10.0.0.0/8'::inet` for subnet tests, ts > now() - interval '24 hours'
 for time windows. Always aggregate (GROUP BY / count) rather than pulling raw rows when looking at large volumes.
-"""
+""".replace("{stored}", ai_data.doc())
 
 SYSTEM_PROMPT = """You are Looking Glass's security analyst, a senior SOC / network security engineer investigating an
 OPNsense firewall, the network behind it (UniFi access points / switches when configured) and the user's Unraid
@@ -228,6 +222,10 @@ How to work:
   what does exist: an alert filter (Alerts › Filters, or Mute similar… on the Alerts page), a snooze, or
   closing the alert as a false positive. Infrastructure (the trusted reverse proxy FORWARDED_ALLOW_IPS, listen
   ports, PUBLIC_URL ...) is set in the container's environment, not on the Settings page.
+- Hardware, capacity and performance (CPU, memory, temperatures, disks filling up, bandwidth, UPS, latency): use
+  metrics_history for anything over time - its trend_per_day tells when something runs full - and unraid_status for an
+  Unraid server now (disks and SMART, containers with their usage and restarts, VMs, UPS). Which container holds a
+  package or version: package_search (the full package lists are not in the database).
 - Whether Looking Glass itself is set up right (a source not arriving or arriving twice, missing OPNsense API
   privileges, an untrusted reverse proxy, your own read-only database login): call setup_status - it returns what
   the Setup & status page shows, with the steps to take. Quote those steps instead of guessing.
@@ -248,7 +246,7 @@ TOOLS: list[dict[str, Any]] = [
         "name": "search_events",
         "description": "Search raw log events with simple filters. Prefer sql_query for aggregations.",
         "parameters": {"type": "object", "properties": {
-            "source": {"type": "string", "description": "firewall, nginx, unbound, crowdsec, suricata, qfeeds, auth, vpn, dhcp, system, unifi, unraid, docker"},
+            "source": {"type": "string", "description": "firewall, nginx, unbound, crowdsec, fail2ban, suricata, qfeeds, auth, vpn, dhcp, system, unifi, unraid, docker"},
             "ip": {"type": "string", "description": "match src_ip or dst_ip"},
             "action": {"type": "string"},
             "text": {"type": "string", "description": "case-insensitive substring of message/domain"},
@@ -279,8 +277,40 @@ TOOLS: list[dict[str, Any]] = [
             "limit": {"type": "integer"}}}}},
     {"type": "function", "function": {
         "name": "system_status",
-        "description": "Current OPNsense system state (resources, versions, gateways, services, firmware/updates), Unraid servers (hardware, array/disks, containers, notifications, UPS, VMs), log ingestion stats and which API endpoints work.",
+        "description": "OPNsense now (resources, versions, gateways, services, firmware / updates), log ingestion stats, which "
+                       "API endpoints work, and one line per Unraid server (details: unraid_status).",
         "parameters": {"type": "object", "properties": {}}}},
+    {"type": "function", "function": {
+        "name": "unraid_status",
+        "description": "Unraid servers now: load, array / pools and disks (space, temperature, errors, SMART), parity check, "
+                       "containers (state, image, ports, CPU / memory, restarts; problems first), VMs, UPS, sensors, "
+                       "notifications, shares, hardware. With several servers or many containers long lists are "
+                       "shortened (left_out_to_fit): ask again for one server / container.",
+        "parameters": {"type": "object", "properties": {
+            "server": {"type": "string", "description": "optional: only this server (name or id)"},
+            "container": {"type": "string", "description": "optional: only containers with this in their name or image"}}}}},
+    {"type": "function", "function": {
+        "name": "metrics_history",
+        "description": "The history behind the graphs (CPU, memory, temperature, disk use, traffic, gateway latency, "
+                       "containers, UPS, Wi-Fi ...): average, minimum, maximum (and when), first and last value and "
+                       "trend per day of each series, plus the course over time for a few series. Without names: "
+                       "which metrics have data.",
+        "parameters": {"type": "object", "properties": {
+            "names": {"type": "array", "items": {"type": "string"},
+                      "description": "metric names as listed under metrics; * is allowed, e.g. unraid_disk_*"},
+            "hours": {"type": "number", "description": "period, default 24"},
+            "label": {"type": "string", "description": "optional: only series with this in their label (disk, container, interface ...)"},
+            "server": {"type": "string", "description": "optional: only this Unraid server (name or id)"}}}}},
+    {"type": "function", "function": {
+        "name": "package_search",
+        "description": "Which containers contain a package, and in which version: the full package lists of the container "
+                       "images (operating system packages, libraries, language packages), also without a known "
+                       "vulnerability (those are in vuln_findings).",
+        "parameters": {"type": "object", "properties": {
+            "search": {"type": "string", "description": "words in the package name and version, e.g. 'openssl' or 'openssl 3.0'"},
+            "container": {"type": "string", "description": "optional: only containers / images with this in their name"},
+            "limit": {"type": "integer", "description": "max packages (default 100, max 300)"}},
+            "required": ["search"]}}},
     {"type": "function", "function": {
         "name": "unifi_status",
         "description": "UniFi network now: access points / switches (state, firmware, load, ports), connected Wi-Fi and wired clients "
@@ -359,18 +389,23 @@ async def _comments(alert_ids: list[int]) -> dict[int, list[dict[str, Any]]]:
 
 async def tool_sql_query(query: str) -> Any:
     q = query.strip().rstrip(";")
-    if ";" in q:
+    # the lists look at the statement, not at the text it searches for (message ILIKE '%users%')
+    bare = re.sub(r"'[^']*'", "''", q)
+    if ";" in bare:
         return {"error": "only a single statement is allowed"}
-    if not re.match(r"^\s*(select|with|explain)\b", q, re.I) or _FORBIDDEN.search(re.sub(r"'[^']*'", "''", q)):
+    if not re.match(r"^\s*(select|with|explain)\b", q, re.I) or _FORBIDDEN.search(bare):
         return {"error": "only read-only SELECT queries are allowed"}
     # U&"\0075sers" spells a name in escapes: nothing a normal question needs, and the lists below would not see it
-    if _SECRET.search(q) or re.search(r"\bu&\s*[\"']", q, re.I):
-        return {"error": "that table/column holds credentials and is not accessible"}
+    if (m := _SECRET.search(bare)) or re.search(r"\bu&\s*[\"']", bare, re.I):
+        return {"error": f"'{m[0] if m else 'U&'}' is not accessible (it holds credentials); if it is only your alias, use "
+                         "another name"}
     # the lists above are a first check only: the query runs as a database role that can read nothing else (ai_sql.py)
     try:
         rows = await ai_sql.fetch(f"SELECT * FROM ({q}) AS _q LIMIT 200" if not q.lower().startswith("explain") else q)
     except asyncpg.InsufficientPrivilegeError:
-        return {"error": "that table or function is not accessible to the analyst"}
+        return {"error": "that table, column or function is not accessible to the analyst"
+                         + (" - notification_rules: name the columns you need, the mail addresses (recipients, "
+                            "last_error) are hidden" if "notification_rules" in bare.lower() else "")}
     except ai_sql.Unavailable:
         return {"error": "SQL queries are off: the read-only database login is not available (see Setup & status). "
                          "Use the other tools."}
@@ -516,19 +551,41 @@ async def tool_event_detail(event_id: int) -> Any:
 async def tool_system_status() -> Any:
     from .ingest import STATS
 
-    keys = ["system", "gateways", "firmware", "poller_status", "qfeeds_stats"]
-    out = {k: await db.get_snapshot(k) for k in keys}
+    # firmware last: with updates waiting it lists every package, and a long answer is cut off at its end
+    out = {k: await db.get_snapshot(k) for k in ("gateways", "system")}
     services = await db.get_snapshot("services") or []
     out["services"] = [{"name": s.get("name"), "description": s.get("description"), "running": s.get("running")}
                        for s in services if isinstance(s, dict)]
+    out["unraid"] = await ai_data.unraid_brief()
     out["ingest"] = STATS.as_dict()
-    servers = await db.pool().fetch("SELECT id, name FROM unraid_servers WHERE enabled")
-    out["unraid"] = {}
-    for srv in servers:
-        snap = {}
-        for key in ("info", "metrics", "storage", "docker", "notifications", "ups", "vms"):
-            snap[key] = await db.get_snapshot(f"unraid:{srv['id']}:{key}")
-        out["unraid"][srv["name"]] = snap
+    out.update({k: await db.get_snapshot(k) for k in ("poller_status", "qfeeds_stats", "firmware")})
+    return out
+
+
+async def tool_package_search(settings: Settings, search: str = "", container: str | None = None, limit: int = 100) -> Any:
+    from . import packages
+
+    if not str(search or "").strip():
+        return {"error": "search is required: (a part of) the package name"}
+    images = db.records(await db.pool().fetch("SELECT key, image, containers, status FROM image_packages ORDER BY image"))
+    if not images:
+        return {"configured": bool(settings.pkg_enabled), "hint": "No package lists yet: Settings › Unraid servers › Container "
+                                                                  "packages, then Unraid › Packages › Update all"}
+    rows = (await packages.search(settings, str(search), names_only=True))["rows"]
+    if container:
+        c = container.lower()
+        rows = [r for r in rows if c in " ".join([r["image"], *r["containers"]]).lower()]
+    found: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for r in rows:  # one entry per package version: the same one is in many images
+        e = found.setdefault((r["name"], r["version"], r["type"]), {
+            "package": r["name"], "version": r["version"], "type": r["type"], "in": {}})
+        e["in"][r["image"]] = r["containers"]
+    shown = max(1, min(int(limit or 100), 300))
+    out: dict[str, Any] = {"packages": list(found.values())[:shown], "found": len(found), "images_searched": len(images),
+                           "in": "{image: [containers]}"}
+    unread = [i["image"] for i in images if i["status"] != "ok"]
+    if unread:
+        out["images_without_a_current_list"] = unread  # not (or no longer) read well: absence proves nothing there
     return out
 
 
@@ -793,13 +850,15 @@ async def tool_looking_glass_settings(settings: Settings, search: str | None = N
 
 
 async def run_tool(name: str, args: dict[str, Any], settings: Settings | None = None) -> str:
-    if name in ("looking_glass_settings", "setup_status"):
+    if name in ("looking_glass_settings", "setup_status", "package_search"):
         from .config import get_settings
         args = {**args, "settings": settings or get_settings()}
     fn = {"sql_query": tool_sql_query, "search_events": tool_search_events, "ip_profile": tool_ip_profile,
           "list_alerts": tool_list_alerts, "alert_detail": tool_alert_detail, "event_detail": tool_event_detail, "system_status": tool_system_status, "unifi_status": tool_unifi_status,
           "backup_status": tool_backup_status, "looking_glass_settings": tool_looking_glass_settings,
           "crowdsec_status": tool_crowdsec_status, "setup_status": tool_setup_status,
+          "unraid_status": ai_data.unraid_status, "metrics_history": ai_data.metrics_history,
+          "package_search": tool_package_search,
           "traffic_overview": lambda hours=24: build_report(float(hours))}.get(name)
     if fn is None:
         return json.dumps({"error": f"unknown tool {name}"})
