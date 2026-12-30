@@ -424,3 +424,52 @@ def test_ai_features_use_privacy_mode(monkeypatch):
             await db.close()
 
     asyncio.run(main())
+
+
+@pytest.mark.skipif(not DSN, reason="TEST_DATABASE_URL not set")
+def test_triage_verdict_survives_new_sightings_and_every_alert_gets_its_turn(monkeypatch):
+    """An ongoing alert is updated on every detection run: that must not wipe its verdict. It was triaged again and
+    again, and with the newest alert first an older one never got its turn."""
+    from lookingglass.detections import raise_alert
+
+    class Analyst:
+        asked = []
+
+        def wants_privacy(self, _):
+            return False
+
+        async def chat(self, _history, _prompt, *, ref, **_kw):
+            self.asked.append(ref)
+            await see_all()  # a detection run while the analyst is busy
+            row = await db.pool().fetchrow("SELECT data ? 'triage_running' busy FROM alerts WHERE id = $1", ref)
+            assert row["busy"]  # still marked as being looked at
+            return [{"role": "assistant", "content": '{"verdict": "needs attention", "confidence": "high", "summary": "x"}'}]
+
+    async def see_all(severity="medium"):
+        for n in range(3):
+            await raise_alert("triage_test", severity, f"ongoing {n}", f"triage_test:{n}")
+
+    async def main():
+        await db.connect(DSN)
+        try:
+            await db.pool().execute("TRUNCATE alerts, ai_usage")
+            s = settings(ai_triage=True, ai_triage_min_severity="medium", ai_triage_delay_min=0)
+            analyst = Analyst()
+            await see_all()
+            for _ in range(5):
+                await ai_triage.tick(analyst, s)
+                await see_all()
+            ids = [r["id"] for r in await db.pool().fetch("SELECT id FROM alerts ORDER BY id")]
+            assert sorted(analyst.asked) == ids, analyst.asked  # each of them, once
+            assert await db.pool().fetchval("SELECT count(*) FROM alerts WHERE data->'triage'->>'verdict' = 'needs attention'") == 3
+            # the marker of an automatic quarantine stays too: once per alert
+            await db.pool().execute("UPDATE alerts SET data = data || '{\"auto_quarantine\": {\"block\": 1}}'")
+            await see_all()
+            assert await db.pool().fetchval("SELECT count(*) FROM alerts WHERE data ? 'auto_quarantine'") == 3
+            await see_all("high")  # it got worse: a second look
+            await ai_triage.tick(analyst, s)
+            assert len(analyst.asked) == 4
+        finally:
+            await db.pool().execute("TRUNCATE alerts, ai_usage")
+            await db.close()
+    asyncio.run(main())
