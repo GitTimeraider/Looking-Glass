@@ -151,7 +151,7 @@ async def triage(analyst: Any, s: Settings, alert_id: int, manual: bool = False)
         log.warning("AI triage of alert #%s failed: %s", alert_id, exc)
         out["error"] = str(exc)[:500]
     await pool.execute(
-        "UPDATE alerts SET data = (coalesce(data, '{}'::jsonb) - 'triage_running') || jsonb_build_object('triage', $2::jsonb) "
+        "UPDATE alerts SET data = (coalesce(data, '{}'::jsonb) - 'triage_running' - 'triage_skip') || jsonb_build_object('triage', $2::jsonb) "
         "WHERE id = $1", alert_id, out)
     if out.get("verdict") == "likely benign" and s.ai_triage_benign == "acknowledge" and not manual:
         n = await pool.execute("UPDATE alerts SET status = 'acknowledged' WHERE id = $1 AND status = 'open'", alert_id)
@@ -194,6 +194,61 @@ async def candidates(s: Settings, limit: int = 20) -> list[dict[str, Any]]:
     return out
 
 
+def skip_reason(s: Settings, a: dict[str, Any], wait: str = "") -> dict[str, Any]:
+    """Why an alert has no verdict, for the Alerts page: {why, state: waiting | skipped, expected}. ``expected``: the
+    settings do want it triaged, so its absence is worth a label in the list. ``wait``: what holds all triage up."""
+    data, status = a.get("data") or {}, a.get("status")
+    yes, reason = wanted(s, a)
+    if not yes:
+        why = {"rule not on the list": "its rule is not in Settings › AI analyst › Triage only these rules",
+               "rule on the skip list": "its rule is in Settings › AI analyst › Never triage these rules",
+               "not one of your own devices": "its source is not one of your own devices (Settings › AI analyst › Triage only "
+                                              "alerts about your own devices)",
+               }.get(reason, f"its severity is {reason} (Settings › AI analyst › Triage alerts from severity)")
+        return {"why": why, "state": "skipped", "expected": False}
+    if status == "open":
+        if not wait and a.get("young"):
+            wait = f"new alerts wait {int(s.ai_triage_delay_min)} minute(s) first (Settings › AI analyst › Wait before triage)"
+        return {"why": wait or "other alerts go first (one at a time, the highest severity and the newest first)",
+                "state": "waiting", "expected": True}
+    created_closed = None
+    if data.get("snoozed"):
+        created_closed = "it was snoozed: only open alerts are triaged"
+    elif a.get("close_reason") == "known_false_positive":
+        created_closed = "it repeats an alert you closed as false positive: only open alerts are triaged"
+    elif a.get("close_reason") == "muted":
+        created_closed = "this kind of alert is silent for the device: only open alerts are triaged"
+    elif data.get("filter"):
+        created_closed = "an alert filter closed it: only open alerts are triaged"
+    if created_closed:
+        return {"why": created_closed, "state": "skipped", "expected": False}
+    how = "it closed by itself" if data.get("auto_closed") else f"it was {status}"
+    before = data.get("triage_skip") or {}
+    held = f". Until then: {before['why']}" if before.get("state") == "waiting" and before.get("why") else ""
+    return {"why": f"{how} before the AI got to it{held}", "state": "skipped", "expected": True}
+
+
+async def explain(s: Settings, wait: str = "", busy: int | None = None) -> None:
+    """Write down with every recent alert without a verdict why it has none (alerts.data.triage_skip). An alert that
+    is not open any more keeps the reason it got then. ``busy``: the alert that is triaged right now."""
+    rows = await db.pool().fetch(
+        "SELECT id, rule, severity, status, close_reason, host(src_ip) src_ip, data, "
+        "created_at >= now() - make_interval(mins => $1) young FROM alerts "
+        "WHERE last_seen > now() - interval '24 hours' AND NOT coalesce(data ?| ARRAY['triage', 'triage_running'], false) "
+        "AND (status = 'open' OR coalesce(data->'triage_skip'->>'state', '') <> 'skipped') AND id IS DISTINCT FROM $2 "
+        "ORDER BY id DESC LIMIT 1000", max(0, int(s.ai_triage_delay_min)), busy)
+    for r in rows:
+        a = dict(r)
+        a["data"] = a["data"] if isinstance(a["data"], dict) else {}
+        new, old = skip_reason(s, a, wait), a["data"].get("triage_skip") or {}
+        if any(new[k] != old.get(k) for k in new):
+            await db.pool().execute(
+                # not when it changed meanwhile: closed / opened, or a triage started by hand
+                "UPDATE alerts SET data = coalesce(data, '{}'::jsonb) || jsonb_build_object('triage_skip', $2::jsonb) "
+                "WHERE id = $1 AND status = $3 AND NOT coalesce(data ?| ARRAY['triage', 'triage_running'], false)",
+                a["id"], {**new, "at": datetime.now(timezone.utc).isoformat()}, a["status"])
+
+
 async def state(s: Settings) -> dict[str, Any]:
     hour, day = await recent_counts()
     return {"enabled": bool(s.ai_triage and s.ai_enabled), "hour": hour, "day": day, "max_hour": s.ai_triage_max_hour,
@@ -206,13 +261,17 @@ async def tick(analyst: Any, s: Settings) -> str:
     if not (s.ai_triage and s.ai_enabled):
         return "off"
     if reason := await ai_usage.wait_reason(s):
+        await explain(s, reason)
         return "waiting: " + reason
     hour, day = await recent_counts()
     if hour >= int(s.ai_triage_max_hour):
+        await explain(s, f"the limit of {s.ai_triage_max_hour} triages per hour was reached (Settings › AI analyst)")
         return f"waiting: {hour} triages in the last hour (limit {s.ai_triage_max_hour})"
     if day >= int(s.ai_triage_max_day):
+        await explain(s, f"the limit of {s.ai_triage_max_day} triages per day was reached (Settings › AI analyst)")
         return f"waiting: {day} triages in the last 24 hours (limit {s.ai_triage_max_day})"
     todo = await candidates(s, limit=1)
+    await explain(s, busy=todo[0]["id"] if todo else None)
     if not todo:
         return "nothing to triage"
     res = await triage(analyst, s, todo[0]["id"])
