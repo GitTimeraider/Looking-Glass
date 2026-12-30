@@ -56,6 +56,24 @@ account, e.g. *Looking Glass is only reachable over the VPN* or *the NAS uploads
 They are sent with every question, so keep them short (at most 2,000 characters). For a single alert, a comment on
 the alert works too.
 
+## What data it can reach
+
+Nearly everything Looking Glass stores. Its tools:
+
+| Tool | What it reads |
+|---|---|
+| `sql_query` | every table except the credentials (see [Security](security.md)) |
+| `search_events`, `event_detail`, `ip_profile`, `traffic_overview` | the logs |
+| `list_alerts`, `alert_detail` | alerts with your comments |
+| `metrics_history` | the history behind the graphs: average, minimum, maximum, first and last value and the trend per day ("when is disk 3 full?") |
+| `unraid_status` | Unraid now: disks and SMART, parity, containers with their usage and restarts, VMs, UPS, sensors, notifications |
+| `package_search` | which container contains a package, and in which version - also without a known vulnerability (needs the lists of *Unraid › Packages*) |
+| `system_status`, `unifi_status`, `crowdsec_status`, `backup_status` | OPNsense, UniFi, CrowdSec and the backups now |
+| `setup_status`, `looking_glass_settings` | Looking Glass itself |
+
+Not stored, so not visible to it either: the OPNsense firewall rules themselves (only their descriptions and the NAT
+port forwards). Hidden on purpose: credentials and the mail addresses of the notification rules.
+
 ## AI analysis: timeouts and "504 Gateway Timeout"
 
 A report's AI analysis is an agent run of several model calls (the model looks into the data with its tools) and runs
