@@ -279,6 +279,7 @@ const TRI = { "likely benign": "benign", "needs attention": "attention", "likely
 function triPill(a) {
   const d = a.data || {}, t = d.triage;
   if (d.triage_running) return ` <span class="tri-pill" title="The AI analyst is looking at this alert"><span class="spinner"></span> AI</span>`;
+  if (t && t.error) return ` <span class="tri-pill" title="AI triage failed: ${LG.esc(t.error)} - open the alert and press AI triage again">AI: failed</span>`;
   if (!t || !t.verdict) return "";
   return ` <span class="tri-pill ${TRI[t.verdict] || ""}" title="AI triage: ${LG.esc(t.summary || "")}">AI: ${LG.esc(t.verdict)}</span>`;
 }
