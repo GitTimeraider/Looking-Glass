@@ -424,3 +424,108 @@ def test_ai_features_use_privacy_mode(monkeypatch):
             await db.close()
 
     asyncio.run(main())
+
+
+@pytest.mark.skipif(not DSN, reason="TEST_DATABASE_URL not set")
+def test_triage_verdict_survives_new_sightings_and_every_alert_gets_its_turn(monkeypatch):
+    """An ongoing alert is updated on every detection run: that must not wipe its verdict. It was triaged again and
+    again, and with the newest alert first an older one never got its turn."""
+    from lookingglass.detections import raise_alert
+
+    class Analyst:
+        asked = []
+
+        def wants_privacy(self, _):
+            return False
+
+        async def chat(self, _history, _prompt, *, ref, **_kw):
+            self.asked.append(ref)
+            await see_all()  # a detection run while the analyst is busy
+            row = await db.pool().fetchrow("SELECT data ? 'triage_running' busy FROM alerts WHERE id = $1", ref)
+            assert row["busy"]  # still marked as being looked at
+            return [{"role": "assistant", "content": '{"verdict": "needs attention", "confidence": "high", "summary": "x"}'}]
+
+    async def see_all(severity="medium"):
+        for n in range(3):
+            await raise_alert("triage_test", severity, f"ongoing {n}", f"triage_test:{n}")
+
+    async def main():
+        await db.connect(DSN)
+        try:
+            await db.pool().execute("TRUNCATE alerts, ai_usage")
+            s = settings(ai_triage=True, ai_triage_min_severity="medium", ai_triage_delay_min=0)
+            analyst = Analyst()
+            await see_all()
+            for _ in range(5):
+                await ai_triage.tick(analyst, s)
+                await see_all()
+            ids = [r["id"] for r in await db.pool().fetch("SELECT id FROM alerts ORDER BY id")]
+            assert sorted(analyst.asked) == ids, analyst.asked  # each of them, once
+            assert await db.pool().fetchval("SELECT count(*) FROM alerts WHERE data->'triage'->>'verdict' = 'needs attention'") == 3
+            # the marker of an automatic quarantine stays too: once per alert
+            await db.pool().execute("UPDATE alerts SET data = data || '{\"auto_quarantine\": {\"block\": 1}}'")
+            await see_all()
+            assert await db.pool().fetchval("SELECT count(*) FROM alerts WHERE data ? 'auto_quarantine'") == 3
+            await see_all("high")  # it got worse: a second look
+            await ai_triage.tick(analyst, s)
+            assert len(analyst.asked) == 4
+        finally:
+            await db.pool().execute("TRUNCATE alerts, ai_usage")
+            await db.close()
+    asyncio.run(main())
+
+
+@pytest.mark.skipif(not DSN, reason="TEST_DATABASE_URL not set")
+def test_an_alert_without_a_verdict_says_why():
+    from lookingglass.detections import raise_alert
+
+    class Analyst:
+        def wants_privacy(self, _):
+            return False
+
+        async def chat(self, *_a, **_kw):
+            return [{"role": "assistant", "content": '{"verdict": "likely benign", "confidence": "high", "summary": "x"}'}]
+
+    async def main():
+        await db.connect(DSN)
+        pool = db.pool()
+
+        async def skip(name):
+            return (await pool.fetchval("SELECT data->'triage_skip' FROM alerts WHERE title = $1", name)) or {}
+        try:
+            await pool.execute("TRUNCATE alerts, ai_usage")
+            s = settings(ai_triage=True, ai_triage_min_severity="medium", ai_triage_delay_min=0, ai_triage_max_hour=1,
+                         ai_triage_skip_rules="skipped_rule")
+            for name, sev, rule, kw in (("low", "low", "r", {}), ("rule", "high", "skipped_rule", {}), ("silent", "high", "r", {"silent": True}),
+                                        ("a", "medium", "r", {}), ("b", "medium", "r", {})):
+                await raise_alert(rule, sev, name, f"why:{name}", **kw)
+            await ai_triage.tick(Analyst(), s)  # "b", the newest, has its turn
+            assert await skip("b") == {} and "other alerts go first" in (await skip("a"))["why"]
+            assert "below medium" in (await skip("low"))["why"] and "Never triage" in (await skip("rule"))["why"]
+            assert "silent" in (await skip("silent"))["why"]
+            assert not any([(await skip(n))["expected"] for n in ("low", "rule", "silent")])
+            await pool.execute("INSERT INTO ai_usage (kind, ref) VALUES ('triage', '1')")
+            assert (await ai_triage.tick(Analyst(), s)).startswith("waiting")
+            await raise_alert("r", "medium", "a", "why:a")  # seen again: the reason stays
+            a = await skip("a")
+            assert a["state"] == "waiting" and "limit of 1 triages per hour" in a["why"]
+            await pool.execute("UPDATE alerts SET status = 'closed' WHERE title = 'a'")
+            for _ in range(2):
+                await ai_triage.tick(Analyst(), s)
+                a = await skip("a")
+                assert a["state"] == "skipped" and a["expected"]
+                assert a["why"].startswith("it was closed before the AI got to it. Until then: the limit of 1") and a["why"].count("Until") == 1
+            # opened again and its turn: the verdict replaces the reason
+            await pool.execute("UPDATE alerts SET status = 'open' WHERE title = 'a'")
+            await pool.execute("TRUNCATE ai_usage")
+            await ai_triage.tick(Analyst(), s)
+            assert await skip("a") == {}
+            assert await pool.fetchval("SELECT data->'triage'->>'verdict' FROM alerts WHERE title = 'a'") == "likely benign"
+            s.ai_triage_delay_min = 5
+            await raise_alert("r", "medium", "fresh", "why:fresh")
+            await ai_triage.tick(Analyst(), s)
+            assert "wait 5 minute" in (await skip("fresh"))["why"]
+        finally:
+            await pool.execute("TRUNCATE alerts, ai_usage")
+            await db.close()
+    asyncio.run(main())

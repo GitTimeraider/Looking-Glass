@@ -109,7 +109,8 @@ ai_usage(id, ts, kind /*chat|report|triage|search|other*/, ref, model, tokens_in
 reports(id, created_at, period_h, title, kind /*NULL = standard | scope = one device / network / tag | year*/, scope jsonb,
        ai_state, ai_error, ai_summary /*your analysis in that report*/)  -- data jsonb is large: do not select it whole
 alerts.data also: triage {verdict, summary, ...} = the automatic AI triage of that alert (written by an earlier run of
-       you; the user sees it on the alert), mitre (ATT&CK technique ids)
+       you; the user sees it on the alert), mitre (ATT&CK technique ids),
+       triage_skip {why, state /*waiting | skipped*/, at} = why the automatic triage has not looked at it
 snoozes(id, name, starts_at, ends_at, networks /*IPs / CIDRs, NULL = all*/, rules text[] /*empty = all*/, hits, created_by)
        -- maintenance windows: matching alerts were stored closed (close_reason muted, data.snoozed) and not mailed
 wan_daily(gateway, day date, samples, delay_avg, delay_p50, delay_p95, delay_max /*ms*/, stddev_avg /*jitter ms*/,

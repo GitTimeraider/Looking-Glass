@@ -356,9 +356,13 @@ async def alert_ports(filters: dict[str, Any] | None, since: datetime) -> dict[s
 
 # keys of alerts.data written by others, not by the detection: an update by raise_alert (which replaces data with what
 # the detection sees now) keeps them - notified = which notification rules mailed it already (notify.py; losing it
-# mailed the same alert again after every detection run), auto_block = the automatic OPNsense block (blocking.py),
-# reopened = when and why a closed alert came back (the alerts page shows it)
+# mailed the same alert again after every detection run), auto_block / auto_quarantine = the automatic block or quarantine
+# (blocking.py; losing it did it again after you had ended it), triage / triage_running = the AI's verdict, or that it is
+# looking, triage_skip = why it has none (ai_triage.py; losing it triaged the same alert over and over and others never got their turn), reopened = when
+# and why a closed alert came back (the alerts page shows it)
 KEEP_DATA = ("jsonb_strip_nulls(jsonb_build_object('notified', data->'notified', 'auto_block', data->'auto_block', "
+             "'auto_quarantine', data->'auto_quarantine', 'triage', data->'triage', 'triage_running', data->'triage_running', "
+             "'triage_skip', data->'triage_skip', "
              "'reopened', data->'reopened'))")
 
 

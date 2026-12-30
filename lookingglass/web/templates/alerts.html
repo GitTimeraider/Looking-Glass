@@ -279,12 +279,16 @@ const TRI = { "likely benign": "benign", "needs attention": "attention", "likely
 function triPill(a) {
   const d = a.data || {}, t = d.triage;
   if (d.triage_running) return ` <span class="tri-pill" title="The AI analyst is looking at this alert"><span class="spinner"></span> AI</span>`;
+  if (t && t.error) return ` <span class="tri-pill" title="AI triage failed: ${LG.esc(t.error)} - open the alert and press AI triage again">AI: failed</span>`;
+  const k = d.triage_skip;
+  if (!t && k && k.expected) return ` <span class="tri-pill muted" title="${k.state === "waiting" ? "Waiting for AI triage" : "No AI triage"}: ${LG.esc(k.why)}">AI: ${k.state === "waiting" ? "waiting" : "not triaged"}</span>`;
   if (!t || !t.verdict) return "";
   return ` <span class="tri-pill ${TRI[t.verdict] || ""}" title="AI triage: ${LG.esc(t.summary || "")}">AI: ${LG.esc(t.verdict)}</span>`;
 }
 function triage(a) {
   const d = a.data || {}, t = d.triage;
   if (d.triage_running) return `<div class="triage small"><span class="spinner"></span> The AI analyst is looking at this alert - the verdict appears here (this can take a minute).</div>`;
+  if (!t && d.triage_skip) return `<div class="triage small muted"><b>${d.triage_skip.state === "waiting" ? "Waiting for AI triage" : "No AI triage"}:</b> ${LG.esc(d.triage_skip.why)}. ${LG.esc(LG.ago(d.triage_skip.at))}</div>`;
   if (!t) return "";
   if (t.error) return `<div class="triage small"><b>AI triage failed:</b> <span class="err">${LG.esc(t.error)}</span></div>`;
   const li = xs => (xs || []).map(x => `<li>${LG.esc(x)}</li>`).join("");
