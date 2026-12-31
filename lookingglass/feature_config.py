@@ -340,13 +340,13 @@ FIELDS: list[dict[str, Any]] = [
        "OPNsense disks, Unraid array, pools, disks and shares, this database and the backup repositories. Shown under Systems & "
        "devices › Capacity & disks."),
     _f("capacity_kinds", "capacity", "Show in the forecast", "multi",
-       "What is not ticked is not listed and never alerts; its history is still kept, so it is complete when you tick it again. "
+       "Only what the page lists: alerts have their own setting, and the history of what is not ticked is still kept. "
        "opnsense = the OPNsense disks; array, pools = the Unraid array and every pool as a whole; disks = every single Unraid disk (off "
        "by default: Unraid fills the disks of an array one after the other, so a full one says little); shares = Unraid shares, which "
        "use the space of the array and pools; database = the database of Looking Glass; repositories = the backup repositories.",
        choices=("opnsense", "array", "pools", "disks", "shares", "database", "repositories")),
     _f("capacity_alert_kinds", "capacity", "Make alerts about", "multi",
-       "Only these alert, and only while “Show in the forecast” includes them; pools includes the Unraid array. Single "
+       "Only these alert, whether the forecast shows them or not; pools includes the Unraid array. Single "
        "Unraid disks and shares are off by default: Unraid fills one disk after the other on purpose, and shares use the space of the array and pools.",
        choices=("opnsense", "pools", "disks", "shares", "database", "repositories")),
     _f("capacity_warn_days", "capacity", "Alert when it is full within (days)", "int", "", min=1, max=365),

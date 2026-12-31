@@ -242,7 +242,7 @@ def test_unraid_array_as_a_whole_or_with_its_disks():
         for kind, key, now in (("pools", "1:array", 60), ("pools", "1:cache", 50), ("disks", "1:disk1", 99), ("disks", "1:cache", 50)):
             await pool.execute("INSERT INTO capacity_daily SELECT $1, $2, (now() AT TIME ZONE 'UTC')::date - d, $3 - d * 0.5 "
                                "FROM generate_series(0, 20) d", kind, key, now)
-        s = Settings(capacity_alert_kinds="pools, disks")
+        s = Settings(capacity_alert_kinds="pools")
 
         async def shown():
             return {(i["kind"], i["key"]) for i in await capacity.items(s) if i["kind"] in ("pools", "disks")}
@@ -250,17 +250,20 @@ def test_unraid_array_as_a_whole_or_with_its_disks():
         assert await shown() == whole
         assert {i["kind_label"] for i in await capacity.items(s)} == {"Unraid array", "Unraid pool"}
         await capacity.run_once(s)
-        assert await pool.fetchval("SELECT count(*) FROM alerts") == 0  # nor an alert about a disk that is not shown
+        assert await pool.fetchval("SELECT count(*) FROM alerts") == 0
         s.capacity_kinds = "array, pools, disks"
         assert await shown() == whole | {("disks", "1:disk1")}  # a pool of one disk is not listed twice
+        await capacity.run_once(s)
+        assert await pool.fetchval("SELECT count(*) FROM alerts") == 0  # showing a type does not make it alert
+        s.capacity_alert_kinds = "pools, disks"
         await capacity.run_once(s)
         assert await pool.fetchval("SELECT count(*) FROM alerts") == 1
         s.capacity_kinds = "array, disks"  # without its pool, a pool of one disk is listed as the disk
         assert await shown() == {("pools", "1:array"), ("disks", "1:disk1"), ("disks", "1:cache")}
         s.capacity_kinds = "pools"
         assert await shown() == {("pools", "1:cache")}
-        await capacity.run_once(s)  # the alert about a disk that is no longer shown closes
-        assert await pool.fetchval("SELECT count(*) FROM alerts WHERE status <> 'closed'") == 0
+        await capacity.run_once(s)  # hiding a type leaves its alert alone
+        assert await pool.fetchval("SELECT count(*) FROM alerts WHERE status <> 'closed'") == 1
     run(body)
 
 
@@ -275,7 +278,12 @@ def test_types_shown_in_the_forecast():
         s.capacity_kinds = "opnsense, array"
         assert {i["kind"] for i in await capacity.items(s)} == {"opnsense", "pools"}
         await capacity.run_once(s)
-        assert [r["fingerprint"] for r in await pool.fetch("SELECT fingerprint FROM alerts")] == ["capacity:opnsense:/"]
+        assert {r["fingerprint"] for r in await pool.fetch("SELECT fingerprint FROM alerts")} == \
+            {"capacity:opnsense:/", "capacity:shares:1:media"}  # shares are hidden, but still alert
+        s.capacity_kinds, s.capacity_alert_kinds = "database", "pools"
+        await capacity.run_once(s)
+        assert [r["fingerprint"] for r in await pool.fetch("SELECT fingerprint FROM alerts WHERE status <> 'closed'")] == \
+            ["capacity:pools:1:array"]  # "pools" alerts about the array, hidden or not
         assert await pool.fetchval("SELECT count(*) FROM capacity_daily WHERE kind = 'shares'") == 21  # the history stays
     run(body)
 
