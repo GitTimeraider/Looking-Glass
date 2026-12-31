@@ -65,11 +65,12 @@ accounts, new and rogue devices, evil-twin access points, rogue DHCP, ARP spoofi
 service problems on OPNsense and Unraid, WAN lines that get slower or lose packets over days, failed backups and more. On top of that it learns what is normal for every
 device (behaviour & machine learning) and checks traffic against threat-intel feeds. Every alert explains its severity
 and can be muted, mailed, closed or **snoozed** for a maintenance window. Related alerts about one device or attacker
-are collapsed into an **incident**: one case with its own status, notes and combined timeline. From an alert you can
+are collapsed into an **incident**: one case with its own status, response checklist, notes and combined timeline. From an alert you can
 **block** the attacker in OPNsense (one alias Looking Glass fills and empties again; optionally automatic for the
 worst alerts), **stop or pause the Unraid container** it is about, and open a **timeline** of everything that address
-or device did. An **audit log** records every login and change, and a
-**backup** of the database plus encryption key is one click (restore with one command).
+or device did. It also watches the upkeep: **certificates** about to expire, disks that will be **full** or get worse (**SMART**), and a **security
+score** with what to improve. An **audit log** records every login and change, and a
+**backup** of the database plus encryption key is one click, or made every night and encrypted (restore with one command).
 
 Details: [Detections and alerts](docs/detections.md) · [Behaviour, machine learning and threat intel](docs/behaviour-and-threat-intel.md)
 · [AI analyst](docs/ai-analyst.md)
@@ -86,6 +87,7 @@ Details: [Detections and alerts](docs/detections.md) · [Behaviour, machine lear
 | [Backups: Backrest and Bichon](docs/backups.md) | backup jobs and mail-archive syncs |
 | [Using Looking Glass](docs/user-guide.md) | a tour of every page: overview, alerts, incidents, timeline, dashboards, WAN quality, devices, event search, reports; blocking in OPNsense; stopping a container on Unraid; snooze / maintenance windows; audit log |
 | [Security checks](docs/security-checks.md) | container vulnerabilities (CVEs that match the image's OS and are really in the image), container changes, upload volume per device, your own rules, ATT&CK matrix |
+| [Certificates, capacity, SMART, reputation, score, checklists, own backups](docs/upkeep.md) | certificate monitor, "when is it full", disks that get worse, AbuseIPDB / GreyNoise on alerts, security score, response checklists, scheduled encrypted backups of Looking Glass |
 | [Tools](docs/tools.md) | world map, Ctrl+K search, device page and tags, CSV / JSON export, PDF reports, reports per device / network / tag, monthly statistics and year in review, configuration export / import |
 | [Detections and alerts](docs/detections.md) | every detection, alert filters, email notifications, closing alerts, severity |
 | [Behaviour, machine learning and threat intel](docs/behaviour-and-threat-intel.md) | learned device behaviour, anomaly detection, threat feeds, traps |

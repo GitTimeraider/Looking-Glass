@@ -83,7 +83,8 @@ def test_report_categories():
     unraid = alert_rules(["unraid"])
     assert "unraid_disk" in unraid and "backup_failed" not in unraid and "port_scan" not in unraid
     assert set(alert_rules(["backups"])) == {"backup_failed", "backup_warning", "backup_overdue", "backup_repo_problem",
-                                             "backup_source_unreachable"}
+                                             "backup_source_unreachable", "own_backup_failed"}
+    assert "smart_growth" in unraid and "cert_expiry" in alert_rules(["opnsense"])
     assert "new_device" in alert_rules(["unifi"]) and "new_device" in alert_rules(["opnsense"])
     assert "port_scan" in alert_rules(["opnsense"]) and "unifi_rogue_dhcp" not in alert_rules(["opnsense"])
     # sections: only those of the categories (+ totals and alerts in every report)

@@ -340,7 +340,7 @@ def test_transfer_round_trip(tmp_path):
             assert await pool.fetchval("SELECT count(*) FROM custom_rules") == 0     # a preview writes nothing
             done = await transfer.apply(fresh, doc)
             assert done["written"] == {"settings": 4, "alert_filters": 1, "notification_rules": 1, "custom_rules": 1,
-                                       "container_log_rules": 1, "devices": 1}
+                                       "container_log_rules": 1, "checklists": 0, "devices": 1}
             assert fresh.pdf_footer == "Confidential" and fresh.smtp_password == "hunter2" and fresh.pdf_max_rows == 40
             stored = await pool.fetchval("SELECT value FROM app_settings WHERE key = 'smtp_password'")
             assert "hunter2" not in str(stored)                                    # encrypted at rest, as always

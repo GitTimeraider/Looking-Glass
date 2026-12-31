@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block body %}
+<style>
+#edit { scroll-margin-top: 150px; }
+.cl-rules { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 4px 14px; max-height: 340px; overflow: auto; border: 1px solid var(--border); padding: 10px; margin-top: 6px; }
+.cl-rules b { grid-column: 1 / -1; margin-top: 6px; } .cl-rules label { font-size: 13px; }
+</style>
+<header class="top"><h1>Incidents <span class="muted">› Checklists</span></h1><a class="btn secondary small" href="/incidents">‹ Incidents</a>
+  <button type="button" class="secondary small" id="restore" style="margin-left:auto" title="Adds the built-in checklists you deleted. The ones you have stay as they are.">Restore built-in</button><button type="button" class="small" id="new">New checklist</button></header>
+<div class="card small" id="state"></div>
+<div class="card" style="margin-top:14px" id="edit" hidden>
+  <h3 id="e-title"></h3>
+  <form id="form" onsubmit="return false">
+    <label>Name<br><input name="name" maxlength="100" required style="width:min(420px, 100%)"></label>
+    <div style="margin-top:10px"><label>Steps <span class="small muted">one per line</span><br><textarea name="steps" rows="8" style="width:100%" placeholder="Cut the device off&#10;Find out what it did"></textarea></label></div>
+    <div style="margin-top:10px"><label><input type="checkbox" name="all"> For every incident</label>
+      <div id="rules-box"><div class="small muted" style="margin-top:6px">Or for incidents with one of these alerts:</div><div class="cl-rules" id="rules"></div></div></div>
+    <div class="filters" style="margin:12px 0 0"><button type="submit">Save</button><button type="button" class="secondary" id="cancel">Cancel</button><span class="small err" id="msg"></span></div>
+  </form>
+</div>
+<div class="card" style="margin-top:14px"><h3>Checklists</h3><div id="list"></div></div>
+{% endblock %}
+{% block scripts %}
+<script>
+let data = null, editing = null;
+const form = document.getElementById("form"), labels = {};
+async function load() {
+  try { data = await LG.api("/api/checklists"); } catch (e) { document.getElementById("list").innerHTML = `<div class="empty bad">${LG.esc(e.message)}</div>`; return; }
+  data.rules.forEach(g => g.rules.forEach(r => labels[r.rule] = r.label));
+  document.getElementById("state").innerHTML = (data.on ? "An incident gets the steps of every checklist that fits its alerts." : "Checklists are not added by themselves; add one on the page of an incident.") +
+    ` A change here is for new steps only: what an incident already has stays as it is. <a href="/settings#data">Change</a>`;
+  LG.table("#list", [
+    { k: "name", l: "Name", s: true, f: (v, c) => `<b>${LG.esc(v)}</b>${c.enabled ? "" : ` <span class="pill">off</span>`}` },
+    { k: "rules", l: "For", f: v => v.includes("*") ? "every incident" : `<span class="small" title="${LG.esc(v.map(r => labels[r] || r).join("\n"))}">${LG.esc(v.slice(0, 3).map(r => labels[r] || r).join(", "))}${v.length > 3 ? ` +${v.length - 3}` : ""}</span>` },
+    { k: "steps", l: "Steps", f: v => `<ol class="small" style="margin:0;padding-left:18px">${v.map(s => `<li>${LG.esc(s)}</li>`).join("")}</ol>` },
+    { k: "id", l: "", f: (v, c) => `<button type="button" class="secondary small" data-edit="${v}">Edit</button> <button type="button" class="secondary small" data-on="${v}">${c.enabled ? "Switch off" : "Switch on"}</button> <button type="button" class="secondary small" data-del="${v}">Delete</button>` },
+  ], data.checklists, "No checklists.");
+  const get = id => data.checklists.find(c => c.id === Number(id));
+  document.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => edit(get(b.dataset.edit)));
+  document.querySelectorAll("[data-on]").forEach(b => b.onclick = () => { const c = get(b.dataset.on); send(`/api/checklists/${c.id}`, "PUT", { ...c, enabled: !c.enabled }); });
+  document.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { const c = get(b.dataset.del); if (confirm(`Delete the checklist “${c.name}”?\n\nSteps that are in an incident already stay there.`)) send(`/api/checklists/${c.id}`, "DELETE"); });
+}
+async function send(url, method, body) {
+  try { await LG.api(url, { method, ...(body ? { body } : {}) }); } catch (e) { if (editing) document.getElementById("msg").textContent = e.message; else alert(e.message); return false; }
+  await load(); return true;
+}
+function edit(c) {
+  editing = c || { rules: [], steps: [], enabled: true };
+  document.getElementById("edit").hidden = false;
+  document.getElementById("e-title").textContent = c ? "Edit checklist" : "New checklist";
+  document.getElementById("msg").textContent = "";
+  form.name.value = editing.name || ""; form.steps.value = editing.steps.join("\n"); form.all.checked = editing.rules.includes("*");
+  document.getElementById("rules").innerHTML = data.rules.map(g => `<b>${LG.esc(g.group)}</b>` + g.rules.map(r => `<label><input type="checkbox" value="${LG.esc(r.rule)}" ${editing.rules.includes(r.rule) ? "checked" : ""}> ${LG.esc(r.label)}</label>`).join("")).join("");
+  form.all.onchange(); document.getElementById("edit").scrollIntoView({ block: "start" }); form.name.focus();
+}
+form.all.onchange = () => { document.getElementById("rules-box").hidden = form.all.checked; };
+form.onsubmit = async e => {
+  e.preventDefault();
+  const rules = form.all.checked ? ["*"] : [...document.querySelectorAll("#rules input:checked")].map(i => i.value);
+  const ok = await send(editing.id ? `/api/checklists/${editing.id}` : "/api/checklists", editing.id ? "PUT" : "POST", { name: form.name.value, steps: form.steps.value.split("\n"), rules, enabled: editing.enabled });
+  if (ok) close();
+};
+function close() { editing = null; document.getElementById("edit").hidden = true; }
+document.getElementById("cancel").onclick = close;
+document.getElementById("new").onclick = () => data && edit(null);
+document.getElementById("restore").onclick = () => send("/api/checklists/restore", "POST");
+load();
+</script>
+{% endblock %}

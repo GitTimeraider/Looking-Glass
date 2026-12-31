@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block body %}
+<style>
+.sc-top { display: grid; grid-template-columns: minmax(180px, 260px) minmax(0, 1fr); gap: 14px; }
+.sc-num { font-size: 64px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+.sc-num.ok { color: var(--ok); } .sc-num.warn { color: var(--warn); } .sc-num.bad { color: var(--bad); }
+.sc-box { text-align: center; display: flex; flex-direction: column; justify-content: center; gap: 6px; }
+@media (max-width: 760px) { .sc-top { grid-template-columns: minmax(0, 1fr); } }
+</style>
+<header class="top"><h1>Security score</h1><span class="muted small" id="info"></span></header>
+<div class="sc-top">
+  <div class="card sc-box"><div class="sc-num" id="num">–</div><div class="muted">of 100</div><div class="small" id="delta"></div></div>
+  <div class="card"><h3>Over time</h3><div class="chart-box sm"><canvas id="hist"></canvas></div></div>
+</div>
+<div class="grid kpis" id="groups" style="margin-top:14px"></div>
+<div class="card" style="margin-top:14px"><h3>What to improve <span class="muted small">the most points on top</span></h3><div id="todo"></div></div>
+<div class="card" style="margin-top:14px"><h3>In order</h3><div id="fine"></div></div>
+<div class="card" style="margin-top:14px" id="skip-card" hidden><h3>Does not apply</h3><div id="skipped"></div></div>
+<p class="small muted">The score rates how well things are set up and looked after, not whether you are being attacked: blocked attacks never cost a point. What you do not have (no Unraid, no backup tool) does not count.</p>
+{% endblock %}
+{% block scripts %}
+<script>
+const cls = n => n === null ? "" : n >= 80 ? "ok" : n >= 50 ? "warn" : "bad";
+async function load() {
+  let d; try { d = await LG.api("/api/score"); } catch (e) { document.getElementById("todo").innerHTML = `<div class="empty bad">${LG.esc(e.message)}</div>`; return; }
+  document.getElementById("info").textContent = "updated " + LG.clock();
+  const num = document.getElementById("num"); num.textContent = d.score ?? "–"; num.className = "sc-num " + cls(d.score);
+  const h = d.history, old = h.filter(x => new Date(x.day) <= new Date(Date.now() - 29 * 864e5)).pop(), delta = old && d.score !== null ? d.score - old.score : null;
+  document.getElementById("delta").textContent = delta === null ? "" : delta === 0 ? "the same as a month ago" : `${delta > 0 ? "+" : ""}${delta} in a month`;
+  LG.lineChart("hist", { score: h.map(x => [x.day, x.score]) }, { hours: 24 * 60, min: 0, max: 100, fmt: v => Math.round(v) });
+  document.getElementById("groups").innerHTML = d.groups.map(g => LG.kpi(g.label, g.score ?? "–", cls(g.score))).join("");
+  const pts = i => `${i.points} / ${i.max}`, name = (v, i) => `<b>${LG.esc(v)}</b><div class="small muted">${LG.esc(i.why)}</div>`;
+  const skip = to => (v, i) => `<button type="button" class="secondary small" data-key="${LG.esc(i.key)}" data-skip="${to ? 1 : ""}" title="${to ? "Leave this check out of the score" : "Count this check again"}">${to ? "Does not apply" : "Count again"}</button>`;
+  const on = d.items.filter(i => !i.skipped);
+  LG.table("#todo", [
+    { k: "lost", l: "Points", num: true, s: true, f: v => `<b class="warn">+${v}</b>` }, { k: "title", l: "Check", s: true, f: name },
+    { k: "fix", l: "What to do", f: (v, i) => i.link ? `<a href="${LG.esc(i.link)}">${LG.esc(v)}</a>` : LG.esc(v) }, { k: "points", l: "Now", f: (v, i) => pts(i) }, { k: "key", l: "", f: skip(true) },
+  ], on.filter(i => i.lost > 0), "Nothing: every check has its full points.");
+  LG.table("#fine", [{ k: "title", l: "Check", s: true, f: name }, { k: "points", l: "Points", f: (v, i) => pts(i) }], on.filter(i => !i.lost), "Nothing yet.");
+  const off = d.items.filter(i => i.skipped);
+  document.getElementById("skip-card").hidden = !off.length;
+  LG.table("#skipped", [{ k: "title", l: "Check", f: name }, { k: "key", l: "", f: skip(false) }], off);
+  document.querySelectorAll("[data-key]").forEach(b => b.onclick = async () => {
+    try { await LG.api("/api/score/skip", { method: "POST", body: { key: b.dataset.key, skip: !!b.dataset.skip } }); } catch (e) { alert(e.message); }
+    load();
+  });
+}
+load(); LG.autoRefresh(load, 300000);
+</script>
+{% endblock %}

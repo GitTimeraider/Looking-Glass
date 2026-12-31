@@ -7,9 +7,9 @@
 <div class="tabs" id="tabs">
   <button data-t="opnsense" class="on">OPNsense</button><button data-t="unifi">UniFi</button><button data-t="backrest">Backrest</button><button data-t="bichon">Bichon</button><button data-t="swag">SWAG &amp; CrowdSec</button><button data-t="ai">AI analyst</button><button data-t="reports">Reports</button>
   <button data-t="unraid">Unraid servers</button><button data-t="ingest">Ingestion &amp; network</button><button data-t="data">Data &amp; detection</button><button data-t="behavior">Behaviour &amp; ML</button><button data-t="intel">Threat intel &amp; traps</button><button data-t="coord">Coordinated attacks</button><button data-t="blocking">Blocking</button><button data-t="email">Email &amp; notifications</button><button data-t="display">Display</button>
-  <button data-t="vulns">Container vulnerabilities</button><button data-t="drift">Container changes</button><button data-t="exfil">Upload volume</button><button data-t="custom">Custom rules &amp; ATT&amp;CK</button><button data-t="maps">Maps &amp; search</button><button data-t="export">Export &amp; PDF</button>
+  <button data-t="vulns">Container vulnerabilities</button><button data-t="drift">Container changes</button><button data-t="exfil">Upload volume</button><button data-t="custom">Custom rules &amp; ATT&amp;CK</button><button data-t="maps">Maps &amp; search</button><button data-t="export">Export &amp; PDF</button><button data-t="certs">Certificates</button><button data-t="capacity">Capacity &amp; disks</button><button data-t="ownbackup">Own backups</button>
 </div>
-{% for g in ["opnsense", "unifi", "backrest", "bichon", "swag", "ai", "reports", "ingest", "data", "behavior", "intel", "coord", "blocking", "email", "display", "vulns", "drift", "exfil", "custom", "maps", "export"] %}
+{% for g in ["opnsense", "unifi", "backrest", "bichon", "swag", "ai", "reports", "ingest", "data", "behavior", "intel", "coord", "blocking", "email", "display", "vulns", "drift", "exfil", "custom", "maps", "export", "certs", "capacity", "ownbackup"] %}
 <section data-s="{{ g }}" {% if g != "opnsense" %}hidden{% endif %}>
   {% if g == "ai" %}
   <div class="card" id="ai-conns-card" style="margin-bottom:14px">
@@ -199,9 +199,21 @@
     <div id="nr-preview-out"></div>
   </div>
   {% endif %}
+  {% if g == "ownbackup" %}
+  <div class="card" style="margin-top:14px">
+    <h3>Scheduled backups <span class="muted small" id="ab-folder"></span></h3>
+    <div class="small" id="ab-state"></div>
+    <div id="ab-files" style="margin-top:8px"></div>
+    <div class="filters" style="margin:10px 0 0"><button type="button" class="secondary" id="ab-run">Back up now</button><span class="small" id="ab-msg"></span></div>
+    <p class="small muted">Restore, in a shell on the Docker host: <span class="mono">docker compose stop looking-glass</span>, then
+      <span class="mono">docker compose run --rm looking-glass python -m lookingglass.cli restore /data/backups/&lt;file&gt;</span> (asks for the passphrase), then
+      <span class="mono">docker compose start looking-glass</span>. A single backup to download now: Settings › Data &amp; detection › Backup.</p>
+  </div>
+  {% endif %}
   {% if g == "data" %}
   <div class="card" style="margin-top:14px">
     <h3>Backup</h3>
+    <p class="small">To back up by itself every day: <a href="#ownbackup" onclick="document.querySelector('#tabs [data-t=ownbackup]').click(); return false;">Settings › Own backups</a>.</p>
     <p class="small muted">One file with the database <b>and</b> the encryption key (<span class="mono">lookingglass.key</span>):
       everything needed to restore Looking Glass on this or a new machine. Because the key is in it, the file opens every
       stored credential - keep it as safe as your passwords. <b>Settings only</b> leaves out the collected history (logs,
@@ -316,6 +328,50 @@ document.getElementById("bk-go").onclick = async () => {
   } catch (e) { say(LG.esc(e.message), "err"); }
   btn.disabled = false;
 };
+/* ---------- scheduled backups (Own backups) ---------- */
+let abTimer = null;
+async function loadAuto() {
+  clearTimeout(abTimer);
+  let d; try { d = await LG.api("/api/admin/autobackup"); } catch (e) { return; }
+  const st = d.status, iso = t => new Date(t * 1000).toISOString(), out = [];
+  document.getElementById("ab-folder").textContent = d.folder;
+  if (d.running) out.push(`<span class="spinner"></span> Making a backup… ${LG.esc(d.running.step || "")}`);
+  else if (!d.on) out.push("The schedule is off.");
+  if (d.problem) out.push(`<span class="err">${LG.esc(d.problem)}.</span>`);
+  if (st.last_ok) out.push(`Last good backup: <b>${LG.esc(LG.time(iso(st.last_ok)))}</b>${st.result ? ` (${LG.bytes(st.result.size)}, ${LG.num(st.result.tables)} tables, read back and complete)` : ""}.`);
+  if (st.error) out.push(`<span class="err">The last try (${LG.esc(LG.time(iso(st.last_try)))}) failed: ${LG.esc(st.error)}</span>`);
+  document.getElementById("ab-state").innerHTML = out.map(x => `<div>${x}</div>`).join("");
+  document.getElementById("ab-run").disabled = !!d.running;
+  LG.table("#ab-files", [{ k: "at", l: "Made", s: true, f: v => LG.esc(LG.time(v)) }, { k: "kind", l: "What", f: v => v === "full" ? "everything" : "without logs and graphs" },
+    { k: "size", l: "Size", num: true, s: true, f: v => LG.bytes(v) }, { k: "name", l: "File", f: v => `<span class="mono small">${LG.esc(v)}</span>` },
+    { k: "name", l: "", f: v => `<button type="button" class="secondary small" data-ab-get="${LG.esc(v)}">Download</button> <button type="button" class="secondary small" data-ab-del="${LG.esc(v)}">Delete</button>` }], d.files, "No scheduled backups yet.");
+  const msg = t => { const m = document.getElementById("ab-msg"); m.className = "small err"; m.textContent = t; };
+  document.querySelectorAll("[data-ab-get]").forEach(b => b.onclick = () => abPassword(b.dataset.abGet, msg));
+  document.querySelectorAll("[data-ab-del]").forEach(b => b.onclick = async () => {
+    if (!confirm(`Delete ${b.dataset.abDel}?`)) return;
+    try { await LG.api("/api/admin/autobackup/" + encodeURIComponent(b.dataset.abDel), { method: "DELETE" }); } catch (e) { msg(e.message); }
+    loadAuto();
+  });
+  if (d.running) abTimer = setTimeout(loadAuto, 1500);
+}
+function abPassword(name, msg) {
+  const el = document.getElementById("ab-msg");
+  el.className = "small";
+  el.innerHTML = `<input type="password" id="ab-pw" placeholder="Your password" autocomplete="current-password"> <button type="button" class="small" id="ab-go">Download ${LG.esc(name)}</button>`;
+  document.getElementById("ab-pw").focus();
+  document.getElementById("ab-go").onclick = async () => {
+    try {
+      const { token } = await LG.api("/api/admin/autobackup/download", { method: "POST", body: { name, password: document.getElementById("ab-pw").value } });
+      el.textContent = "The download starts. You need the passphrase to open it."; location.href = "/api/admin/autobackup/file/" + token;
+    } catch (e) { msg(e.message); }
+  };
+}
+document.getElementById("ab-run").onclick = async () => {
+  const m = document.getElementById("ab-msg"); m.className = "small err"; m.textContent = "";
+  try { await LG.api("/api/admin/autobackup/run", { method: "POST" }); } catch (e) { m.textContent = e.message; }
+  setTimeout(loadAuto, 400);
+};
+loadAuto();
 /* ---------- generic settings tabs ---------- */
 document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => {
   document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", x === b));
@@ -439,6 +495,7 @@ document.querySelectorAll("[data-save]").forEach(b => b.onclick = async () => {
     // name, logo and favicon are drawn by the server: reload to show them (back on the Display tab via the #hash)
     if (r.changed.some(k => ["app_name", "logo", "favicon"].includes(k))) return location.reload();
     await loadSettings(); gmsg(g, r.changed.length ? `Saved (${r.changed.length} changed) - applied immediately.` : "Nothing changed.", true);
+    if (g === "ownbackup") loadAuto();
   } catch (e) { gmsg(g, LG.esc(e.message)); }
 });
 /* Display › Restore defaults: every display setting back to its built-in value (saved right away) */

@@ -165,6 +165,9 @@ your password, *Make backup*. The browser downloads `looking-glass-backup-….ta
 encryption key `lookingglass.key`, so it can be restored anywhere - and opens every stored credential: keep it safe.
 It does not need `pg_dump` and works with any PostgreSQL version Looking Glass supports.
 
+**By itself, every night and encrypted** – *Settings › Own backups*: see
+[Scheduled backups of Looking Glass](upkeep.md#scheduled-backups-of-looking-glass).
+
 **Restore** (shell on your Docker host, in `~/looking-glass`, the folder with `docker-compose.yml`). On a new machine,
 install Looking Glass and finish the setup wizard first (it creates the database connection); then:
 

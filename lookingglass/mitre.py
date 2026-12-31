@@ -93,6 +93,7 @@ RULES: dict[str, list[tuple[str, str, str]]] = {
     "arp_spoofing": [("T1557.002", "Adversary-in-the-Middle: ARP Cache Poisoning", "credential-access")],
     "unifi_evil_twin": [("T1557", "Adversary-in-the-Middle", "credential-access")],
     "unifi_rogue_dhcp": [("T1557.003", "Adversary-in-the-Middle: DHCP Spoofing", "credential-access")],
+    "cert_changed": [("T1557", "Adversary-in-the-Middle", "credential-access")],
     "new_device": [("T1200", "Hardware Additions", "initial-access")],
     "canary": [("T1046", "Network Service Discovery", "discovery")],
     "exfil_service": [("T1567", "Exfiltration Over Web Service", "exfiltration")],

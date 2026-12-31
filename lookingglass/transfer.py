@@ -9,6 +9,7 @@ The file is JSON with one part per section; every section can be left out on exp
 * notification_rules  - Settings › Email & notifications › rules
 * custom_rules        - Alerts › Custom rules
 * container_log_rules - Unraid › container log rules
+* checklists          - Incidents › Checklists
 * devices             - what you typed about devices: name, notes, tags, trusted, type, own limits (by MAC)
 
 Never in the file: users, passwords of users, passkeys, sessions, events, alerts, reports. Import validates every
@@ -21,7 +22,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from . import __version__, app_config, container_watch, custom_rules, db, notify
+from . import __version__, app_config, checklists, container_watch, custom_rules, db, notify
 from . import alert_filters as af
 
 FORMAT = 1
@@ -32,6 +33,7 @@ SECTIONS: dict[str, str] = {
     "notification_rules": "Notification rules",
     "custom_rules": "Custom rules",
     "container_log_rules": "Container log rules",
+    "checklists": "Response checklists",
     "devices": "Device names, notes, tags, trusted, type and own limits",
 }
 DEFAULT_EXPORT = [s for s in SECTIONS if s != "secrets"]
@@ -45,6 +47,7 @@ TABLES: dict[str, tuple[str, tuple[str, ...]]] = {
                                       "window_min", "severity", "title", "mitre", "cooldown_min")),
     "container_log_rules": ("container_log_rules", ("name", "enabled", "server_id", "containers", "match", "ignore", "threshold",
                                                     "minutes", "severity")),
+    "checklists": ("checklists", ("name", "enabled", "rules", "steps")),
 }
 DEVICE_KEYS = ("mac", "name", "notes", "tags", "trusted", "device_type", "limits")
 
@@ -98,6 +101,8 @@ def _clean_rule(section: str, row: Any) -> dict[str, Any]:
         return notify.clean(row)
     if section == "custom_rules":
         return custom_rules.clean(row)
+    if section == "checklists":
+        return checklists.clean(row)
     return container_watch.clean_rule(row)
 
 

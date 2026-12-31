@@ -72,6 +72,10 @@ PAGES = {
     "/unraid": ("unraid.html", "Unraid"),
     "/unifi": ("unifi.html", "UniFi"),
     "/backups": ("backups.html", "Backups"),
+    "/certs": ("certs.html", "Certificates"),
+    "/capacity": ("capacity.html", "Capacity & disks"),
+    "/score": ("score.html", "Security score"),
+    "/checklists": ("checklists.html", "Incidents › Checklists"),
     "/reports": ("reports.html", "Reports"),
     "/stats": ("stats.html", "Statistics"),
     "/transfer": ("transfer.html", "Export / import"),
@@ -217,6 +221,8 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
     register_features(app, settings)
     from .security_routes import register as register_security
     register_security(app, settings)
+    from .upkeep_routes import register as register_upkeep
+    register_upkeep(app, settings)
     from .infra_routes import register as register_infra
     register_infra(app, settings)
     from .ai_routes import register as register_ai
@@ -590,6 +596,11 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
             log.exception("alerts list: blocks")
             blocked = {}
         snoozed = await snooze.covering(out)
+        from .. import reputation
+        remote = await reputation.remotes(out, settings)
+        rep = await reputation.cached(list({ip for ip in remote if ip}))
+        for a, ip in zip(out, remote):
+            a["remote_ip"], a["reputation"] = ip, rep.get(ip)
         for a in out:
             a["blocked"] = blocked.get(a.get("src_ip"))
             a["snoozed_now"] = snoozed.get(a["id"])
@@ -959,8 +970,9 @@ def create_app(settings: Settings, analyst: Analyst, poller_status: dict[str, An
     # What can be wiped. Never touched: settings, credentials, accounts / MFA, Unraid servers, encryption key.
     PURGE = {
         "events": ("events, event_uids, event_rollup, period_results", "Logs / events"),
-        "alerts": ("alerts, alert_comments, incidents, incident_notes", "Alerts and incidents (and your comments and notes on them)"),
-        "metrics": ("metrics", "Graphs (metrics history)"),
+        "alerts": ("alerts, alert_comments, incidents, incident_notes, incident_steps", "Alerts and incidents (and your comments and notes on them)"),
+        "metrics": ("metrics, capacity_daily, smart_daily, score_history",
+                    "Graphs (metrics, capacity and SMART history, security score history)"),
         "reports": ("reports", "Reports"),
         "ai_chats": ("ai_chats, ai_pseudonyms", "AI analyst conversations (and the privacy mode pseudonyms)"),
         "devices": ("devices", "Device list (incl. names, notes and trusted marks you set)"),
