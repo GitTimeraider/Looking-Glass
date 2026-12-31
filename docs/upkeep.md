@@ -43,6 +43,11 @@ day does not move it, and freeing a lot of space at once starts a new trend. A f
 Looking Glass cannot see how much room the database and a repository have. Enter it under **Settings › Capacity & disks ›
 Sizes**, e.g. `database = 50 GB` or `b2-offsite = 2 TB` (the repository's name in Backrest); without it only the growth is shown.
 
+Every Backrest repository is listed. Backrest measures its size only after a *forget* or *prune* (at most once a day), not after
+every backup, so the size can be some days old; the page then says from when it is. **Not measured** = never yet: Backrest web
+UI › the repository › **Compute Stats** measures it now, and Looking Glass shows it within the hour (*Calculate now* is faster).
+A repository that is measured rarely gets its trend from the last 180 days.
+
 `capacity_forecast` alerts from 30 days before (medium), high within 7 days, and closes when the trend changes. Single
 Unraid disks and shares are shown but do not alert by default: Unraid fills one disk after the other on purpose.
 
