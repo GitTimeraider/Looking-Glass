@@ -237,6 +237,27 @@ def test_capacity_alert_opens_and_closes():
 
 
 @needs_db
+def test_unraid_array_as_a_whole_or_with_its_disks():
+    async def body(pool):
+        for kind, key, now in (("pools", "1:array", 60), ("pools", "1:cache", 50), ("disks", "1:disk1", 99), ("disks", "1:cache", 50)):
+            await pool.execute("INSERT INTO capacity_daily SELECT $1, $2, (now() AT TIME ZONE 'UTC')::date - d, $3 - d * 0.5 "
+                               "FROM generate_series(0, 20) d", kind, key, now)
+        s = Settings(capacity_alert_kinds="pools, disks")
+
+        async def shown():
+            return {(i["kind"], i["key"]) for i in await capacity.items(s) if i["kind"] in ("pools", "disks")}
+        whole = {("pools", "1:array"), ("pools", "1:cache")}
+        assert await shown() == whole
+        await capacity.run_once(s)
+        assert await pool.fetchval("SELECT count(*) FROM alerts") == 0  # nor an alert about a disk that is not shown
+        s.capacity_unraid_view = "arrays, pools and disks"
+        assert await shown() == whole | {("disks", "1:disk1")}  # a pool of one disk is not listed twice
+        await capacity.run_once(s)
+        assert await pool.fetchval("SELECT count(*) FROM alerts") == 1
+    run(body)
+
+
+@needs_db
 def test_every_backrest_repository_is_listed():
     """Backrest measures a repository only after a forget / prune: rarely or never measured ones are shown too."""
     async def body(pool):

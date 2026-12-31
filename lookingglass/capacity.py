@@ -111,7 +111,7 @@ async def items(s: Settings) -> list[dict[str, Any]]:
     for (kind, key), pts in series.items():
         # gone (a removed disk or repository), or a pool of one disk that is listed as the pool already
         if kind not in KINDS or (key not in repos if kind == "repositories" else pts[-1][0] < today - timedelta(days=3)) \
-                or kind == "disks" and key in pools:
+                or kind == "disks" and (key in pools or "disks" not in s.capacity_unraid_view):
             continue
         sid, _, rest = key.partition(":")
         name = f"{servers.get(sid, f'server {sid}')}: {rest}" if kind in ("pools", "disks", "shares") else \

@@ -49,7 +49,10 @@ UI › the repository › **Compute Stats** measures it now, and Looking Glass s
 A repository that is measured rarely gets its trend from the last 180 days.
 
 `capacity_forecast` alerts from 30 days before (medium), high within 7 days, and closes when the trend changes. Single
-Unraid disks and shares are shown but do not alert by default: Unraid fills one disk after the other on purpose.
+Unraid disks and shares do not alert by default: Unraid fills one disk after the other on purpose.
+
+The Unraid array and every pool are shown as a whole, with one forecast each. To list the single disks as well: **Settings ›
+Capacity & disks › Unraid storage: show** › *arrays, pools and disks*.
 
 ## SMART trends
 
