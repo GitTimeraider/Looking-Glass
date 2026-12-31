@@ -32,7 +32,8 @@ async function forecast() {
   document.getElementById("c-kpis").innerHTML = LG.kpi("Watched", d.items.length) + LG.kpi(`Full within ${d.warn_days} days`, soon.length, soon.length ? "bad" : "") +
     LG.kpi("First to fill up", first ? (first.eta_days < 1 ? "now" : first.eta_days > 3650 ? "10+ years" : Math.round(first.eta_days) + " days") : "–") + LG.kpi("Growing", d.items.filter(i => i.status === "growing").length);
   LG.table("#c-list", [
-    { k: "name", l: "What", s: true, f: (v, i) => `<b>${LG.esc(v)}</b> <span class="small muted">${LG.esc(i.kind_label)}</span>${i.ignored ? ` <span class="pill">never alerts</span>` : ""}` },
+    { k: "name", l: "What", s: true, f: (v, i) => `<b>${LG.esc(v)}</b>${i.ignored ? ` <span class="pill">never alerts</span>` : ""}` },
+    { k: "kind_label", l: "Type", s: true },
     { k: "used", l: "Used", s: true, num: true, f: (v, i) => amount(v, i) + (i.unit !== "%" && i.total ? ` <span class="small muted">of ${LG.bytes(i.total)} (${i.used_pct}%)</span>` : "") + (i.kind === "repositories" && i.measured && Date.now() - new Date(i.measured) > 2 * 864e5 ? ` <div class="small muted">measured ${LG.esc(day(i.measured))}</div>` : "") },
     { k: "status", l: "Trend", s: true, f: v => `<span class="badge ${STATUS[v][0]}">${STATUS[v][1]}</span>` },
     { k: "per_day", l: "Per day", s: true, num: true, f: (v, i) => v === null ? "–" : (v > 0 ? "+" : "") + amount(v, i) },

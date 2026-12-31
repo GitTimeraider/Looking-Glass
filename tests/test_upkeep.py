@@ -248,6 +248,7 @@ def test_unraid_array_as_a_whole_or_with_its_disks():
             return {(i["kind"], i["key"]) for i in await capacity.items(s) if i["kind"] in ("pools", "disks")}
         whole = {("pools", "1:array"), ("pools", "1:cache")}
         assert await shown() == whole
+        assert {i["kind_label"] for i in await capacity.items(s)} == {"Unraid array", "Unraid pool"}
         await capacity.run_once(s)
         assert await pool.fetchval("SELECT count(*) FROM alerts") == 0  # nor an alert about a disk that is not shown
         s.capacity_unraid_view = "arrays, pools and disks"
