@@ -95,13 +95,14 @@ async def collect() -> None:
     await pool.execute("DELETE FROM capacity_daily WHERE day < current_date - 400")
 
 
-async def items(s: Settings) -> list[dict[str, Any]]:
-    """Everything that can fill up, with its trend; the most urgent first."""
+async def items(s: Settings, kinds: set[str] | None = None) -> list[dict[str, Any]]:
+    """What can fill up, with its trend; the most urgent first. ``kinds``: other types than the ones the page shows."""
     pool = db.pool()
     servers = {str(r["id"]): r["name"] for r in await pool.fetch("SELECT id, name FROM unraid_servers")}
     limits = capacity_limits(s.capacity_limits)
     ignore = {x.lower() for x in lines(s.capacity_ignore)}
-    alerting, show = set(lines(s.capacity_alert_kinds)), set(lines(s.capacity_kinds))
+    alerting = set(lines(s.capacity_alert_kinds))
+    show = set(lines(s.capacity_kinds)) if kinds is None else kinds
     today = datetime.now(timezone.utc).date()
     series: dict[tuple[str, str], list[tuple[date, float]]] = {}
     for r in await pool.fetch("SELECT kind, key, day, used FROM capacity_daily WHERE day > $1 OR kind = 'repositories' "
@@ -152,7 +153,9 @@ async def run_once(s: Settings) -> dict[str, Any]:
     from .detections import close_alerts, raise_alert
     await collect()
     keep, soon = set(), 0
-    for i in await items(s):
+    # what alerts has nothing to do with what the page shows; "pools" includes the array here
+    kinds = set(lines(s.capacity_alert_kinds))
+    for i in await items(s, kinds | {"array"} if "pools" in kinds else kinds):
         fp, eta = f"capacity:{i['kind']}:{i['key']}", i["eta_days"]
         if i["ignored"] or not i["alerts"] or eta is None:
             continue
