@@ -5,7 +5,7 @@ attack chain; an attacker from the internet scans, brute-forces and trips the ID
 one **device** (by MAC, whatever addresses it had) or one **internet address** together, with
 
 * a status of its own (open › investigating › contained › closed),
-* notes, and a history of what was done with it,
+* notes, a checklist of what to do (checklists.py), and a history of what was done with it,
 * one timeline: its alerts and their comments, the notes, the blocks and what the device / address did.
 
 Automatic grouping (Settings › Data & detection, every minute): as soon as ``incident_min_alerts`` open alerts of at
@@ -26,7 +26,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from . import db
+from . import checklists, db
 from .config import Settings
 from .parsers.common import is_internal_ip, parse_networks
 
@@ -140,6 +140,7 @@ async def group_once(s: Settings) -> dict[str, int]:
                 "UPDATE alerts SET incident_id = $1 WHERE id = ANY($2::bigint[]) AND incident_id IS NULL", iid,
                 [a["id"] for a in alerts])
             out["added"] += int(status.split()[-1])
+            await checklists.apply(conn, iid)
     return out
 
 
@@ -164,6 +165,7 @@ async def close_finished(s: Settings) -> int:
 
 async def loop(s: Settings) -> None:
     await asyncio.sleep(45)
+    await checklists.ensure_defaults()
     while True:
         try:
             await close_finished(s)  # first: a new alert about the same device then starts a new incident
@@ -176,13 +178,14 @@ async def loop(s: Settings) -> None:
 # ------------------------------------------------------------------- reads ---
 _LIST_SQL = f"""
 SELECT i.*, coalesce(a.n, 0) AS alerts, coalesce(a.open, 0) AS alerts_open, a.severity, a.first_seen, a.last_seen,
-       coalesce(n.n, 0) AS notes
+       coalesce(n.n, 0) AS notes, t.n AS steps, t.done AS steps_done
 FROM incidents i
 LEFT JOIN LATERAL (SELECT count(*) n, count(*) FILTER (WHERE status <> 'closed') open, min(created_at) first_seen,
                           max(last_seen) last_seen,
                           (ARRAY['info','low','medium','high','critical'])[max({_SEV.format('severity')})] severity
                    FROM alerts WHERE incident_id = i.id) a ON true
 LEFT JOIN LATERAL (SELECT count(*) n FROM incident_notes WHERE incident_id = i.id AND kind = 'note') n ON true
+LEFT JOIN LATERAL (SELECT count(*) n, count(done_at) done FROM incident_steps WHERE incident_id = i.id AND NOT removed) t ON true
 """
 
 
@@ -255,7 +258,7 @@ async def detail(iid: int, events: bool = True) -> dict[str, Any]:
             pass
     items.sort(key=lambda x: x["ts"] or "", reverse=True)
     return {**inc, "alert_list": alerts, "note_list": [n for n in notes if n["kind"] == "note"], "timeline": items,
-            "ips": ips, "start": t0.isoformat(), "end": t1.isoformat(), "truncated": truncated}
+            "steps": await checklists.steps(iid), "ips": ips, "start": t0.isoformat(), "end": t1.isoformat(), "truncated": truncated}
 
 
 # ----------------------------------------------------------------- changes ---
@@ -286,6 +289,7 @@ async def create(title: Any, alert_ids: list[int], by: str | None, internal=is_i
         if alerts:
             await conn.execute("UPDATE alerts SET incident_id = $1, incident_skip = false WHERE id = ANY($2::bigint[])",
                                iid, [a["id"] for a in alerts])
+        await checklists.apply(conn, iid)
     return iid
 
 
@@ -347,6 +351,7 @@ async def add_alerts(iid: int, alert_ids: list[int], by: str | None) -> int:
                                 "AND incident_id IS DISTINCT FROM $1 RETURNING id, title", iid, alert_ids)
         if rows:
             await _note(conn, iid, f"Added by {by or '?'}: " + "; ".join(f"#{r['id']} {r['title']}" for r in rows)[:900], by)
+            await checklists.apply(conn, iid)
     return len(rows)
 
 
@@ -365,6 +370,7 @@ async def delete(iid: int) -> None:
     async with db.pool().acquire() as conn, conn.transaction():
         await conn.execute("UPDATE alerts SET incident_id = NULL, incident_skip = true WHERE incident_id = $1", iid)
         await conn.execute("DELETE FROM incident_notes WHERE incident_id = $1", iid)
+        await conn.execute("DELETE FROM incident_steps WHERE incident_id = $1", iid)
         await conn.execute("DELETE FROM incidents WHERE id = $1", iid)
 
 
@@ -375,5 +381,6 @@ async def cleanup(days: int) -> None:
         "DELETE FROM incidents i WHERE status = 'closed' AND closed_at < now() - make_interval(days => $1) "
         "AND NOT EXISTS (SELECT 1 FROM alerts a WHERE a.incident_id = i.id)", days)
     await pool.execute("DELETE FROM incident_notes n WHERE NOT EXISTS (SELECT 1 FROM incidents i WHERE i.id = n.incident_id)")
+    await pool.execute("DELETE FROM incident_steps n WHERE NOT EXISTS (SELECT 1 FROM incidents i WHERE i.id = n.incident_id)")
     await pool.execute("UPDATE alerts a SET incident_id = NULL WHERE incident_id IS NOT NULL "
                        "AND NOT EXISTS (SELECT 1 FROM incidents i WHERE i.id = a.incident_id)")

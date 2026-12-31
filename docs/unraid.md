@@ -114,6 +114,8 @@ metrics, no alerts.
 > container & system logs*) and on Unraid's own notifications.
 
 
+To follow sector counts over time - also without waking a disk - see [SMART trends](upkeep.md#smart-trends).
+
 ## Container packages (Unraid › Packages)
 
 What is inside the image of every container on your Unraid servers: operating system packages (deb / rpm / apk),

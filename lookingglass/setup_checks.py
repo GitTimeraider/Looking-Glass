@@ -556,6 +556,53 @@ async def _feature_checks(settings: Settings, check: Any) -> None:
         else:
             check("drift", "Container changes", "info", [], "Waiting for the first check.", link="/consec#changes")
 
+    # ---- certificates
+    if not settings.cert_enabled:
+        check("certs", "Certificates", "optional", [], "Off. Optional: an alert before a certificate expires.", link="/settings#certs")
+    elif failed("certs"):
+        check("certs", "Certificates", "action", ["TLS"], f"The last check failed: {failed('certs')}", last_seen=last_run("certs"), link="/certs")
+    else:
+        n_certs = await pool.fetchval("SELECT count(*) FROM cert_status")
+        check("certs", "Certificates", "ok" if n_certs else "optional", ["TLS"] if n_certs else [],
+              f"{n_certs} monitored." if n_certs else "Nothing to check yet. Optional: add the hosts whose certificate matters to you.",
+              last_seen=last_run("certs") if n_certs else None, link="/certs")
+
+    # ---- SMART trends
+    if has_unraid and settings.smart_enabled:
+        src = await db.kv_get("smart:status", {}) or {}
+        broken = {k: v for k, v in src.items() if v.startswith("error")}
+        partly = [k for k, v in src.items() if v == "notifications"]
+        if failed("smart") or broken:
+            check("smart", "SMART trends", "action", ["folder"], failed("smart") or "; ".join(f"{k}: {v}" for k, v in broken.items()),
+                  ["Mount /var/local/emhttp/smart of the Unraid server read only into the Looking Glass container and enter the folder "
+                   "under Looking Glass › Settings › Capacity & disks."], last_seen=last_run("smart"), link="/settings#capacity")
+        elif src:
+            check("smart", "SMART trends", "info" if partly else "ok", ["array"] if partly else ["folder"],
+                  f"Of {', '.join(partly)} only read errors and Unraid's own warnings are known." if partly else "Every disk is followed.",
+                  ["Optional, for sector counts of every disk: mount /var/local/emhttp/smart of the server read only into the Looking Glass "
+                   "container and enter the folder under Looking Glass › Settings › Capacity & disks."] if partly else [],
+                  last_seen=last_run("smart"), link="/capacity#smart")
+
+    # ---- scheduled backup of Looking Glass itself
+    from . import autobackup, reputation
+    own = await db.kv_get("autobackup:status", {}) or {}
+    made = datetime.fromtimestamp(own["last_ok"], timezone.utc).isoformat() if own.get("last_ok") else None
+    if not settings.backup_auto:
+        check("ownbackup", "Backup of Looking Glass", "optional", [], "No scheduled backup. Optional, but recommended: an encrypted copy of the "
+              "database and the key.", link="/settings#ownbackup")
+    elif why := autobackup.problem(settings) or own.get("error"):
+        check("ownbackup", "Backup of Looking Glass", "action", [], f"{why}", last_seen=made, link="/settings#ownbackup")
+    else:
+        check("ownbackup", "Backup of Looking Glass", "ok" if made else "info", [], f"Written to {autobackup.folder(settings)} and read back."
+              if made else "Switched on; the first one is made within minutes.", last_seen=made, link="/settings#ownbackup")
+
+    # ---- IP reputation
+    rep_on = reputation.providers(settings)
+    rep_bad = (await db.kv_get("reputation:state", {}) or {}).get("problems") or []
+    check("reputation", "IP reputation", "optional" if not rep_on else "info" if rep_bad else "ok", ["internet"] if rep_on else [],
+          "Off. Optional: what AbuseIPDB and GreyNoise know about the internet address of an alert." if not rep_on else
+          "; ".join(rep_bad) if rep_bad else f"{', '.join(reputation.NAMES[p] for p in rep_on)}.", link="/settings#intel")
+
     # ---- upload volume
     if not settings.exfil_enabled:
         check("upload", "Upload volume", "optional", [], "Off. Optional: an alert when a device uploads far more than it "

@@ -251,6 +251,8 @@ is closed too, with a line in its history. An incident without alerts stays open
 reopen its incident. Switch it off to keep incidents open until you close them yourself. Alerts
 without an address (a disk, a backup, a WAN line) are never grouped, and neither are muted or snoozed alerts.
 
+**Checklist**: an incident gets the steps that fit its alerts, to tick off - see [Response checklists](upkeep.md#response-checklists).
+
 **By hand**: *Alerts* › tick alerts › **Incident…** › *New incident* or *Add to #…*. On the incident's page **Take out**
 removes an alert (the automatic grouping leaves it alone afterwards) and **Delete** removes the incident with its
 notes - its alerts stay. An alert is in one incident at a time; the Alerts page shows *incident #n* on it.

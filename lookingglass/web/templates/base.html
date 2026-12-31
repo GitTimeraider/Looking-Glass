@@ -28,10 +28,11 @@
     <div class="ngrp"><div class="grp" tabindex="-1">General</div><div class="nlinks">
       <a href="/" class="{{ 'active' if path == '/' }}">Overview</a>
       <a href="/alerts" class="{{ 'active' if path in ('/alerts', '/alerts/filters') }}">Alerts</a>
-      <a href="/incidents" class="{{ 'active' if path == '/incidents' }}">Incidents</a>
+      <a href="/incidents" class="{{ 'active' if path in ('/incidents', '/checklists') }}">Incidents</a>
       <a href="/events" class="{{ 'active' if path == '/events' }}">Event search</a>
       <a href="/timeline" class="{{ 'active' if path == '/timeline' }}">Timeline</a>
       <a href="/geomap" class="{{ 'active' if path == '/geomap' }}">World map</a>
+      <a href="/score" class="{{ 'active' if path == '/score' }}">Security score</a>
     </div></div>
     <div class="ngrp"><div class="grp" tabindex="-1">Network security</div><div class="nlinks">
       <div class="nsub">OPNsense</div>
@@ -50,6 +51,8 @@
       <a href="/unifi" class="{{ 'active' if path == '/unifi' }}">UniFi</a>
       <a href="/unraid" class="{{ 'active' if path in ('/unraid', '/consec') }}">Unraid</a>
       <a href="/backups" class="{{ 'active' if path == '/backups' }}">Backups</a>
+      <a href="/capacity" class="{{ 'active' if path == '/capacity' }}">Capacity &amp; disks</a>
+      <a href="/certs" class="{{ 'active' if path == '/certs' }}">Certificates</a>
       <a href="/devices" class="{{ 'active' if path in ('/devices', '/device') }}">Devices</a>
     </div></div>
     <div class="ngrp"><div class="grp" tabindex="-1">Tools</div><div class="nlinks">

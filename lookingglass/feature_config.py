@@ -24,6 +24,9 @@ GROUPS = {
     "custom": "Custom rules & ATT&CK",
     "maps": "Maps & search",
     "export": "Export & PDF",
+    "certs": "Certificates",
+    "capacity": "Capacity & disks",
+    "ownbackup": "Own backups",
 }
 
 GEO_VIEWS = ("blocked inbound", "allowed inbound", "all inbound", "outbound", "blocked outbound", "threat detections")
@@ -50,6 +53,51 @@ class FeatureSettings(BaseSettings):
     incident_min_alerts: int = 2
     incident_min_severity: str = "medium"
     incident_auto_close: bool = True
+    incident_checklists: bool = True
+
+    # ------------------------------------------------------- certificates ---
+    cert_enabled: bool = True
+    cert_alerts: bool = True
+    cert_hosts: str = ""
+    cert_integrations: bool = True
+    cert_warn_days: int = 21
+    cert_urgent_days: int = 7
+    cert_interval_hours: int = 6
+
+    # ------------------------------------------------------ IP reputation ---
+    abuseipdb_key: str = ""
+    greynoise_enabled: bool = False
+    greynoise_key: str = ""
+    rep_auto_severity: str = "high"
+    rep_max_day: int = 50
+    rep_cache_days: int = 7
+
+    # --------------------------------------------------- capacity & disks ---
+    capacity_enabled: bool = True
+    capacity_unraid_view: str = "arrays and pools"
+    capacity_alert_kinds: str = "opnsense, pools, database, repositories"
+    capacity_warn_days: int = 30
+    capacity_urgent_days: int = 7
+    capacity_history_days: int = 30
+    capacity_min_days: int = 7
+    capacity_limits: str = ""
+    capacity_ignore: str = ""
+    smart_enabled: bool = True
+    smart_alerts: bool = True
+    smart_dirs: str = ""
+    smart_window_days: int = 30
+
+    # ----------------------------------------------------- security score ---
+    score_skip: str = ""
+
+    # -------------------------------------------------------- own backups ---
+    backup_auto: bool = False
+    backup_auto_passphrase: str = ""
+    backup_auto_kind: str = "config"
+    backup_auto_days: int = 1
+    backup_auto_hour: int = 4
+    backup_auto_keep: int = 14
+    backup_auto_dir: str = ""
 
     # ------------------------------------------- container vulnerabilities ---
     vuln_enabled: bool = False
@@ -251,6 +299,90 @@ FIELDS: list[dict[str, Any]] = [
        "that resolved. New alerts about the same device or address then start a new incident. An incident without "
        "alerts stays open, and a closed one is not reopened when you re-open one of its alerts. Off = an incident "
        "only closes when you close it, e.g. to keep writing notes."),
+    _f("incident_checklists", "data", "Incidents: add response checklists", "bool",
+       "An incident gets the steps of every checklist that fits its alerts (General › Incidents › Checklists), to tick off "
+       "while you work on it. Off = only the checklists you add yourself."),
+    _f("score_skip", "data", "Security score: checks that do not apply", "list",
+       "Filled by the button “Does not apply” on General › Security score; those checks count for nothing."),
+    # ------------------------------------------------------- certificates ---
+    _f("cert_enabled", "certs", "Check certificates", "bool",
+       "Reads the TLS certificate of the hosts below: valid until when, from whom, and whether it changed. Shown under "
+       "Systems & devices › Certificates. One TLS handshake per check; no page is requested."),
+    _f("cert_alerts", "certs", "Make alerts", "bool", "About to expire, changed unexpectedly, or a listed host that cannot be checked. "
+       "Off = only shown on the page."),
+    _f("cert_hosts", "certs", "Hosts to check", "text",
+       "One per line: host, or host:port when it is not 443. When Looking Glass must reach it another way than your visitors "
+       "do (no hairpin NAT, split DNS), add the address behind an @: cloud.example.com @192.168.1.10 asks 192.168.1.10 for "
+       "the certificate of cloud.example.com. No wildcards. The page suggests sites it saw in the logs of SWAG.",
+       placeholder="cloud.example.com\nmail.example.com:993\nwiki.example.com @192.168.1.10"),
+    _f("cert_integrations", "certs", "Also check the integrations", "bool",
+       "The https addresses under Settings: OPNsense, UniFi, Unraid, Backrest, Bichon, CrowdSec and Looking Glass itself (PUBLIC_URL)."),
+    _f("cert_warn_days", "certs", "Alert this many days before it expires", "int",
+       "Let's Encrypt certificates are normally renewed 30 days ahead: below that, the renewal is not working. For a certificate "
+       "that lives for days or weeks, a third of its life is used when that is less.", min=1, max=365),
+    _f("cert_urgent_days", "certs", "… and raise it to high at (days)", "int", "", min=0, max=90),
+    _f("cert_interval_hours", "certs", "Check every (hours)", "int", "", min=1, max=168),
+    # ------------------------------------------------------ IP reputation ---
+    _f("abuseipdb_key", "intel", "IP reputation: AbuseIPDB API key", "secret",
+       "Shows on an alert what others reported about its internet address. Free key: abuseipdb.com › Sign up › API › Create key. "
+       "The internet address of the alert is sent to AbuseIPDB, never one of yours. Empty = off."),
+    _f("greynoise_enabled", "intel", "IP reputation: ask GreyNoise", "bool",
+       "Tells whether an address scans the whole internet or came looking for you. Sends the internet address to GreyNoise. "
+       "Works without a key, but then only for a few addresses a day."),
+    _f("greynoise_key", "intel", "IP reputation: GreyNoise API key", "secret", "Optional, for more lookups: viz.greynoise.io › your account › API key."),
+    _f("rep_auto_severity", "intel", "IP reputation: look up by itself from severity", "choice",
+       "Open alerts of this severity and higher are looked up without asking. off = only when you press “Check reputation” on an alert.",
+       choices=("off", "medium", "high", "critical")),
+    _f("rep_max_day", "intel", "IP reputation: at most this many lookups a day", "int", "Per service.", min=1, max=100000),
+    _f("rep_cache_days", "intel", "IP reputation: keep an answer for (days)", "int", "", min=1, max=90),
+    # --------------------------------------------------- capacity & disks ---
+    _f("capacity_enabled", "capacity", "Forecast when something is full", "bool",
+       "OPNsense disks, Unraid array, pools, disks and shares, this database and the backup repositories. Shown under Systems & "
+       "devices › Capacity & disks."),
+    _f("capacity_unraid_view", "capacity", "Unraid storage: show", "choice",
+       "arrays and pools = the array and every pool as a whole, with one forecast each. Unraid fills the disks of an array one after the "
+       "other, so a single full disk says little. arrays, pools and disks = every data disk is listed as well.",
+       choices=("arrays and pools", "arrays, pools and disks")),
+    _f("capacity_alert_kinds", "capacity", "Make alerts about", "multi",
+       "All of them are shown; only these alert. Single Unraid disks and shares are off by default: Unraid fills one disk after the "
+       "other on purpose, and shares use the space of the array and pools. disks only works when “Unraid storage: show” includes them.",
+       choices=("opnsense", "pools", "disks", "shares", "database", "repositories")),
+    _f("capacity_warn_days", "capacity", "Alert when it is full within (days)", "int", "", min=1, max=365),
+    _f("capacity_urgent_days", "capacity", "… and raise it to high within (days)", "int", "", min=0, max=90),
+    _f("capacity_history_days", "capacity", "Trend over the last (days)", "int", "Shorter reacts faster, longer is steadier.", min=7, max=365),
+    _f("capacity_min_days", "capacity", "Days of history before the first forecast", "int", "", min=3, max=60),
+    _f("capacity_limits", "capacity", "Sizes", "text",
+       "Looking Glass cannot see how much room the database and the backup repositories have. One per line: database = 50 GB, or "
+       "the name of the repository = 2 TB. Without a size only their growth is shown.", placeholder="database = 50 GB\nb2-offsite = 2 TB"),
+    _f("capacity_ignore", "capacity", "Never alert about", "list", "Names as shown on the page.", placeholder="Tower: cache\n/var/log"),
+    _f("smart_enabled", "capacity", "SMART: follow the values of every disk", "bool",
+       "Keeps reallocated, pending and uncorrectable sectors, CRC errors and wear per disk and day. Never wakes a disk."),
+    _f("smart_dirs", "capacity", "SMART: folder with Unraid's SMART data", "text",
+       "Unraid saves the SMART table of every disk that is spinning anyway. Mount that folder read only into the Looking Glass "
+       "container: /var/local/emhttp/smart of the server as /unraid/smart (Unraid web UI › Docker › Looking Glass › Edit › Add another Path), "
+       "and enter /unraid/smart here. With several servers one per line: Tower = /unraid/smart. Without it only the values in "
+       "Unraid's own warnings are known.", placeholder="/unraid/smart"),
+    _f("smart_alerts", "capacity", "SMART: alert when a disk gets worse", "bool",
+       "Only growth alerts, not a value that stays the same. Needs the folder; about its own warnings Unraid alerts already."),
+    _f("smart_window_days", "capacity", "SMART: look at growth over (days)", "int", "", min=2, max=365),
+    # -------------------------------------------------------- own backups ---
+    _f("backup_auto", "ownbackup", "Back up Looking Glass on a schedule", "bool",
+       "Writes an encrypted backup (database and encryption key) to a folder, reads it back to prove that it works, and removes the "
+       "oldest ones. An alert says when it fails. Needs the passphrase below."),
+    _f("backup_auto_passphrase", "ownbackup", "Passphrase", "secret",
+       "At least 12 characters. KEEP IT SOMEWHERE ELSE, e.g. in your password manager: without it nobody can open the backups, also not "
+       "you. A backup keeps the passphrase it was made with; after a change you need the old one for the older files."),
+    _f("backup_auto_kind", "ownbackup", "What to back up", "choice",
+       "config = settings, accounts, devices, alerts, rules, reports and learned behaviour, without logs and graphs: small. full = everything; "
+       "needs the size of the database as free space while it is made.", choices=("config", "full")),
+    _f("backup_auto_days", "ownbackup", "Every (days)", "int", "", min=1, max=90),
+    _f("backup_auto_hour", "ownbackup", "At hour (0-23)", "int", "In your time zone.", min=0, max=23),
+    _f("backup_auto_keep", "ownbackup", "Keep the newest", "int", "Older scheduled backups are removed. Other files in the folder are never touched.",
+       min=1, max=365),
+    _f("backup_auto_dir", "ownbackup", "Folder", "str",
+       "Inside the container. Empty = the folder backups in the data folder. That is the same disk: better mount a folder of another "
+       "disk or a network share, e.g. as /backups, and enter that. The user of the container must be allowed to write there.",
+       placeholder="/data/backups"),
     # ---------------------------------------------------- vulnerabilities ---
     _f("vuln_enabled", "vulns", "Check container packages for known vulnerabilities", "bool",
        "Matches the package list of every image (Settings › Unraid servers › Container packages must be on) against "
@@ -579,6 +711,49 @@ def check_device_list(value: Any) -> None:
             raise ValueError(f"'{e}' is not an IP address, network, MAC address or tag:name") from exc
 
 
+def cert_host(text: str) -> dict[str, Any]:
+    """'host[:port] [@address]' -> {host, port, address}; raises ValueError."""
+    name, _, address = (p.strip() for p in text.partition("@"))
+    m = re.fullmatch(r"(?:\[([0-9A-Fa-f:.]+)\]|([^\s:/\[\]]+))(?::(\d{1,5}))?", name)
+    port = int(m[3] or 443) if m else 0
+    host = (m[1] or m[2]).lower() if m else ""
+    if not m or not 0 < port < 65536 or not re.fullmatch(r"[a-z0-9:._-]{1,253}", host.encode("idna").decode() if not host.isascii() else host):
+        raise ValueError(f"'{text}': use host, host:port or host @address (no https://, no wildcards)")
+    if address and not re.fullmatch(r"[A-Za-z0-9:._-]{1,253}", address):
+        raise ValueError(f"'{address}' is not an address or host name")
+    return {"host": host if host.isascii() else host.encode("idna").decode(), "port": port, "address": address or None}
+
+
+def cert_hosts(value: Any) -> list[dict[str, Any]]:
+    return [cert_host(line) for line in text_lines(value)]
+
+
+_SIZES = {"mb": 1e6, "gb": 1e9, "tb": 1e12, "mib": 2 ** 20, "gib": 2 ** 30, "tib": 2 ** 40}
+
+
+def capacity_limits(value: Any) -> dict[str, float]:
+    """'database = 50 GB' lines -> {name in lower case: bytes}; raises ValueError."""
+    out = {}
+    for n, line in enumerate(text_lines(value), 1):
+        name, sep, size = line.rpartition("=")
+        m = re.fullmatch(r"(\d+(?:[.,]\d+)?)\s*([a-z]+)", size.strip().lower())
+        if not sep or not name.strip() or not m or m[2] not in _SIZES or not as_float(m[1]):
+            raise ValueError(f"line {n}: use name = size, e.g. database = 50 GB (MB, GB, TB, MiB, GiB, TiB)")
+        out[name.strip().lower()] = as_float(m[1]) * _SIZES[m[2]]
+    return out
+
+
+def smart_dirs(value: Any) -> dict[str, str]:
+    """'Tower = /unraid/smart' or only a folder ('' = the one server there is) -> {server in lower case: folder}."""
+    out = {}
+    for n, line in enumerate(text_lines(value), 1):
+        name, _, path = line.rpartition("=")
+        if not path.strip().startswith("/"):
+            raise ValueError(f"line {n}: use a folder inside the container (/unraid/smart), or server = folder")
+        out[name.strip().lower()] = path.strip()
+    return out
+
+
 def parse_mitre_overrides(value: Any) -> dict[str, list[str]]:
     out: dict[str, list[str]] = {}
     for n, line in enumerate(text_lines(value), 1):
@@ -641,6 +816,14 @@ def validate(key: str, v: str) -> None:
         parse_mitre_overrides(v)
     elif key == "report_scopes":
         parse_report_scopes(v)
+    elif key == "cert_hosts":
+        cert_hosts(v)
+    elif key == "capacity_limits":
+        capacity_limits(v)
+    elif key == "smart_dirs":
+        smart_dirs(v)
+    elif key == "backup_auto_dir" and not v.startswith("/"):
+        raise ValueError("must be a full path inside the container, e.g. /backups")
     elif key in ("vuln_min_cvss", "vuln_min_epss", "ai_price_in", "ai_price_out", "ai_budget_month", "ai_sub_pause_pct"):
         try:
             n = float(v.replace(",", "."))

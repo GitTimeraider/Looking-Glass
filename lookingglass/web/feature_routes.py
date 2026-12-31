@@ -37,6 +37,8 @@ PAGES = [
     ("/reports", "Reports", "pdf weekly"), ("/stats", "Statistics & year in review", "month trend"),
     ("/ai", "AI Analyst", "chat"), ("/usage", "AI Analyst › Usage & cost", "tokens subscription"), ("/settings", "Settings", "configuration"),
     ("/transfer", "Configuration export / import", "backup settings migrate"), ("/setup", "Setup & status", "health"),
+    ("/certs", "Certificates", "tls ssl https expiry"), ("/capacity", "Capacity & disks", "full forecast smart disk health"),
+    ("/score", "Security score", "posture hardening improvements"), ("/checklists", "Incidents › Checklists", "response steps playbook"),
     ("/audit", "Audit log", ""), ("/account", "Account & MFA", "password passkey"),
 ]
 

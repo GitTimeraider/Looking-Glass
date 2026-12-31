@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block body %}
+<header class="top"><h1>Capacity &amp; disks</h1><span class="muted small" id="info"></span>
+  <button class="secondary small" id="run" style="margin-left:auto">Calculate now</button><a class="btn secondary small" href="/settings#capacity">Settings</a></header>
+<div class="tabs" id="tabs"><button data-t="forecast">Forecast</button><button data-t="smart">SMART trends</button></div>
+<section data-s="forecast">
+  <div class="card warn-box" id="c-off" hidden>The forecast is off. Switch it on under <a href="/settings#capacity">Settings › Capacity &amp; disks</a>.</div>
+  <div class="grid kpis" id="c-kpis"></div>
+  <div class="card" style="margin-top:14px"><h3>When is it full? <span class="muted small">click a line for its history</span></h3><div id="c-list"></div>
+    <div class="small muted" id="c-note" style="margin-top:8px"></div></div>
+  <div class="card" style="margin-top:14px" id="c-card" hidden><h3 id="c-title"></h3><div class="empty" id="c-few" hidden>One day of history so far: the graph starts tomorrow.</div><div class="chart-box"><canvas id="c-chart"></canvas></div></div>
+</section>
+<section data-s="smart" hidden>
+  <div class="card warn-box" id="s-off" hidden></div>
+  <div class="card" style="margin-top:14px"><h3>Disks <span class="muted small" id="s-sub"></span></h3><div id="s-list"></div>
+    <div class="small muted" style="margin-top:8px">What counts is growth: a value that has been the same for months is no reason to worry. Values are read without waking a disk, so a sleeping disk keeps its last one. Click a disk for its history.</div></div>
+  <div class="card" style="margin-top:14px" id="s-card" hidden><h3 id="s-title"></h3><div id="s-attrs"></div><div class="chart-box" style="margin-top:12px"><canvas id="s-chart"></canvas></div></div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+let tab = "forecast", picked = null, disk = null;
+const amount = (v, i) => v === null || v === undefined ? "–" : i.unit === "%" ? (Math.round(v * 100) / 100) + "%" : (v < 0 ? "-" : "") + LG.bytes(Math.abs(v));
+const STATUS = { full: ["critical", "full"], growing: ["warn", "growing"], stable: ["ok", "stable"], shrinking: ["ok", "shrinking"], learning: ["info", "learning"], unmeasured: ["info", "not measured"] };
+const day = t => new Date(t).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "2-digit" });
+const ran = c => c.at ? "calculated " + LG.time(new Date(c.at * 1000).toISOString()) + (c.ok === false ? " - failed: " + c.error : "") : "not calculated yet";
+async function forecast() {
+  let d; try { d = await LG.api("/api/capacity"); } catch (e) { document.getElementById("c-list").innerHTML = `<div class="empty bad">${LG.esc(e.message)}</div>`; return; }
+  document.getElementById("info").textContent = ran(d.check);
+  document.getElementById("c-off").hidden = d.enabled;
+  const soon = d.items.filter(i => i.eta_days !== null && i.eta_days <= d.warn_days), first = d.items.find(i => i.eta_days !== null);
+  document.getElementById("c-kpis").innerHTML = LG.kpi("Watched", d.items.length) + LG.kpi(`Full within ${d.warn_days} days`, soon.length, soon.length ? "bad" : "") +
+    LG.kpi("First to fill up", first ? (first.eta_days < 1 ? "now" : first.eta_days > 3650 ? "10+ years" : Math.round(first.eta_days) + " days") : "–") + LG.kpi("Growing", d.items.filter(i => i.status === "growing").length);
+  LG.table("#c-list", [
+    { k: "name", l: "What", s: true, f: (v, i) => `<b>${LG.esc(v)}</b>${i.ignored ? ` <span class="pill">never alerts</span>` : ""}` },
+    { k: "kind_label", l: "Type", s: true },
+    { k: "used", l: "Used", s: true, num: true, f: (v, i) => amount(v, i) + (i.unit !== "%" && i.total ? ` <span class="small muted">of ${LG.bytes(i.total)} (${i.used_pct}%)</span>` : "") + (i.kind === "repositories" && i.measured && Date.now() - new Date(i.measured) > 2 * 864e5 ? ` <div class="small muted">measured ${LG.esc(day(i.measured))}</div>` : "") },
+    { k: "status", l: "Trend", s: true, f: v => `<span class="badge ${STATUS[v][0]}">${STATUS[v][1]}</span>` },
+    { k: "per_day", l: "Per day", s: true, num: true, f: (v, i) => v === null ? "–" : (v > 0 ? "+" : "") + amount(v, i) },
+    { k: "eta_days", l: "Full in", s: true, num: true, f: (v, i) => i.status === "full" ? `<b class="err">full</b>` : v === null ? (i.status === "growing" ? `<a href="/settings#capacity" title="Enter its size to get a date">size unknown</a>` : "–") : v > 3650 ? "10+ years" : `<b class="${v <= d.warn_days ? "err" : ""}">${Math.max(1, Math.round(v))} days</b>` },
+    { k: "full_on", l: "Around", s: true, f: v => v ? LG.esc(day(v)) : "–" },
+  ], d.items, "No history yet: the first values appear within the hour.", i => { picked = i.kind + "|" + i.key; chart(d.items); });
+  document.getElementById("c-note").textContent = `The trend is the typical change per day over the last ${d.history_days} days. A first forecast needs ${d.min_days} days of history. It assumes that things go on as they did.` +
+    (d.items.some(i => i.kind === "repositories") ? " Backrest measures a repository only after a forget or prune, not after every backup. To measure one now: Backrest web UI › the repository › Compute Stats." : "");
+  chart(d.items);
+}
+function chart(items) {
+  const i = items.find(x => x.kind + "|" + x.key === picked), card = document.getElementById("c-card");
+  card.hidden = !i; if (!i) return;
+  const few = i.points.length < 2;  // one day is no line yet
+  document.getElementById("c-few").textContent = i.kind === "repositories" ? "Fewer than two measurements so far: no graph yet." : "One day of history so far: the graph starts tomorrow.";
+  document.getElementById("c-few").hidden = !few; document.getElementById("c-chart").parentElement.hidden = few;
+  document.getElementById("c-title").textContent = i.name;
+  const s = { used: i.points }, n = i.points.length;
+  if (i.eta_days !== null && i.status === "growing" && n) {
+    const last = i.points[n - 1], days = Math.min(i.eta_days, Math.max(30, n));
+    s.forecast = [last, [new Date(new Date(last[0]).getTime() + days * 864e5).toISOString(), last[1] + i.per_day * days]];
+  }
+  LG.lineChart("c-chart", s, { hours: 24 * 60, fmt: v => amount(v, i), min: i.unit === "%" ? 0 : undefined, max: i.unit === "%" ? 100 : undefined });
+}
+const SM = { growing: ["critical", "getting worse"], stable: ["warn", "stable, not zero"], clean: ["ok", "clean"] };
+async function smart() {
+  let d; try { d = await LG.api("/api/smart"); } catch (e) { document.getElementById("s-list").innerHTML = `<div class="empty bad">${LG.esc(e.message)}</div>`; return; }
+  document.getElementById("info").textContent = ran(d.check);
+  const bad = Object.entries(d.sources).filter(([, v]) => v.startsWith("error")), none = Object.entries(d.sources).filter(([, v]) => v === "notifications").map(([k]) => k), off = document.getElementById("s-off");
+  off.hidden = d.enabled && !bad.length && !none.length;
+  off.innerHTML = !d.enabled ? `SMART trends are off. Switch them on under <a href="/settings#capacity">Settings › Capacity &amp; disks</a>.` :
+    bad.map(([k, v]) => `<div><b>${LG.esc(k)}</b>: ${LG.esc(v.replace(/^error: /, ""))}</div>`).join("") +
+    (none.length ? `<div>Of <b>${none.map(LG.esc).join(", ")}</b> only read errors and the values in Unraid's own warnings are known: its API gives no sector counts. For the full table of every disk, mount <span class="mono">/var/local/emhttp/smart</span> of the server read only into the Looking Glass container and enter the folder under <a href="/settings#capacity">Settings › Capacity &amp; disks</a>.</div>` : "");
+  document.getElementById("s-sub").textContent = `growth over the last ${d.window} days`;
+  const val = k => (v, x) => { const a = x.attrs[k]; return !a ? `<span class="muted">–</span>` : a.growth ? `<b class="err">${LG.num(a.value)}</b> <span class="small err">+${LG.num(a.growth)}</span>` : LG.num(a.value); };
+  const col = (k, l) => d.disks.some(x => x.attrs[k]) ? [{ k, l, num: true, s: x => (x.attrs[k] || {}).value ?? null, f: val(k) }] : [];
+  LG.table("#s-list", [
+    { k: "disk", l: "Disk", s: true, f: (v, x) => `<b>${LG.esc(v)}</b> <span class="small muted">${LG.esc(x.server)}</span>` },
+    { k: "state", l: "Trend", s: true, f: v => `<span class="badge ${SM[v][0]}">${SM[v][1]}</span>` },
+    ...col("5", "Reallocated"), ...col("197", "Pending"), ...col("187", "Uncorrectable"), ...col("198", "Offline uncorr."), ...col("199", "CRC"), ...col("media", "Media errors"),
+    ...col("defects", "Grown defects"), ...col("wear", "Wear %"), ...col("io", "Read errors"),
+    { k: "9", l: "Age", num: true, s: x => (x.attrs["9"] || {}).value ?? null, f: (v, x) => x.attrs["9"] ? (x.attrs["9"].value / 8766).toFixed(1) + " y" : "–" },
+    { k: "last", l: "Last value", s: true, f: v => LG.esc(day(v)) },
+  ], d.disks, "No disks yet. They appear within the hour once an Unraid server is set up.", x => { disk = x.server_id + "|" + x.disk; detail(d.disks); });
+  detail(d.disks);
+}
+function detail(disks) {
+  const x = disks.find(y => y.server_id + "|" + y.disk === disk), card = document.getElementById("s-card");
+  card.hidden = !x; if (!x) return;
+  document.getElementById("s-title").innerHTML = `${LG.esc(x.server)}: ${LG.esc(x.disk)} <span class="muted small mono">${LG.esc(x.serial)}</span>`;
+  LG.table("#s-attrs", [{ k: "label", l: "Value" }, { k: "value", l: "Now", num: true }, { k: "growth", l: "Growth", num: true, f: v => v ? "+" + LG.num(v) : "0" },
+    { k: "last_growth", l: "Last grew", f: v => v ? LG.esc(day(v)) : "–" }, { k: "source", l: "From", f: v => LG.esc({ folder: "SMART table", notification: "Unraid's warning", array: "array state" }[v] || v) },
+    { k: "means", l: "Meaning", f: v => `<span class="small muted">${LG.esc(v)}</span>` }], Object.values(x.attrs));
+  const s = {}; for (const [k, a] of Object.entries(x.attrs)) if (k !== "9") s[a.label] = a.points;
+  LG.lineChart("s-chart", s, { hours: 24 * 60, step: true, min: 0, fmt: v => Math.round(v) });
+}
+const load = () => tab === "smart" ? smart() : forecast();
+LG.tabs("tabs", t => { tab = t; load(); });
+document.getElementById("run").onclick = e => LG.runCheck(tab === "smart" ? "smart" : "capacity", e.target, load);
+LG.autoRefresh(load, 300000);
+</script>
+{% endblock %}
