@@ -24,6 +24,7 @@ KINDS: dict[str, tuple[str, str | None]] = {
     "opnsense": ("OPNsense disk", "disk_used_pct"), "pools": ("Unraid array / pool", "unraid_pool_used_pct"),
     "disks": ("Unraid disk", "unraid_disk_used_pct"), "shares": ("Unraid share", "unraid_share_used_pct"),
     "database": ("Looking Glass database", None), "repositories": ("Backup repository", None)}
+REPO_DAYS = 180  # a repository measured now and then: its trend may look back this far
 DROP = 5.0  # percent (of the size) freed from one day to the next = a new start
 
 
@@ -83,8 +84,8 @@ async def collect() -> None:
     await pool.execute(
         "INSERT INTO capacity_daily (kind, key, day, used) SELECT DISTINCT ON (repo, d) 'repositories', repo, "
         "(started AT TIME ZONE 'UTC')::date d, (data->'stats'->>'total_size')::float8 FROM backup_runs WHERE kind = 'stats' "
-        "AND status = 'success' AND repo <> '' AND data->'stats'->>'total_size' IS NOT NULL AND started > now() - make_interval(days => $1) "
-        "ORDER BY repo, d, started DESC ON CONFLICT (kind, key, day) DO UPDATE SET used = EXCLUDED.used", 400 if first else 3)
+        "AND status = 'success' AND repo <> '' AND data->'stats'->>'total_size' IS NOT NULL AND started > now() - interval '400 days' "
+        "ORDER BY repo, d, started DESC ON CONFLICT (kind, key, day) DO UPDATE SET used = EXCLUDED.used")
     await pool.execute("DELETE FROM capacity_daily WHERE day < current_date - 400")
 
 
@@ -97,27 +98,46 @@ async def items(s: Settings) -> list[dict[str, Any]]:
     alerting = set(lines(s.capacity_alert_kinds))
     today = datetime.now(timezone.utc).date()
     series: dict[tuple[str, str], list[tuple[date, float]]] = {}
-    for r in await pool.fetch("SELECT kind, key, day, used FROM capacity_daily WHERE day > $1 ORDER BY kind, key, day",
-                              today - timedelta(days=max(2, s.capacity_history_days))):
+    for r in await pool.fetch("SELECT kind, key, day, used FROM capacity_daily WHERE day > $1 OR kind = 'repositories' "
+                              "ORDER BY kind, key, day", today - timedelta(days=max(2, s.capacity_history_days))):
         series.setdefault((r["kind"], r["key"]), []).append((r["day"], r["used"]))
     pools = {k for kind, k in series if kind == "pools"}
+    # Backrest measures a repository only after a forget or prune: every one it has is listed, however old its size is
+    repos = [str(r.get("id")) for r in (await db.get_snapshot("backrest:config") or {}).get("repos") or [] if r.get("id")] \
+        if s.backrest_enabled else []
+    for r in repos:
+        series.setdefault(("repositories", r), [])
     out = []
     for (kind, key), pts in series.items():
-        # gone (a removed disk), or a pool of one disk that is listed as the pool already
-        if kind not in KINDS or pts[-1][0] < today - timedelta(days=8 if kind == "repositories" else 3) or kind == "disks" and key in pools:
+        # gone (a removed disk or repository), or a pool of one disk that is listed as the pool already
+        if kind not in KINDS or (key not in repos if kind == "repositories" else pts[-1][0] < today - timedelta(days=3)) \
+                or kind == "disks" and key in pools:
             continue
         sid, _, rest = key.partition(":")
         name = f"{servers.get(sid, f'server {sid}')}: {rest}" if kind in ("pools", "disks", "shares") else \
             "Database" if kind == "database" else key
         pct = KINDS[kind][1] is not None
         total = 100.0 if pct else limits.get("database" if kind == "database" else key.lower())
-        f = forecast([(d.toordinal(), v) for d, v in pts], pts[-1][1], total, s.capacity_min_days)
-        out.append({"kind": kind, "kind_label": KINDS[kind][0], "key": key, "name": name, "unit": "%" if pct else "bytes",
-                    "used": pts[-1][1], "total": total, "used_pct": round(pts[-1][1] / total * 100, 1) if total else None,
-                    "days": len(pts), **f, "full_on": (today + timedelta(days=int(f["eta_days"]))).isoformat()
+        ignored = name.lower() in ignore or key.lower() in ignore or rest.lower() in ignore and bool(rest)
+        base = {"kind": kind, "kind_label": KINDS[kind][0], "key": key, "name": name, "unit": "%" if pct else "bytes", "total": total,
+                "ignored": ignored, "alerts": kind in alerting}
+        if not pts:
+            out.append({**base, "used": None, "used_pct": None, "days": 0, "status": "unmeasured", "per_day": None, "eta_days": None,
+                        "full_on": None, "measured": None, "points": []})
+            continue
+        use, age = pts, (today - pts[-1][0]).days
+        if kind == "repositories":
+            recent = [p for p in pts if p[0] > today - timedelta(days=s.capacity_history_days)]
+            enough = len(recent) >= 3 and (recent[-1][0] - recent[0][0]).days + 1 >= s.capacity_min_days
+            use = recent if enough else [p for p in pts if p[0] > today - timedelta(days=REPO_DAYS)] or pts[-1:]
+        f = forecast([(d.toordinal(), v) for d, v in use], use[-1][1], total, s.capacity_min_days)
+        if f["eta_days"]:  # it went on growing since it was measured
+            f["eta_days"] = max(0.0, f["eta_days"] - age)
+        out.append({**base, "used": pts[-1][1], "used_pct": round(pts[-1][1] / total * 100, 1) if total else None,
+                    "days": (use[-1][0] - use[0][0]).days + 1, **f, "measured": pts[-1][0].isoformat(),
+                    "full_on": (today + timedelta(days=int(f["eta_days"]))).isoformat()
                     if f["eta_days"] is not None and f["eta_days"] < 3650 else None,
-                    "ignored": name.lower() in ignore or key.lower() in ignore or rest.lower() in ignore and bool(rest),
-                    "alerts": kind in alerting, "points": [[d.isoformat(), round(v, 3)] for d, v in pts]})
+                    "points": [[d.isoformat(), round(v, 3)] for d, v in use]})
     return sorted(out, key=lambda i: (i["eta_days"] is None, i["eta_days"] or 0, -(i["used_pct"] or 0)))
 
 

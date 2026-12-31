@@ -236,6 +236,33 @@ def test_capacity_alert_opens_and_closes():
     run(body)
 
 
+@needs_db
+def test_every_backrest_repository_is_listed():
+    """Backrest measures a repository only after a forget / prune: rarely or never measured ones are shown too."""
+    async def body(pool):
+        await db.set_snapshot("backrest:config", {"repos": [{"id": "Daily"}, {"id": "monthly"}, {"id": "new"}]})
+
+        async def size(repo, days, gb):
+            await pool.execute(
+                "INSERT INTO backup_runs (source, ext_id, kind, repo, status, started, data) VALUES ('backrest', $1, 'stats', $2, 'success', "
+                "now() - make_interval(days => $3), $4)", f"{repo}{days}", repo, days, {"stats": {"total_size": int(gb * 1e9)}})
+        for d in range(20):
+            await size("Daily", d, 100 - d)
+        for d in (100, 70, 40):
+            await size("monthly", d, 200 - d)
+        await size("removed", 1, 5)
+        s = Settings(backrest_url="http://b:9898", capacity_limits="daily = 110 GB\nmonthly = 200 GB")
+        await capacity.run_once(s)
+        got = {i["name"]: i for i in await capacity.items(s) if i["kind"] == "repositories"}
+        assert set(got) == {"Daily", "monthly", "new"}
+        assert got["new"]["status"] == "unmeasured" and got["new"]["used"] is None
+        assert got["Daily"]["eta_days"] == pytest.approx(10, abs=.1)
+        m = got["monthly"]  # 160 GB 40 days ago, 1 GB a day: full today
+        assert m["status"] == "growing" and m["used"] == 160e9 and m["eta_days"] == pytest.approx(0, abs=.1)
+        await pool.execute("DELETE FROM snapshots")
+    run(body)
+
+
 # ------------------------------------------------------------------- SMART ---
 ATA = """smartctl 7.4 2023-08-01 r5530 [x86_64-linux-6.12.24-Unraid] (local build)
 Copyright (C) 2002-23, Bruce Allen, Christian Franke, www.smartmontools.org
