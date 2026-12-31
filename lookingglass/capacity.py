@@ -21,7 +21,7 @@ log = logging.getLogger(__name__)
 
 # kind -> (label, metric with percent values or None)
 KINDS: dict[str, tuple[str, str | None]] = {
-    "opnsense": ("OPNsense disk", "disk_used_pct"), "pools": ("Unraid array / pool", "unraid_pool_used_pct"),
+    "opnsense": ("OPNsense disk", "disk_used_pct"), "pools": ("Unraid pool", "unraid_pool_used_pct"),
     "disks": ("Unraid disk", "unraid_disk_used_pct"), "shares": ("Unraid share", "unraid_share_used_pct"),
     "database": ("Looking Glass database", None), "repositories": ("Backup repository", None)}
 REPO_DAYS = 180  # a repository measured now and then: its trend may look back this far
@@ -119,7 +119,7 @@ async def items(s: Settings) -> list[dict[str, Any]]:
         pct = KINDS[kind][1] is not None
         total = 100.0 if pct else limits.get("database" if kind == "database" else key.lower())
         ignored = name.lower() in ignore or key.lower() in ignore or rest.lower() in ignore and bool(rest)
-        base = {"kind": kind, "kind_label": KINDS[kind][0], "key": key, "name": name, "unit": "%" if pct else "bytes", "total": total,
+        base = {"kind": kind, "kind_label": "Unraid array" if kind == "pools" and rest == "array" else KINDS[kind][0], "key": key, "name": name, "unit": "%" if pct else "bytes", "total": total,
                 "ignored": ignored, "alerts": kind in alerting}
         if not pts:
             out.append({**base, "used": None, "used_pct": None, "days": 0, "status": "unmeasured", "per_day": None, "eta_days": None,
