@@ -72,7 +72,8 @@ def register(app: FastAPI, settings: Settings) -> None:
     async def capacity_list():
         return {"enabled": settings.capacity_enabled, "items": await capacity.items(settings), "check": await last_check("capacity"),
                 "min_days": settings.capacity_min_days, "history_days": settings.capacity_history_days,
-                "warn_days": settings.capacity_warn_days}
+                "warn_days": settings.capacity_warn_days,
+                "hidden": [k for k in app_config.BY_KEY["capacity_kinds"].choices if k not in lines(settings.capacity_kinds)]}
 
     @app.get("/api/smart")
     async def smart_list():
