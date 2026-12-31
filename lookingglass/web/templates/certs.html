@@ -19,6 +19,8 @@
 {% block scripts %}
 <script>
 const STATE = { expired: ["critical", "expired"], urgent: ["high", "urgent"], soon: ["medium", "soon"], ok: ["ok", "ok"] };
+/* with the year: a certificate can be valid for years */
+const until = t => new Date(t).toLocaleString(undefined, { year: "numeric", month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit", ...LG.hc() });
 async function load() {
   let d; try { d = await LG.api("/api/certs"); } catch (e) { document.getElementById("list").innerHTML = `<div class="empty bad">${LG.esc(e.message)}</div>`; return; }
   document.getElementById("off").hidden = d.enabled;
@@ -32,11 +34,11 @@ async function load() {
     { k: "state", l: "Status", f: (v, c) => c.error ? `<span class="badge warn" title="${LG.esc(c.error)}">no answer</span>` : v ? `<span class="badge ${STATE[v][0]}">${STATE[v][1]}</span>` : `<span class="muted">waiting</span>` },
     { k: "target", l: "Host", s: true, f: (v, c) => `${c.label ? `<b>${LG.esc(c.label)}</b> ` : ""}<span class="mono">${LG.esc(v)}</span>${c.address ? ` <span class="muted small">via ${LG.esc(c.address)}</span>` : ""}${c.error ? `<div class="small err">${LG.esc(c.error)}</div>` : ""}` },
     { k: "days_left", l: "Days left", s: true, num: true, f: v => v === null || v === undefined ? "–" : Math.floor(v) },
-    { k: "not_after", l: "Valid until", s: true, f: v => v ? LG.esc(LG.time(v)) : "–" },
+    { k: "not_after", l: "Valid until", s: true, f: v => v ? LG.esc(until(v)) : "–" },
     { k: "issuer_org", l: "Issuer", s: true, f: (v, c) => LG.esc(v || c.issuer || "–") + (c.self_signed ? ` <span class="pill">self-signed</span>` : "") },
     { k: "trusted", l: "Trusted", f: (v, c) => v === true ? "yes" : v === false ? `<span title="${LG.esc(c.trust_error || "")}">no</span> <span class="small muted">${LG.esc(c.trust_error || "")}</span>` : "–" },
     { k: "sans", l: "Names", f: v => (v || []).length ? `<span class="small" title="${LG.esc(v.join("\n"))}">${LG.esc(v.slice(0, 3).join(", "))}${v.length > 3 ? ` +${v.length - 3}` : ""}</span>` : "–" },
-    { k: "changed_at", l: "Last change", s: true, f: (v, c) => v ? `<span title="${LG.esc(c.previous ? "before: " + (c.previous.issuer_org || c.previous.issuer) + ", valid until " + LG.time(c.previous.not_after) : "")}">${LG.ago(v)}</span>` : `<span class="muted">none seen</span>` },
+    { k: "changed_at", l: "Last change", s: true, f: (v, c) => v ? `<span title="${LG.esc(c.previous ? "before: " + (c.previous.issuer_org || c.previous.issuer) + ", valid until " + until(c.previous.not_after) : "")}">${LG.ago(v)}</span>` : `<span class="muted">none seen</span>` },
     { k: "origin", l: "", f: (v, c) => v === "list" ? `<button type="button" class="secondary small" data-rm="${LG.esc(c.target)}">Remove</button>` : `<span class="small muted">integration</span>` },
   ], d.certs, "Nothing to check yet: add a host below.");
   document.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => host(b.dataset.rm, true));
