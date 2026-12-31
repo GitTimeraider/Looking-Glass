@@ -299,6 +299,25 @@ function triage(a) {
     ${(t.next || []).length ? `<div class="muted">What to do</div><ul>${li(t.next)}</ul>` : ""}
     <div class="muted">A first opinion of the AI analyst${t.model ? " (" + LG.esc(t.model) + ")" : ""}, not a certainty. <a href="#" data-untriage="${a.id}">remove</a></div></div>`;
 }
+/* what AbuseIPDB / GreyNoise know about the internet address (Settings › Threat intel & traps › IP reputation) */
+let repOn = [];
+LG.api("/api/reputation").then(r => { repOn = r.providers; if (repOn.length && expanded.size) render(); }).catch(() => {});
+const REP = { malicious: "critical", suspicious: "medium", benign: "ok", unknown: "info" };
+function repRow(a) {
+  const r = a.reputation || [];
+  if (!r.length) return "";
+  const line = x => `<div><span class="badge ${REP[x.verdict] || "info"}">${LG.esc(x.verdict)}</span> <b>${LG.esc(x.name)}</b>: ${LG.esc(x.text || "")}${[x.data.isp, x.data.usageType, x.data.domain].filter(Boolean).length ? ` <span class="muted">· ${LG.esc([x.data.isp, x.data.usageType, x.data.domain].filter(Boolean).join(" · "))}</span>` : ""} <span class="muted small" title="${LG.esc(LG.time(x.checked_at))}">${LG.ago(x.checked_at)}</span></div>`;
+  return `<div>Reputation</div><div class="small">${r.map(line).join("")}</div>`;
+}
+function repButton(a) {
+  return repOn.length && a.remote_ip ? `<button type="button" class="secondary small" data-rep="${a.id}" title="Ask ${LG.esc(repOn.join(" and "))} about ${LG.esc(a.remote_ip)}">${(a.reputation || []).length ? "Check reputation again" : "Check reputation"}</button>` : "";
+}
+async function checkRep(a, btn) {
+  btn.disabled = true;
+  try { const r = await LG.api("/api/reputation", { method: "POST", body: { ip: a.remote_ip, force: !!(a.reputation || []).length } }); if (r.problems.length) alert(r.problems.join("\n")); }
+  catch (e) { alert(e.message); }
+  load();
+}
 function details(a) {
   const ev = eventsUrl(a), d = desc(a);
   return `<div class="al-detail">
@@ -309,6 +328,7 @@ function details(a) {
       <div>Source</div><div>${a.src_name ? `<b>${LG.esc(a.src_name)}</b> ` : ""}${a.src_ip ? LG.ip(a.src_ip) : `<span class="muted">–</span>`}${device(a)}</div>
       ${portList(a, "src") ? `<div>Source ports</div><div class="mono small">${portList(a, "src")}</div>` : ""}
       ${a.dst_ip ? `<div>Destination</div><div>${LG.ip(a.dst_ip)}</div>` : ""}
+      ${repRow(a)}
       ${portList(a, "dst") ? `<div>Destination ports</div><div class="mono small">${portList(a, "dst")}</div>` : ""}
       <div>Rule</div><div class="mono small al-rule">${LG.esc(a.rule)}</div>
       <div>Count</div><div>${LG.num(a.count)}</div>
@@ -317,7 +337,7 @@ function details(a) {
       <div>Status</div><div>${statusPills(a)}</div>
       ${a.incident_id ? `<div>Incident</div><div><a href="/incidents?id=${a.incident_id}" title="The case this alert belongs to: its other alerts, notes and timeline">incident #${a.incident_id}</a></div>` : ""}
     </div>
-    <div class="al-actions">${ev ? `<a class="btn secondary small" href="${ev}" title="Show the events behind this alert">Events</a>` : ""}${timelineUrl(a) ? `<a class="btn secondary small" href="${timelineUrl(a)}" title="Everything this address did around the time of the alert">Timeline</a>` : ""}${blockButton(a)}${containerButton(a)}<a class="btn secondary small" href="${snoozeUrl(a)}" title="Store alerts like this silently for a while (maintenance)">Snooze…</a>${a.muted_by ? `<button type="button" class="secondary small" data-unmute="${a.muted_by.id}" title="Delete the filter “${LG.esc(a.muted_by.name)}” so alerts like this are created again">Unmute</button>`
+    <div class="al-actions">${ev ? `<a class="btn secondary small" href="${ev}" title="Show the events behind this alert">Events</a>` : ""}${timelineUrl(a) ? `<a class="btn secondary small" href="${timelineUrl(a)}" title="Everything this address did around the time of the alert">Timeline</a>` : ""}${blockButton(a)}${containerButton(a)}${repButton(a)}<a class="btn secondary small" href="${snoozeUrl(a)}" title="Store alerts like this silently for a while (maintenance)">Snooze…</a>${a.muted_by ? `<button type="button" class="secondary small" data-unmute="${a.muted_by.id}" title="Delete the filter “${LG.esc(a.muted_by.name)}” so alerts like this are created again">Unmute</button>`
       : `<a class="btn secondary small" href="${muteUrl(a)}" title="Create a filter that stops alerts like this one">Mute similar…</a>`}<a class="btn secondary small" href="${muteUrl(a, "severity")}" title="Give alerts like this one your own severity from now on">Change severity…</a>{% if ai_enabled %}<a class="btn secondary small" href="/ai?q=${encodeURIComponent(`Investigate alert #${a.id}: "${a.title}". Determine whether it is a real threat, what happened, the impact and what I should do. Take my comments on it and on earlier similar alerts into account.`)}" title="Let the AI analyst investigate this alert in a conversation (it also reads the comments)">Ask AI</a><button type="button" class="secondary small" data-triage="${a.id}" title="Let the AI analyst give a short verdict on this alert right here (likely benign / needs attention / likely malicious)" ${(a.data || {}).triage_running ? "disabled" : ""}>${(a.data || {}).triage ? "AI triage again" : "AI triage"}</button>{% endif %}</div>
     ${comments(a)}
   </div>`;
@@ -441,6 +461,7 @@ function renderList() {
   wireComments(el);
   el.querySelectorAll("[data-unmute]").forEach(b => b.onclick = () => unmute(Number(b.dataset.unmute)));
   el.querySelectorAll("[data-block]").forEach(b => b.onclick = () => block(alerts.find(x => x.id === Number(b.dataset.block))));
+  el.querySelectorAll("[data-rep]").forEach(b => b.onclick = () => checkRep(alerts.find(x => x.id === Number(b.dataset.rep)), b));
   el.querySelectorAll("[data-ctr-stop]").forEach(b => b.onclick = () => stopContainer(alerts.find(x => x.id === Number(b.dataset.ctrStop))));
   el.querySelectorAll("[data-triage]").forEach(b => b.onclick = async () => {
     b.disabled = true;

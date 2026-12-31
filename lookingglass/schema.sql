@@ -687,10 +687,14 @@ ALTER TABLE reports ADD COLUMN IF NOT EXISTS scope JSONB;
 
 -- removed checks (certificates, external exposure, firewall rule hygiene): their tables, settings, state and alerts
 DROP TABLE IF EXISTS cert_checks, exposure_scans, fw_rule_stats;
-DELETE FROM app_settings WHERE key LIKE 'cert\_%' OR key LIKE 'extscan\_%' OR key LIKE 'fwrules\_%';
+DELETE FROM app_settings WHERE key LIKE 'extscan\_%' OR key LIKE 'fwrules\_%';
+-- certificates came back later (certs.py) with the same names: what the old check left is removed once, not at every start
+DELETE FROM app_settings WHERE key LIKE 'cert\_%' AND NOT EXISTS (SELECT 1 FROM kv WHERE key = 'cleanup:old_certs');
+DELETE FROM alerts WHERE rule IN ('cert_expiry', 'cert_changed', 'cert_unreachable')
+    AND NOT EXISTS (SELECT 1 FROM kv WHERE key = 'cleanup:old_certs');
+INSERT INTO kv (key, value) VALUES ('cleanup:old_certs', 'true') ON CONFLICT DO NOTHING;
 DELETE FROM kv WHERE key LIKE 'extscan:%' OR key LIKE 'fwrules:%' OR key LIKE 'certs:%';
-DELETE FROM alerts WHERE rule IN ('cert_expiry', 'cert_changed', 'cert_mismatch', 'cert_unreachable', 'exposure_port',
-                                  'exposure_vuln', 'fw_rule_hygiene');
+DELETE FROM alerts WHERE rule IN ('cert_mismatch', 'exposure_port', 'exposure_vuln', 'fw_rule_hygiene');
 DELETE FROM app_settings WHERE key LIKE 'netmap\_%';
 DELETE FROM app_settings WHERE key IN ('ai_sub_token', 'ai_sub_url', 'ai_sub_headers');
 DROP TABLE IF EXISTS speedtest_results;
@@ -727,3 +731,86 @@ ALTER TABLE alerts ADD COLUMN IF NOT EXISTS incident_id BIGINT;
 -- taken out of an incident by hand (or its incident was deleted): the automatic grouping leaves it alone
 ALTER TABLE alerts ADD COLUMN IF NOT EXISTS incident_skip BOOLEAN NOT NULL DEFAULT false;
 CREATE INDEX IF NOT EXISTS alerts_incident_idx ON alerts (incident_id) WHERE incident_id IS NOT NULL;
+
+-- response checklists (checklists.py): what to do per kind of alert, and the steps copied into an incident
+CREATE TABLE IF NOT EXISTS checklists (
+    id      BIGSERIAL PRIMARY KEY,
+    name    TEXT NOT NULL,
+    enabled BOOLEAN NOT NULL DEFAULT true,
+    rules   TEXT[] NOT NULL DEFAULT '{}',         -- alert rules, '*' = every incident
+    steps   TEXT[] NOT NULL DEFAULT '{}'
+);
+CREATE TABLE IF NOT EXISTS incident_steps (
+    id          BIGSERIAL PRIMARY KEY,
+    incident_id BIGINT NOT NULL,
+    checklist   TEXT,                             -- the name of the checklist it came from, NULL = added by hand
+    body        TEXT NOT NULL,
+    done_at     TIMESTAMPTZ,
+    done_by     TEXT,
+    removed     BOOLEAN NOT NULL DEFAULT false,   -- taken out by hand: not added again
+    UNIQUE (incident_id, body)
+);
+
+-- certificate monitor (certs.py): the certificate every monitored host shows now
+CREATE TABLE IF NOT EXISTS cert_status (
+    target      TEXT PRIMARY KEY,                 -- host:port
+    label       TEXT,                             -- the integration it belongs to
+    origin      TEXT,                             -- list (Settings › Certificates) | integration
+    checked_at  TIMESTAMPTZ,
+    ok_at       TIMESTAMPTZ,                      -- last check that got a certificate
+    error       TEXT,
+    fails       INTEGER NOT NULL DEFAULT 0,       -- failed checks in a row
+    fingerprint TEXT,
+    subject     TEXT,
+    issuer      TEXT,
+    issuer_org  TEXT,
+    sans        TEXT[],
+    self_signed BOOLEAN,
+    not_before  TIMESTAMPTZ,
+    not_after   TIMESTAMPTZ,
+    trusted     BOOLEAN,
+    trust_error TEXT,
+    tls_version TEXT,
+    changed_at  TIMESTAMPTZ,
+    previous    JSONB                             -- the certificate before this one
+);
+
+-- what AbuseIPDB / GreyNoise said about an internet address (reputation.py), a cache
+CREATE TABLE IF NOT EXISTS ip_reputation (
+    ip         INET NOT NULL,
+    provider   TEXT NOT NULL,                     -- abuseipdb | greynoise
+    checked_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    score      INTEGER,                           -- abuseipdb: confidence of abuse, 0-100
+    verdict    TEXT NOT NULL,                     -- malicious | suspicious | benign | unknown
+    text       TEXT,
+    data       JSONB NOT NULL DEFAULT '{}',
+    PRIMARY KEY (ip, provider)
+);
+
+-- capacity forecast (capacity.py): the average per day of everything that can fill up; percent or bytes
+CREATE TABLE IF NOT EXISTS capacity_daily (
+    kind TEXT NOT NULL,                           -- opnsense | pools | disks | shares | database | repositories
+    key  TEXT NOT NULL,
+    day  DATE NOT NULL,
+    used DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (kind, key, day)
+);
+
+-- SMART trends (smart.py): one value per disk, attribute and day
+CREATE TABLE IF NOT EXISTS smart_daily (
+    server_id BIGINT NOT NULL,
+    disk      TEXT NOT NULL,                      -- the slot: disk3, parity, cache
+    serial    TEXT NOT NULL DEFAULT '',           -- which disk is in it: a replaced one starts anew
+    attr      TEXT NOT NULL,                      -- SMART id, or media | defects | wear | io
+    day       DATE NOT NULL,
+    value     BIGINT NOT NULL,
+    source    TEXT NOT NULL,                      -- folder | notification | array
+    PRIMARY KEY (server_id, disk, serial, attr, day)
+);
+
+-- security score (score.py), the last one of every day
+CREATE TABLE IF NOT EXISTS score_history (
+    day   DATE PRIMARY KEY,
+    score INTEGER NOT NULL,
+    parts JSONB NOT NULL DEFAULT '{}'
+);

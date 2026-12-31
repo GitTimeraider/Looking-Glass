@@ -375,6 +375,8 @@ async def amain() -> None:
     from . import ai_triage
     background("ai_triage", lambda: ai_triage.loop(analyst, settings))  # automatic first look at new alerts
     background("notifier", lambda: notify.notifier(settings))
+    from . import autobackup
+    background("own_backup", lambda: autobackup.loop(settings))  # scheduled, encrypted backups of Looking Glass
     background("incidents", lambda: incidents.loop(settings))  # related alerts -> one case (incidents.py)
     background("blocking", lambda: blocking.loop(settings))  # OPNsense block alias (blocking.py)
     background("wan_quality", lambda: wan.loop(settings))  # daily WAN quality (wan.py)

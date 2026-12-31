@@ -1,5 +1,5 @@
 """The scheduler of the periodic checks that are not part of the event detections: upload volume, container
-changes, custom rules - each with its own switch and interval
+changes, custom rules, certificates, IP reputation, capacity, SMART and the security score - each with its own switch and interval
 (Settings), a "Run now" button on its page and its last result (kv ``checks:status``, shown under Setup & status).
 """
 from __future__ import annotations
@@ -31,6 +31,36 @@ def _custom(s: Settings):
     return run_all(s)
 
 
+def _certs(s: Settings):
+    from .certs import run_once
+    return run_once(s)
+
+
+def _reputation(s: Settings):
+    from .reputation import run_once
+    return run_once(s)
+
+
+def _reputation_on(s: Settings) -> bool:
+    from .reputation import providers
+    return bool(providers(s))
+
+
+def _capacity(s: Settings):
+    from .capacity import run_once
+    return run_once(s)
+
+
+def _smart(s: Settings):
+    from .smart import run_once
+    return run_once(s)
+
+
+def _score(s: Settings):
+    from .score import run_once
+    return run_once(s)
+
+
 async def _risk_history(s: Settings) -> dict[str, Any]:
     """Today's highest risk score per device, for the chart on the device page."""
     await db.pool().execute(
@@ -46,6 +76,11 @@ CHECKS: dict[str, tuple[str, Callable[[Settings], bool], Callable[[Settings], fl
     "drift": ("Container changes", lambda s: s.drift_enabled, lambda s: s.drift_interval_min * 60, _drift),
     "custom": ("Custom rules", lambda s: s.custom_rules_enabled, lambda s: 60, _custom),
     "risk_history": ("Risk history", lambda s: True, lambda s: 600, _risk_history),
+    "certs": ("Certificates", lambda s: s.cert_enabled, lambda s: s.cert_interval_hours * 3600, _certs),
+    "reputation": ("IP reputation", _reputation_on, lambda s: 60, _reputation),
+    "capacity": ("Capacity forecast", lambda s: s.capacity_enabled, lambda s: 3600, _capacity),
+    "smart": ("SMART trends", lambda s: s.smart_enabled, lambda s: 3600, _smart),
+    "score": ("Security score", lambda s: True, lambda s: 3600, _score),
 }
 
 

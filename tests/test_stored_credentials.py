@@ -25,8 +25,10 @@ def test_same_server():
 
 
 def test_every_secret_has_a_destination():
-    """A new secret setting must say where it is sent to (abuse.ch: a fixed address, no setting)."""
-    known = {k for keys in app_config.SECRET_DESTINATIONS.values() for k in keys} | {"abusech_auth_key"}
+    """A new secret setting must say where it is sent to (abuse.ch, AbuseIPDB, GreyNoise: a
+    fixed address, no setting; the backup passphrase is sent nowhere)."""
+    known = {k for keys in app_config.SECRET_DESTINATIONS.values() for k in keys} | {
+        "abusech_auth_key", "abuseipdb_key", "greynoise_key", "backup_auto_passphrase"}
     assert known == app_config.SECRET_KEYS and set(app_config.SECRET_DESTINATIONS) <= set(app_config.BY_KEY)
 
 

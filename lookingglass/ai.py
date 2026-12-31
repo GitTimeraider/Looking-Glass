@@ -64,7 +64,18 @@ incidents(id, created_at, updated_at, closed_at, title, status /*open|investigat
           subject /*'device:<mac>' | 'ip:<address>' | NULL*/, auto bool, created_by)  -- related alerts as one case:
           -- alerts.incident_id = incidents.id
 incident_notes(id, incident_id, created_at, author, kind /*note = the user's own | status = history*/, body)
+incident_steps(id, incident_id, checklist, body, done_at, done_by, removed bool)  -- the response checklist of an incident
+checklists(id, name, enabled, rules text[] /*'*' = every incident*/, steps text[])  -- the user's checklists per kind of alert
 {stored}
+cert_status(target /*host:port*/, label, origin, checked_at, error, subject, issuer, issuer_org, sans text[], self_signed, not_before,
+       not_after, trusted, trust_error, changed_at, previous jsonb)  -- TLS certificates the user depends on
+ip_reputation(ip inet, provider /*abuseipdb|greynoise*/, checked_at, score, verdict /*malicious|suspicious|benign|unknown*/, text, data)
+       -- what others say about internet addresses that were looked up; a missing address was not looked up
+capacity_daily(kind /*opnsense|pools|disks|shares|database|repositories*/, key, day, used /*%, bytes for database and repositories*/)
+       -- daily averages of everything that can fill up: the base of the capacity forecast
+smart_daily(server_id, disk, serial, attr /*5 reallocated, 187, 197 pending, 198, 199 CRC, 9 hours, media, defects, wear %, io*/, day,
+       value, source /*folder|notification|array*/)  -- SMART values per disk and day: growth is what matters
+score_history(day, score /*0-100*/, parts jsonb {check: {title, points, max}})  -- the security score of every day
 devices(mac, ip, hostname, name_source, vendor, interface, sources text[], lease_type, lease_expires, online, trusted, notes,
         conn_type /*wifi|wired, from UniFi*/, conn_where /*'AP Living room · Home (5 GHz)' / 'Switch Office port 5'*/,
         conn_signal /*dBm*/, conn_seen, first_seen, last_seen,

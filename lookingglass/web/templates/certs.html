@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block body %}
+<header class="top"><h1>Certificates</h1><span class="muted small" id="info"></span>
+  <button class="secondary small" id="run" style="margin-left:auto">Check now</button><a class="btn secondary small" href="/settings#certs">Settings</a></header>
+<div class="card warn-box" id="off" hidden>The check is off. Switch it on under <a href="/settings#certs">Settings › Certificates</a>.</div>
+<div class="grid kpis" id="kpis"></div>
+<div class="card" style="margin-top:14px"><h3>Certificates <span class="muted small">the first to expire on top</span></h3><div id="list"></div></div>
+<div class="card" style="margin-top:14px">
+  <h3>Add a host</h3>
+  <form class="filters" id="add" onsubmit="return false" style="margin:0">
+    <input name="host" placeholder="cloud.example.com, mail.example.com:993 or wiki.example.com @192.168.1.10" required style="min-width:min(440px, 100%);flex:1">
+    <button type="submit">Add</button>
+  </form>
+  <div class="small muted" style="margin-top:6px">With <b>@address</b> Looking Glass asks that address for the certificate of the name: use it when your own network cannot reach the public address.</div>
+  <div class="small err" id="msg"></div>
+  <div class="small" id="sugg" style="margin-top:8px"></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const STATE = { expired: ["critical", "expired"], urgent: ["high", "urgent"], soon: ["medium", "soon"], ok: ["ok", "ok"] };
+async function load() {
+  let d; try { d = await LG.api("/api/certs"); } catch (e) { document.getElementById("list").innerHTML = `<div class="empty bad">${LG.esc(e.message)}</div>`; return; }
+  document.getElementById("off").hidden = d.enabled;
+  document.getElementById("run").disabled = !d.enabled;
+  document.getElementById("info").textContent = d.check.at ? "checked " + LG.time(new Date(d.check.at * 1000).toISOString()) : "";
+  const n = f => d.certs.filter(f).length, first = d.certs.find(c => c.days_left !== null);
+  document.getElementById("kpis").innerHTML = LG.kpi("Monitored", d.certs.length) + LG.kpi("Expire soon", n(c => c.state === "soon" || c.state === "urgent"), n(c => c.state === "soon" || c.state === "urgent") ? "warn" : "") +
+    LG.kpi("Expired", n(c => c.state === "expired"), n(c => c.state === "expired") ? "bad" : "") + LG.kpi("Not reachable", n(c => c.error), n(c => c.error) ? "warn" : "") +
+    LG.kpi("First to expire", first ? Math.floor(first.days_left) + " days" : "–");
+  LG.table("#list", [
+    { k: "state", l: "Status", f: (v, c) => c.error ? `<span class="badge warn" title="${LG.esc(c.error)}">no answer</span>` : v ? `<span class="badge ${STATE[v][0]}">${STATE[v][1]}</span>` : `<span class="muted">waiting</span>` },
+    { k: "target", l: "Host", s: true, f: (v, c) => `${c.label ? `<b>${LG.esc(c.label)}</b> ` : ""}<span class="mono">${LG.esc(v)}</span>${c.address ? ` <span class="muted small">via ${LG.esc(c.address)}</span>` : ""}${c.error ? `<div class="small err">${LG.esc(c.error)}</div>` : ""}` },
+    { k: "days_left", l: "Days left", s: true, num: true, f: v => v === null || v === undefined ? "–" : Math.floor(v) },
+    { k: "not_after", l: "Valid until", s: true, f: v => v ? LG.esc(LG.time(v)) : "–" },
+    { k: "issuer_org", l: "Issuer", s: true, f: (v, c) => LG.esc(v || c.issuer || "–") + (c.self_signed ? ` <span class="pill">self-signed</span>` : "") },
+    { k: "trusted", l: "Trusted", f: (v, c) => v === true ? "yes" : v === false ? `<span title="${LG.esc(c.trust_error || "")}">no</span> <span class="small muted">${LG.esc(c.trust_error || "")}</span>` : "–" },
+    { k: "sans", l: "Names", f: v => (v || []).length ? `<span class="small" title="${LG.esc(v.join("\n"))}">${LG.esc(v.slice(0, 3).join(", "))}${v.length > 3 ? ` +${v.length - 3}` : ""}</span>` : "–" },
+    { k: "changed_at", l: "Last change", s: true, f: (v, c) => v ? `<span title="${LG.esc(c.previous ? "before: " + (c.previous.issuer_org || c.previous.issuer) + ", valid until " + LG.time(c.previous.not_after) : "")}">${LG.ago(v)}</span>` : `<span class="muted">none seen</span>` },
+    { k: "origin", l: "", f: (v, c) => v === "list" ? `<button type="button" class="secondary small" data-rm="${LG.esc(c.target)}">Remove</button>` : `<span class="small muted">integration</span>` },
+  ], d.certs, "Nothing to check yet: add a host below.");
+  document.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => host(b.dataset.rm, true));
+  const s = document.getElementById("sugg");
+  s.innerHTML = d.suggestions.length ? `Seen in the SWAG logs, not checked yet: ` + d.suggestions.map(x => `<button type="button" class="secondary small" data-add="${LG.esc(x)}">+ ${LG.esc(x)}</button>`).join(" ") : "";
+  s.querySelectorAll("[data-add]").forEach(b => b.onclick = () => host(b.dataset.add));
+}
+async function host(h, remove = false) {
+  const msg = document.getElementById("msg"); msg.textContent = "";
+  try { await LG.api("/api/certs/hosts", { method: "POST", body: { host: h, remove } }); } catch (e) { msg.textContent = e.message; return; }
+  document.getElementById("add").reset(); load(); setTimeout(load, 12000);
+}
+document.getElementById("add").onsubmit = e => { e.preventDefault(); host(document.getElementById("add").host.value.trim()); };
+document.getElementById("run").onclick = e => LG.runCheck("certs", e.target, load);
+load(); LG.autoRefresh(load, 60000);
+</script>
+{% endblock %}

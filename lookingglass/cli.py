@@ -11,7 +11,11 @@
     docker compose run --rm looking-glass python -m lookingglass.cli restore /data/<backup>.tar.gz
     docker compose start looking-glass
         -> restores a backup made under Settings › Data & detection › Backup (copy the file into the data
-           folder first). Replaces the data in the database and puts the backup's encryption key in place.
+           folder first), or a scheduled one (/data/backups/<backup>.lgbackup; asks for its passphrase).
+           Replaces the data in the database and puts the backup's encryption key in place.
+
+    docker exec -it looking-glass python -m lookingglass.cli decrypt /data/backups/<backup>.lgbackup /data/<new>.tar.gz
+        -> only decrypts a scheduled backup, to look inside
 """
 from __future__ import annotations
 
@@ -37,6 +41,11 @@ def main() -> None:
                   "the web UI; the setup code is in the container log.")
         else:
             print("No saved database connection found.")
+    elif cmd == "decrypt":
+        if len(sys.argv) != 4:
+            print("usage: python -m lookingglass.cli decrypt /data/backups/<backup>.lgbackup /data/<new file>.tar.gz")
+            sys.exit(1)
+        sys.exit(decrypt(sys.argv[2], sys.argv[3]))
     elif cmd == "restore":
         if len(sys.argv) < 3:
             print("usage: python -m lookingglass.cli restore /data/<backup>.tar.gz [--yes]")
@@ -47,9 +56,29 @@ def main() -> None:
         sys.exit(1)
 
 
+def passphrase() -> str:
+    """LG_BACKUP_PASSPHRASE, else asked for (not shown while typing)."""
+    import getpass
+    return (os.environ.get("LG_BACKUP_PASSPHRASE") or getpass.getpass("Passphrase of the backup: ")).strip()
+
+
+def decrypt(src: str, dst: str) -> int:
+    from pathlib import Path
+
+    from . import autobackup
+    try:
+        autobackup.decrypt_file(Path(src), Path(dst), passphrase())
+    except (OSError, ValueError) as exc:
+        print(f"ERROR: {exc}")
+        return 1
+    print(f"Decrypted to {dst}. It holds every stored credential: delete it when you are done.")
+    return 0
+
+
 def restore(file: str, yes: bool) -> int:
     import asyncio
     import logging
+    from pathlib import Path
 
     from . import backup, crypto, db, db_config
     from .config import get_settings
@@ -76,11 +105,22 @@ def restore(file: str, yes: bool) -> int:
             print("Cancelled.")
             return 1
 
+    plain = None
+    try:
+        from . import autobackup
+        if autobackup.is_encrypted(file):
+            import secrets
+            plain = backup.tmp_root() / f"decrypted-{secrets.token_hex(4)}.tar.gz"
+            autobackup.decrypt_file(Path(file), plain, passphrase())
+    except (OSError, ValueError) as exc:
+        print(f"ERROR: {exc}")
+        return 1
+
     async def run() -> int:
         dsn = conn.pop("dsn", None)
         await db.connect(dsn, retry=False, **conn)
         try:
-            res = await backup.restore(file, s.data_dir)
+            res = await backup.restore(str(plain or file), s.data_dir)
         finally:
             await db.close()
         if res["skipped"]:
@@ -93,6 +133,9 @@ def restore(file: str, yes: bool) -> int:
     except (OSError, ValueError) as exc:
         print(f"ERROR: {exc}")
         return 1
+    finally:
+        if plain:
+            plain.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

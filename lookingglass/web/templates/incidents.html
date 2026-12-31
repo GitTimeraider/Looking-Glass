@@ -19,12 +19,17 @@
 .inc-note:first-child { border-top: 0; }
 .pill.st-investigating { background: color-mix(in srgb, var(--warn) 30%, var(--panel2)); }
 .pill.st-contained { background: color-mix(in srgb, var(--ok) 30%, var(--panel2)); }
+.step { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--border); }
+.step.done .b { color: var(--muted); text-decoration: line-through; }
+.step .b { overflow-wrap: anywhere; cursor: pointer; }
+.step-g { font-weight: 600; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
 @media (max-width: 600px) { .tl { grid-template-columns: 4.6em minmax(0, 1fr); } .tl .c { grid-column: 2; } .tl .x { grid-column: 1 / -1; } }
 </style>
 <header class="top">
   <h1>Incidents</h1>
   <div class="seg" id="status" hidden><button data-v="active">Active</button><button data-v="closed">Closed</button><button data-v="all">All</button></div>
   <span class="muted small" id="updated"></span>
+  <a class="btn secondary small" href="/checklists" style="margin-left:auto" title="The steps an incident gets, per kind of alert">Checklists</a>
 </header>
 
 <!-- the list -->
@@ -63,6 +68,15 @@
   </div>
   <div class="card" id="subject" style="margin-top:14px"></div>
   <div class="card" style="margin-top:14px"><h3>Alerts <span class="muted small" id="alerts-n"></span></h3><div id="alerts"></div></div>
+  <div class="card" style="margin-top:14px">
+    <h3>Checklist <span class="muted small" id="steps-n"></span></h3>
+    <div id="steps"></div>
+    <form class="filters" id="step-add" onsubmit="return false" style="margin:10px 0 0">
+      <input name="body" maxlength="500" placeholder="A step of your own…" style="flex:1;min-width:min(260px, 100%)"><button type="submit" class="secondary small">Add step</button>
+      <select name="list" title="Add all steps of a checklist"><option value="">Add a checklist…</option></select>
+      <span class="small err" id="step-msg"></span>
+    </form>
+  </div>
   <div class="card" style="margin-top:14px">
     <h3>Notes</h3>
     <form id="note" onsubmit="return false">
@@ -107,6 +121,7 @@ async function loadList() {
     { k: "subject", l: "About", f: (v, i) => subjName(i) ? LG.esc(subjName(i)) : `<span class="muted">several</span>` },
     { k: "status", l: "Status", s: true, f: v => stPill(v) },
     { k: "alerts", l: "Alerts", s: true, f: (v, i) => `${LG.num(v)}${i.alerts_open ? ` <span class="small muted">(${LG.num(i.alerts_open)} open)</span>` : ""}` },
+    { k: "steps_done", l: "Checklist", s: true, f: (v, i) => i.steps ? `${LG.num(v)} / ${LG.num(i.steps)}` : `<span class="muted">–</span>` },
     { k: "notes", l: "Notes", s: true, f: v => v ? LG.num(v) : `<span class="muted">–</span>` },
     { k: "last_seen", l: "Last activity", s: true, f: (v, i) => LG.ago(v || i.updated_at) },
   ], d.incidents, listStatus === "closed" ? "No closed incidents." : "No incidents. Related alerts show up here as one case.");
@@ -183,12 +198,31 @@ function renderSubject() {
     {% if ai_enabled %}<a class="btn secondary small" href="/ai?q=${encodeURIComponent(`Investigate incident #${inc.id} "${inc.title}" (alerts ${inc.alert_list.map(a => "#" + a.id).join(", ")}). Tell me what happened, in order, whether it looks like a real attack or compromise, and what I should do.`)}">Ask AI</a>{% endif %}
   </div>`;
 }
+/* the response checklist: ticking a step is written into the incident's history with your name */
+function renderSteps() {
+  const all = inc.steps || [], el = document.getElementById("steps");
+  document.getElementById("steps-n").textContent = all.length ? `${all.filter(s => s.done_at).length} of ${all.length} done` : "";
+  let last, html = "";
+  for (const s of [...all].sort((a, b) => !a.checklist - !b.checklist)) {
+    if (s.checklist !== last) { html += `<div class="step-g">${LG.esc(s.checklist || "Your own steps")}</div>`; last = s.checklist; }
+    html += `<div class="step${s.done_at ? " done" : ""}"><input type="checkbox" id="st${s.id}" data-tick="${s.id}" ${s.done_at ? "checked" : ""}><div><label class="b" for="st${s.id}">${LG.esc(s.body)}</label>${s.done_at ? `<div class="small muted">${LG.esc(s.done_by || "?")} · ${LG.esc(LG.time(s.done_at))}</div>` : ""}</div>
+      <button type="button" class="secondary small" data-unstep="${s.id}" title="Take this step out of the incident">×</button></div>`;
+  }
+  LG.keepScroll(el, () => { el.innerHTML = html || `<div class="empty">No steps. Add your own, or a checklist.</div>`; });
+  const go = async (url, opts) => { try { await LG.api(`/api/incidents/${ID}/steps${url}`, opts); } catch (e) { document.getElementById("step-msg").textContent = e.message; } loadOne(); };
+  el.querySelectorAll("[data-tick]").forEach(b => b.onchange = () => go("/" + b.dataset.tick, { method: "PUT", body: { done: b.checked } }));
+  el.querySelectorAll("[data-unstep]").forEach(b => b.onclick = () => go("/" + b.dataset.unstep, { method: "DELETE" }));
+  const f = document.getElementById("step-add");
+  f.onsubmit = async e => { e.preventDefault(); const body = f.body.value.trim(); document.getElementById("step-msg").textContent = ""; if (!body) return; f.body.value = ""; go("", { method: "POST", body: { body } }); };
+  f.list.onchange = () => { const checklist = f.list.value; f.list.value = ""; if (checklist) go("", { method: "POST", body: { checklist: Number(checklist) } }); };
+}
 function render() {
   document.title = `Incident #${inc.id} · ${inc.title}`;
   document.getElementById("title").innerHTML = `<span class="muted">#${inc.id}</span> ${LG.esc(inc.title)}${inc.severity ? " " + LG.sev(inc.severity) : ""}`;
   LG.seg(document.getElementById("st"), inc.status, setStatus);
   document.getElementById("meta").textContent = `opened ${LG.time(inc.created_at)}${inc.auto ? " automatically" : inc.created_by ? " by " + inc.created_by : ""}${inc.closed_at ? " · closed " + LG.time(inc.closed_at) : ""}`;
   renderSubject();
+  renderSteps();
   document.getElementById("alerts-n").textContent = `${inc.alerts} · ${inc.alerts_open} open`;
   LG.table("#alerts", [
     { k: "severity", l: "Severity", f: v => LG.sev(v) },
@@ -254,7 +288,8 @@ document.getElementById("note").onsubmit = async e => {
 if (ID) {
   document.getElementById("v-one").hidden = false;
   loadOne();
-  LG.autoRefresh(() => { if (!document.getElementById("note").body.value) loadOne(); }, 60000);
+  LG.api("/api/checklists").then(d => { document.getElementById("step-add").list.insertAdjacentHTML("beforeend", d.checklists.map(c => `<option value="${c.id}">${LG.esc(c.name)}</option>`).join("")); }).catch(() => {});
+  LG.autoRefresh(() => { if (!document.getElementById("note").body.value && !document.getElementById("step-add").body.value) loadOne(); }, 60000);
 } else {
   document.getElementById("v-list").hidden = false;
   const seg = document.getElementById("status");
