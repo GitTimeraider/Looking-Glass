@@ -74,6 +74,7 @@ class FeatureSettings(BaseSettings):
 
     # --------------------------------------------------- capacity & disks ---
     capacity_enabled: bool = True
+    capacity_unraid_view: str = "arrays and pools"
     capacity_alert_kinds: str = "opnsense, pools, database, repositories"
     capacity_warn_days: int = 30
     capacity_urgent_days: int = 7
@@ -338,9 +339,13 @@ FIELDS: list[dict[str, Any]] = [
     _f("capacity_enabled", "capacity", "Forecast when something is full", "bool",
        "OPNsense disks, Unraid array, pools, disks and shares, this database and the backup repositories. Shown under Systems & "
        "devices › Capacity & disks."),
+    _f("capacity_unraid_view", "capacity", "Unraid storage: show", "choice",
+       "arrays and pools = the array and every pool as a whole, with one forecast each. Unraid fills the disks of an array one after the "
+       "other, so a single full disk says little. arrays, pools and disks = every data disk is listed as well.",
+       choices=("arrays and pools", "arrays, pools and disks")),
     _f("capacity_alert_kinds", "capacity", "Make alerts about", "multi",
        "All of them are shown; only these alert. Single Unraid disks and shares are off by default: Unraid fills one disk after the "
-       "other on purpose, and shares use the space of the array and pools.",
+       "other on purpose, and shares use the space of the array and pools. disks only works when “Unraid storage: show” includes them.",
        choices=("opnsense", "pools", "disks", "shares", "database", "repositories")),
     _f("capacity_warn_days", "capacity", "Alert when it is full within (days)", "int", "", min=1, max=365),
     _f("capacity_urgent_days", "capacity", "… and raise it to high within (days)", "int", "", min=0, max=90),
