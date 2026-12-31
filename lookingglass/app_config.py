@@ -878,6 +878,11 @@ async def load(settings: Settings) -> None:
                                rows["opnsense_ca_pem"])
         except OSError:
             pass
+    # "Unraid storage: show" became a tick per type: single disks that were switched on stay on
+    if "capacity_kinds" not in rows and "disks" in str(rows.get("capacity_unraid_view", "")):
+        rows["capacity_kinds"] = ", ".join(BY_KEY["capacity_kinds"].choices)
+        await pool.execute("INSERT INTO app_settings (key, value) VALUES ('capacity_kinds', $1) ON CONFLICT DO NOTHING",
+                           rows["capacity_kinds"])
     for f in FIELDS:
         raw = rows.get(f.key, STATE.defaults[f.key])
         value = crypto.decrypt(raw) if f.kind == "secret" and isinstance(raw, str) else raw

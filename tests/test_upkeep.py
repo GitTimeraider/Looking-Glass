@@ -14,7 +14,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
-from lookingglass import (autobackup, backup, capacity, certs, checklists, crypto, db, feature_config, incidents, reputation,
+from lookingglass import (app_config, autobackup, backup, capacity, certs, checklists, crypto, db, feature_config, incidents, reputation,
                           score, smart)
 from lookingglass.config import Settings
 
@@ -251,10 +251,50 @@ def test_unraid_array_as_a_whole_or_with_its_disks():
         assert {i["kind_label"] for i in await capacity.items(s)} == {"Unraid array", "Unraid pool"}
         await capacity.run_once(s)
         assert await pool.fetchval("SELECT count(*) FROM alerts") == 0  # nor an alert about a disk that is not shown
-        s.capacity_unraid_view = "arrays, pools and disks"
+        s.capacity_kinds = "array, pools, disks"
         assert await shown() == whole | {("disks", "1:disk1")}  # a pool of one disk is not listed twice
         await capacity.run_once(s)
         assert await pool.fetchval("SELECT count(*) FROM alerts") == 1
+        s.capacity_kinds = "array, disks"  # without its pool, a pool of one disk is listed as the disk
+        assert await shown() == {("pools", "1:array"), ("disks", "1:disk1"), ("disks", "1:cache")}
+        s.capacity_kinds = "pools"
+        assert await shown() == {("pools", "1:cache")}
+        await capacity.run_once(s)  # the alert about a disk that is no longer shown closes
+        assert await pool.fetchval("SELECT count(*) FROM alerts WHERE status <> 'closed'") == 0
+    run(body)
+
+
+@needs_db
+def test_types_shown_in_the_forecast():
+    async def body(pool):
+        for kind, key in (("opnsense", "/"), ("pools", "1:array"), ("shares", "1:media"), ("database", "")):
+            await pool.execute("INSERT INTO capacity_daily SELECT $1, $2, (now() AT TIME ZONE 'UTC')::date - d, 90 - d * 0.5 "
+                               "FROM generate_series(0, 20) d", kind, key)
+        s = Settings(capacity_alert_kinds="opnsense, shares")
+        assert {i["kind"] for i in await capacity.items(s)} == {"opnsense", "pools", "shares", "database"}
+        s.capacity_kinds = "opnsense, array"
+        assert {i["kind"] for i in await capacity.items(s)} == {"opnsense", "pools"}
+        await capacity.run_once(s)
+        assert [r["fingerprint"] for r in await pool.fetch("SELECT fingerprint FROM alerts")] == ["capacity:opnsense:/"]
+        assert await pool.fetchval("SELECT count(*) FROM capacity_daily WHERE kind = 'shares'") == 21  # the history stays
+    run(body)
+
+
+@needs_db
+def test_single_disks_stay_on_after_the_update():
+    async def body(pool):
+        keys = ["capacity_unraid_view", "capacity_kinds"]
+        for old, disks in (("arrays and pools", False), ("arrays, pools and disks", True)):
+            await pool.execute("DELETE FROM app_settings WHERE key = ANY($1)", keys)
+            await pool.execute("INSERT INTO app_settings (key, value) VALUES ('capacity_unraid_view', $1)", old)
+            s = Settings()
+            await app_config.load(s)
+            assert ("disks" in feature_config.lines(s.capacity_kinds)) is disks
+        await app_config.save(s, {"capacity_kinds": ["pools"]})  # a later choice wins
+        s = Settings()
+        await app_config.load(s)
+        assert s.capacity_kinds == "pools"
+        await pool.execute("DELETE FROM app_settings WHERE key = ANY($1)", keys)
     run(body)
 
 

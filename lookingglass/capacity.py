@@ -20,12 +20,18 @@ from .feature_config import capacity_limits, lines
 log = logging.getLogger(__name__)
 
 # kind -> (label, metric with percent values or None)
+# ("array" is stored as a pool, see shown_as)
 KINDS: dict[str, tuple[str, str | None]] = {
     "opnsense": ("OPNsense disk", "disk_used_pct"), "pools": ("Unraid pool", "unraid_pool_used_pct"),
     "disks": ("Unraid disk", "unraid_disk_used_pct"), "shares": ("Unraid share", "unraid_share_used_pct"),
     "database": ("Looking Glass database", None), "repositories": ("Backup repository", None)}
 REPO_DAYS = 180  # a repository measured now and then: its trend may look back this far
 DROP = 5.0  # percent (of the size) freed from one day to the next = a new start
+
+
+def shown_as(kind: str, key: str) -> str:
+    """The type as ticked under Settings › Capacity & disks › Show in the forecast: the Unraid array is one of its own."""
+    return "array" if kind == "pools" and key.partition(":")[2] == "array" else kind
 
 
 def slope(points: list[tuple[int, float]]) -> float:
@@ -95,13 +101,13 @@ async def items(s: Settings) -> list[dict[str, Any]]:
     servers = {str(r["id"]): r["name"] for r in await pool.fetch("SELECT id, name FROM unraid_servers")}
     limits = capacity_limits(s.capacity_limits)
     ignore = {x.lower() for x in lines(s.capacity_ignore)}
-    alerting = set(lines(s.capacity_alert_kinds))
+    alerting, show = set(lines(s.capacity_alert_kinds)), set(lines(s.capacity_kinds))
     today = datetime.now(timezone.utc).date()
     series: dict[tuple[str, str], list[tuple[date, float]]] = {}
     for r in await pool.fetch("SELECT kind, key, day, used FROM capacity_daily WHERE day > $1 OR kind = 'repositories' "
                               "ORDER BY kind, key, day", today - timedelta(days=max(2, s.capacity_history_days))):
         series.setdefault((r["kind"], r["key"]), []).append((r["day"], r["used"]))
-    pools = {k for kind, k in series if kind == "pools"}
+    pools = {k for kind, k in series if kind == "pools" and shown_as(kind, k) in show}
     # Backrest measures a repository only after a forget or prune: every one it has is listed, however old its size is
     repos = [str(r.get("id")) for r in (await db.get_snapshot("backrest:config") or {}).get("repos") or [] if r.get("id")] \
         if s.backrest_enabled else []
@@ -109,9 +115,10 @@ async def items(s: Settings) -> list[dict[str, Any]]:
         series.setdefault(("repositories", r), [])
     out = []
     for (kind, key), pts in series.items():
-        # gone (a removed disk or repository), or a pool of one disk that is listed as the pool already
-        if kind not in KINDS or (key not in repos if kind == "repositories" else pts[-1][0] < today - timedelta(days=3)) \
-                or kind == "disks" and (key in pools or "disks" not in s.capacity_unraid_view):
+        # switched off, gone (a removed disk or repository), or a pool of one disk that is listed as the pool already
+        if kind not in KINDS or shown_as(kind, key) not in show \
+                or (key not in repos if kind == "repositories" else pts[-1][0] < today - timedelta(days=3)) \
+                or kind == "disks" and key in pools:
             continue
         sid, _, rest = key.partition(":")
         name = f"{servers.get(sid, f'server {sid}')}: {rest}" if kind in ("pools", "disks", "shares") else \
@@ -119,7 +126,7 @@ async def items(s: Settings) -> list[dict[str, Any]]:
         pct = KINDS[kind][1] is not None
         total = 100.0 if pct else limits.get("database" if kind == "database" else key.lower())
         ignored = name.lower() in ignore or key.lower() in ignore or rest.lower() in ignore and bool(rest)
-        base = {"kind": kind, "kind_label": "Unraid array" if kind == "pools" and rest == "array" else KINDS[kind][0], "key": key, "name": name, "unit": "%" if pct else "bytes", "total": total,
+        base = {"kind": kind, "kind_label": "Unraid array" if shown_as(kind, key) == "array" else KINDS[kind][0], "key": key, "name": name, "unit": "%" if pct else "bytes", "total": total,
                 "ignored": ignored, "alerts": kind in alerting}
         if not pts:
             out.append({**base, "used": None, "used_pct": None, "days": 0, "status": "unmeasured", "per_day": None, "eta_days": None,

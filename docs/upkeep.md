@@ -51,8 +51,10 @@ A repository that is measured rarely gets its trend from the last 180 days.
 `capacity_forecast` alerts from 30 days before (medium), high within 7 days, and closes when the trend changes. Single
 Unraid disks and shares do not alert by default: Unraid fills one disk after the other on purpose.
 
-The Unraid array and every pool are shown as a whole, with one forecast each. To list the single disks as well: **Settings ›
-Capacity & disks › Unraid storage: show** › *arrays, pools and disks*.
+Choose which types are listed under **Settings › Capacity & disks › Show in the forecast**: *opnsense*, *array*, *pools*,
+*disks*, *shares*, *database*, *repositories*. Untick *shares*, for example, when the pool they are on is listed anyway. A type
+that is not shown never alerts either; its history is still kept. The Unraid array and every pool are shown as a whole, with
+one forecast each; the single disks are off by default.
 
 ## SMART trends
 
