@@ -187,7 +187,7 @@ async def make(s: Settings) -> dict[str, Any]:
             plain = await backup.create(s.data_dir, kind, RUNNING)
             size = plain.stat().st_size
             if shutil.disk_usage(target).free < size * 1.05 + (16 << 20):
-                raise BackupError(f"Not enough free space in {target} for a backup of {size / 1e6:,.0f} MB.")
+                raise BackupError(f"Not enough free space in {target} for a backup of {size / 2 ** 20:,.0f} MB.")
             name = f"looking-glass-auto-{kind}-{datetime.now(timezone.utc):%Y%m%d-%H%M%S}{SUFFIX}"
             part = target / f".{name}.part"
             RUNNING.update(step="encrypting")

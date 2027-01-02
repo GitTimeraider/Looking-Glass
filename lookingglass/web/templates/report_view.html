@@ -62,11 +62,11 @@ function delta(now, before) {
   return text ? `<div class="delta muted small" title="The same number of days before: ${LG.num(before)}">${text} vs before</div>` : "";
 }
 /* reports for a device / network / tag and the year in review: their own numbers and tables (report_layout.py) */
-const FMT = { bytes: LG.bytes, time: LG.time, country: LG.flag, pct: v => v == null ? "" : Math.round(v) + "%" };
+const FMT = { bytes: LG.bytes, size: LG.size, time: LG.time, country: LG.flag, pct: v => v == null ? "" : Math.round(v) + "%" };
 function renderSections(d) {
   document.getElementById("covers").textContent = d.subtitle || "";
   document.getElementById("kpis").innerHTML = (d.kpis || []).map(k => `<div class="card kpi"><div class="v">${
-    k.fmt === "bytes" ? LG.bytes(k.v) : typeof k.v === "number" ? LG.num(k.v) : LG.esc(k.v == null ? "" : k.v)}</div><div class="l">${LG.esc(k.l)}</div>${k.prev != null ? delta(k.v, k.prev) : ""}</div>`).join("");
+    k.fmt === "bytes" || k.fmt === "size" ? LG[k.fmt](k.v) : typeof k.v === "number" ? LG.num(k.v) : LG.esc(k.v == null ? "" : k.v)}</div><div class="l">${LG.esc(k.l)}</div>${k.prev != null ? delta(k.v, k.prev) : ""}</div>`).join("");
   const box = document.getElementById("sections");
   for (const s of d.sections || []) {
     const c = document.createElement("div"); c.className = "card";

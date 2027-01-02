@@ -196,8 +196,8 @@ async def build(scope: dict[str, str], hours: float = 168) -> dict[str, Any]:
         {"l": "Threat detections", "v": sum(r["n"] for r in res["threats"])},
     ]
     if traffic:
-        kpis += [{"l": "Uploaded", "v": sum(r["up"] or 0 for r in traffic), "fmt": "bytes"},
-                 {"l": "Downloaded", "v": sum(r["down"] or 0 for r in traffic), "fmt": "bytes"}]
+        kpis += [{"l": "Uploaded", "v": sum(r["up"] or 0 for r in traffic), "fmt": "size"},
+                 {"l": "Downloaded", "v": sum(r["down"] or 0 for r in traffic), "fmt": "size"}]
 
     def sec(title: str, key: str, rows: list[dict[str, Any]], *cols: str) -> dict[str, Any]:
         return {"title": title, "cols": _cols(*cols), "rows": rows,
@@ -220,7 +220,7 @@ async def build(scope: dict[str, str], hours: float = 168) -> dict[str, Any]:
             "last:Last:time"),
     ]
     if traffic:
-        sections.append(sec("Traffic (UniFi counters)", "", traffic, "device:Device", "up:Uploaded:bytes", "down:Downloaded:bytes"))
+        sections.append(sec("Traffic (UniFi counters)", "", traffic, "device:Device", "up:Uploaded:size", "down:Downloaded:size"))
     sections.append(sec("Events per source", "totals", res["totals"], "source:Source", "n:Events:n"))
     sections.append(dev_section)
     base.update({"kpis": kpis, "sections": sections, "alerts": alerts, "alerts_by_severity": by_sev, "failed": sorted(failed),

@@ -147,7 +147,7 @@ const LG = {
     while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
     return v.toFixed(i ? 1 : 0) + " " + u[i];
   },
-  // Unraid disks: units of 1000, as printed on disks and shown by Unraid (backups and memory: bytes)
+  // units of 1000: Unraid storage (as Unraid shows it) and device traffic (as its limits are entered); backups and memory: bytes
   size(v) {
     if (v === null || v === undefined || isNaN(v)) return "–";
     const u = ["B", "KB", "MB", "GB", "TB", "PB"]; let i = 0; v = Number(v);

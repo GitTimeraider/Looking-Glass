@@ -121,8 +121,8 @@ SNAPSHOTS: dict[str, str] = {
     "unraid:<server id>:info": "hardware and versions",
     "unraid:<server id>:metrics": "CPU, memory, network now",
     "unraid:<server id>:temps": "sensors",
-    "unraid:<server id>:storage": "array and pools with their disks, spin state, parity check",
-    "unraid:<server id>:array": "the array as Unraid reports it",
+    "unraid:<server id>:storage": "array and pools with their disks, spin state, parity check; sizes in kB of 1000 bytes",
+    "unraid:<server id>:array": "the array as Unraid reports it; sizes in kB of 1000 bytes",
     "unraid:<server id>:disks": "SMART per disk, 'checked' = when",
     "unraid:<server id>:docker": "containers",
     "unraid:<server id>:docker_stats": "CPU / memory / network per container now",
@@ -131,7 +131,7 @@ SNAPSHOTS: dict[str, str] = {
     "unraid:<server id>:notifications": "unread Unraid notifications",
     "unraid:<server id>:vms": "virtual machines",
     "unraid:<server id>:ups": "UPS",
-    "unraid:<server id>:shares": "shares with their size",
+    "unraid:<server id>:shares": "shares with their size in kB of 1000 bytes",
     "backrest:config": "plans with schedule / retention, repositories",
     "backrest:summary": "30-day figures per plan and repository",
     "backrest:status": "connection",
@@ -393,7 +393,7 @@ def _server(srv: dict[str, Any], container: str | None) -> dict[str, Any]:
     out["cpu_pct"], out["memory"] = cpu.get("percentTotal"), mem
     out["ups"] = snap.get("ups")
     out["vms"] = _rows(_dict(snap.get("vms")).get("domains"))
-    out["storage"] = {"state": storage.get("state"), "parity_check": storage.get("parityCheckStatus"), "sizes": "kB",
+    out["storage"] = {"state": storage.get("state"), "parity_check": storage.get("parityCheckStatus"), "sizes": "kB of 1000 bytes",
                       "groups": [{**_pick(g, _GROUP), "members": [_pick(d, _DISK) for d in _rows(g.get("members"))]}
                                  for g in _rows(storage.get("groups"))]}
     out["smart"] = [{**_pick(d, _SMART), "checked": _when(d.get("checked"))} for d in _rows(snap.get("disks"))]
