@@ -210,7 +210,8 @@ def test_forecast():
 
 
 def test_capacity_sizes():
-    assert feature_config.capacity_limits("database = 50 GB\nB2 = 1,5 TiB") == {"database": 50e9, "b2": 1.5 * 2 ** 40}
+    assert feature_config.capacity_limits("database = 50 GB\nB2 = 1,5 TiB") == {"database": 50 * 2 ** 30, "b2": 1.5 * 2 ** 40}
+    assert feature_config.capacity_limits("a = 12 TB") == feature_config.capacity_limits("a = 12 TiB")
     for bad in ("database", "x = 5", "= 5 GB", "x = 0 GB"):
         with pytest.raises(ValueError):
             feature_config.capacity_limits(bad)
@@ -268,6 +269,27 @@ def test_unraid_array_as_a_whole_or_with_its_disks():
 
 
 @needs_db
+def test_used_of_size_in_bytes():
+    async def body(pool):
+        sid = await pool.fetchval("INSERT INTO unraid_servers (name, url, api_key) VALUES ('Tower', 'http://t', 'x') RETURNING id")
+        tb = 1e12 / 1024  # Unraid reports KiB
+        await db.set_snapshot(f"unraid:{sid}:storage", {"groups": [
+            {"name": "array", "used": 6 * tb, "size": 12 * tb, "members": [{"name": "disk1", "fsUsed": str(2 * tb), "fsSize": str(4 * tb)},
+                                                                          {"name": "parity", "fsUsed": None, "fsSize": None}]},
+            {"name": "cache", "used": None, "size": None, "members": []}]})
+        await db.set_snapshot(f"unraid:{sid}:shares", [{"name": "media", "used": 1 * tb, "free": 3 * tb}])
+        for kind, key, now in (("pools", f"{sid}:array", 50), ("pools", f"{sid}:cache", 50), ("disks", f"{sid}:disk1", 50),
+                               ("shares", f"{sid}:media", 25), ("opnsense", "/", 50), ("database", "", 5e9)):
+            await pool.execute("INSERT INTO capacity_daily VALUES ($1, $2, (now() AT TIME ZONE 'UTC')::date, $3)", kind, key, now)
+        s = Settings(capacity_kinds="opnsense, array, pools, disks, shares, database", capacity_limits="database = 12 TB")
+        got = {i["name"]: (i["used_bytes"], i["total_bytes"]) for i in await capacity.items(s)}
+        assert got["Tower: array"] == pytest.approx((6e12, 12e12)) and got["Tower: disk1"] == pytest.approx((2e12, 4e12))
+        assert got["Tower: media"] == pytest.approx((1e12, 4e12)) and got["Database"] == (5e9, 12 * 2 ** 40)
+        assert got["Tower: cache"] == got["/"] == (None, None)
+    run(body)
+
+
+@needs_db
 def test_types_shown_in_the_forecast():
     async def body(pool):
         for kind, key in (("opnsense", "/"), ("pools", "1:array"), ("shares", "1:media"), ("database", "")):
@@ -315,7 +337,7 @@ def test_every_backrest_repository_is_listed():
         async def size(repo, days, gb):
             await pool.execute(
                 "INSERT INTO backup_runs (source, ext_id, kind, repo, status, started, data) VALUES ('backrest', $1, 'stats', $2, 'success', "
-                "now() - make_interval(days => $3), $4)", f"{repo}{days}", repo, days, {"stats": {"total_size": int(gb * 1e9)}})
+                "now() - make_interval(days => $3), $4)", f"{repo}{days}", repo, days, {"stats": {"total_size": int(gb * 2 ** 30)}})
         for d in range(20):
             await size("Daily", d, 100 - d)
         for d in (100, 70, 40):
@@ -328,7 +350,7 @@ def test_every_backrest_repository_is_listed():
         assert got["new"]["status"] == "unmeasured" and got["new"]["used"] is None
         assert got["Daily"]["eta_days"] == pytest.approx(10, abs=.1)
         m = got["monthly"]  # 160 GB 40 days ago, 1 GB a day: full today
-        assert m["status"] == "growing" and m["used"] == 160e9 and m["eta_days"] == pytest.approx(0, abs=.1)
+        assert m["status"] == "growing" and m["used"] == 160 * 2 ** 30 and m["eta_days"] == pytest.approx(0, abs=.1)
         await pool.execute("DELETE FROM snapshots")
     run(body)
 

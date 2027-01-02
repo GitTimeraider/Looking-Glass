@@ -730,7 +730,8 @@ def cert_hosts(value: Any) -> list[dict[str, Any]]:
     return [cert_host(line) for line in text_lines(value)]
 
 
-_SIZES = {"mb": 1e6, "gb": 1e9, "tb": 1e12, "mib": 2 ** 20, "gib": 2 ** 30, "tib": 2 ** 40}
+# GB = GiB here: backup sizes are shown in units of 1024, so a limit of 12 TB has to count the same way
+_SIZES = {"mb": 2 ** 20, "gb": 2 ** 30, "tb": 2 ** 40, "mib": 2 ** 20, "gib": 2 ** 30, "tib": 2 ** 40}
 
 
 def capacity_limits(value: Any) -> dict[str, float]:

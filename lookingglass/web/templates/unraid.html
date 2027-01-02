@@ -132,7 +132,7 @@ document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => {
 });
 const pct = v => Math.round(v) + "%";
 const D = k => (snap[k] || {}).data;
-const kbytes = v => LG.bytes(Number(v) * 1024);
+const kbytes = v => LG.size(Number(v) * 1024);
 // module sizes should be bytes, but some API versions report KiB / MiB: scale to match the memory the OS sees
 const ramSize = (layout, seen) => {
   const sum = layout.reduce((a, x) => a + Number(x.size || 0), 0);

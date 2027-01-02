@@ -21,7 +21,11 @@
 {% block scripts %}
 <script>
 let tab = "forecast", picked = null, disk = null;
-const amount = (v, i) => v === null || v === undefined ? "–" : i.unit === "%" ? (Math.round(v * 100) / 100) + "%" : (v < 0 ? "-" : "") + LG.bytes(Math.abs(v));
+// Unraid: units of 1000, as its own web UI; backups and the database: units of 1024, as on the Backups page and for the sizes in the settings
+const size = (v, i) => i.unit === "%" ? LG.size(v) : LG.bytes(v).replace(".0 ", " ");
+const used = i => i.used_bytes === null || !i.total_bytes ? amount(i.used, i) :
+  `${size(i.used_bytes, i)} <span class="small muted">of ${size(i.total_bytes, i)} (${Math.round(i.used_bytes / i.total_bytes * 1000) / 10}%)</span>`;
+const amount = (v, i) => v === null || v === undefined ? "–" : i.unit === "%" ? (Math.round(v * 100) / 100) + "%" : (v < 0 ? "-" : "") + size(Math.abs(v), i);
 const STATUS = { full: ["critical", "full"], growing: ["warn", "growing"], stable: ["ok", "stable"], shrinking: ["ok", "shrinking"], learning: ["info", "learning"], unmeasured: ["info", "not measured"] };
 const HIDDEN = { opnsense: "OPNsense disks", array: "Unraid array", pools: "Unraid pools", disks: "single Unraid disks", shares: "Unraid shares", database: "Looking Glass database", repositories: "backup repositories" };
 const day = t => new Date(t).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "2-digit" });
@@ -36,7 +40,7 @@ async function forecast() {
   LG.table("#c-list", [
     { k: "name", l: "What", s: true, f: (v, i) => `<b>${LG.esc(v)}</b>${i.ignored ? ` <span class="pill">never alerts</span>` : ""}` },
     { k: "kind_label", l: "Type", s: true },
-    { k: "used", l: "Used", s: true, num: true, f: (v, i) => amount(v, i) + (i.unit !== "%" && i.total ? ` <span class="small muted">of ${LG.bytes(i.total)} (${i.used_pct}%)</span>` : "") + (i.kind === "repositories" && i.measured && Date.now() - new Date(i.measured) > 2 * 864e5 ? ` <div class="small muted">measured ${LG.esc(day(i.measured))}</div>` : "") },
+    { k: "used", l: "Used", s: true, num: true, f: (v, i) => used(i) + (i.kind === "repositories" && i.measured && Date.now() - new Date(i.measured) > 2 * 864e5 ? ` <div class="small muted">measured ${LG.esc(day(i.measured))}</div>` : "") },
     { k: "status", l: "Trend", s: true, f: v => `<span class="badge ${STATUS[v][0]}">${STATUS[v][1]}</span>` },
     { k: "per_day", l: "Per day", s: true, num: true, f: (v, i) => v === null ? "–" : (v > 0 ? "+" : "") + amount(v, i) },
     { k: "eta_days", l: "Full in", s: true, num: true, f: (v, i) => i.status === "full" ? `<b class="err">full</b>` : v === null ? (i.status === "growing" ? `<a href="/settings#capacity" title="Enter its size to get a date">size unknown</a>` : "–") : v > 3650 ? "10+ years" : `<b class="${v <= d.warn_days ? "err" : ""}">${Math.max(1, Math.round(v))} days</b>` },
