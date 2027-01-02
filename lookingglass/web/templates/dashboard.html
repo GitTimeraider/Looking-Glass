@@ -386,7 +386,7 @@ function renderMore(d) {
   T("#t-unraid-storage", [{k: "server", l: "Server"}, {k: "grp", l: "Array / pool"},
     {k: "state", l: "State", f: v => v ? badge(/started/i.test(v) ? "ok" : "warn", v.toLowerCase()) : ""},
     {k: "used_pct", l: "Used", num: true, f: v => v === null ? "–" : `${pct(v)}<div class="bar ${v > 90 ? "bad" : v > 80 ? "warn" : ""}"><i style="width:${Math.min(100, v)}%"></i></div>`},
-    {k: "free", l: "Free", num: true, f: v => v === null ? "–" : LG.bytes(v)}, {k: "disks", l: "Disks", num: true},
+    {k: "free", l: "Free", num: true, f: v => v === null ? "–" : LG.size(v)}, {k: "disks", l: "Disks", num: true},
     {k: "errors", l: "Errors", num: true, f: v => v ? `<span class="state-EXITED">${LG.num(v)}</span>` : "0"},
     {k: "max_temp", l: "Max °C", num: true, f: v => v === null ? "–" : `${Math.round(v)}°`}], r.unraid_storage || [], "No storage data yet", null);
   T("#t-unraid-res", [{k: "server", l: "Server"}, {k: "cpu_avg", l: "CPU avg", num: true, f: pct}, {k: "cpu_max", l: "max", num: true, f: pct},

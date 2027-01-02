@@ -47,7 +47,7 @@ const SECTIONS = [
   ["unifi_devices", "unifi", "UniFi access points / switches", [{k: "device", l: "Device"}, {k: "offline", l: "Offline", num: true}, {k: "restarts", l: "Restarts", num: true}, {k: "poe", l: "PoE drops", num: true}, {k: "n", l: "Events", num: true}]],
   ["unifi_clients", "unifi", "UniFi clients dropping off / roaming", [{k: "client", l: "Client"}, {k: "mac", l: "MAC", f: LG.mac}, {k: "disconnects", l: "Disconnects", num: true}, {k: "roams", l: "Roams", num: true}, {k: "n", l: "Events", num: true}]],
   ["unifi_events", "unifi", "UniFi events", [{k: "action", l: "Event"}, {k: "clients", l: "Clients", num: true}, {k: "n", l: "Count", num: true}]],
-  ["unraid_storage", "unraid", "Unraid storage (now)", [{k: "server", l: "Server"}, {k: "grp", l: "Array / pool"}, {k: "state", l: "Array state"}, {k: "used_pct", l: "Used %", num: true, f: v => v == null ? "" : Math.round(v) + "%"}, {k: "free", l: "Free", num: true, f: LG.bytes}, {k: "disks", l: "Disks", num: true}, {k: "errors", l: "Errors", num: true}, {k: "max_temp", l: "Max °C", num: true}]],
+  ["unraid_storage", "unraid", "Unraid storage (now)", [{k: "server", l: "Server"}, {k: "grp", l: "Array / pool"}, {k: "state", l: "Array state"}, {k: "used_pct", l: "Used %", num: true, f: v => v == null ? "" : Math.round(v) + "%"}, {k: "free", l: "Free", num: true, f: LG.size}, {k: "disks", l: "Disks", num: true}, {k: "errors", l: "Errors", num: true}, {k: "max_temp", l: "Max °C", num: true}]],
   ["unraid_notifications", "unraid", "Unraid notifications", [{k: "importance", l: "Level"}, {k: "server", l: "Server"}, {k: "subject", l: "Notification"}, {k: "n", l: "#", num: true}, {k: "last", l: "Last", f: LG.time}]],
   ["unraid_container_logs", "unraid", "Container log errors / warnings", [{k: "container", l: "Container"}, {k: "server", l: "Server"}, {k: "errors", l: "Errors", num: true}, {k: "warnings", l: "Warnings", num: true}]],
   ["unraid_resources", "unraid", "Unraid CPU / memory", [{k: "server", l: "Server"}, {k: "cpu_avg", l: "CPU avg %", num: true}, {k: "cpu_max", l: "CPU max %", num: true}, {k: "mem_avg", l: "Mem avg %", num: true}, {k: "mem_max", l: "Mem max %", num: true}]],
@@ -62,11 +62,11 @@ function delta(now, before) {
   return text ? `<div class="delta muted small" title="The same number of days before: ${LG.num(before)}">${text} vs before</div>` : "";
 }
 /* reports for a device / network / tag and the year in review: their own numbers and tables (report_layout.py) */
-const FMT = { bytes: LG.bytes, time: LG.time, country: LG.flag, pct: v => v == null ? "" : Math.round(v) + "%" };
+const FMT = { bytes: LG.bytes, size: LG.size, time: LG.time, country: LG.flag, pct: v => v == null ? "" : Math.round(v) + "%" };
 function renderSections(d) {
   document.getElementById("covers").textContent = d.subtitle || "";
   document.getElementById("kpis").innerHTML = (d.kpis || []).map(k => `<div class="card kpi"><div class="v">${
-    k.fmt === "bytes" ? LG.bytes(k.v) : typeof k.v === "number" ? LG.num(k.v) : LG.esc(k.v == null ? "" : k.v)}</div><div class="l">${LG.esc(k.l)}</div>${k.prev != null ? delta(k.v, k.prev) : ""}</div>`).join("");
+    k.fmt === "bytes" || k.fmt === "size" ? LG[k.fmt](k.v) : typeof k.v === "number" ? LG.num(k.v) : LG.esc(k.v == null ? "" : k.v)}</div><div class="l">${LG.esc(k.l)}</div>${k.prev != null ? delta(k.v, k.prev) : ""}</div>`).join("");
   const box = document.getElementById("sections");
   for (const s of d.sections || []) {
     const c = document.createElement("div"); c.className = "card";

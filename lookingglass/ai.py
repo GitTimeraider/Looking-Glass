@@ -238,6 +238,8 @@ How to work:
   metrics_history for anything over time - its trend_per_day tells when something runs full - and unraid_status for an
   Unraid server now (disks and SMART, containers with their usage and restarts, VMs, UPS). Which container holds a
   package or version: package_search (the full package lists are not in the database).
+- Sizes in the units the pages use, so the numbers match: Unraid storage and device traffic 1 TB = 1000 GB; backups,
+  repositories, the database and memory 1 TB = 1024 GB (divide bytes by 1024 each step, still write GB / TB).
 - Whether Looking Glass itself is set up right (a source not arriving or arriving twice, missing OPNsense API
   privileges, an untrusted reverse proxy, your own read-only database login): call setup_status - it returns what
   the Setup & status page shows, with the steps to take. Quote those steps instead of guessing.

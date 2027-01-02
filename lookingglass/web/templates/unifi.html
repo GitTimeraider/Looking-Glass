@@ -121,7 +121,7 @@ function ports(mac) {
     {k: "uplink", l: "", f: v => v ? `<span class="pill">uplink</span>` : ""},
     {k: "idx", l: "Connected", f: v => LG.esc((who[v] || []).join(", "))},
     {k: "poe_w", l: "PoE", num: true, f: v => v ? v.toFixed(1) + " W" : ""},
-    {k: "rx_bytes", l: "Received", num: true, f: v => v ? LG.bytes(v) : ""}, {k: "tx_bytes", l: "Sent", num: true, f: v => v ? LG.bytes(v) : ""},
+    {k: "rx_bytes", l: "Received", num: true, f: v => v ? LG.size(v) : ""}, {k: "tx_bytes", l: "Sent", num: true, f: v => v ? LG.size(v) : ""},
     {k: "errors", l: "Errors", num: true, f: v => v ? `<b class="state-EXITED">${v}</b>` : "0"}, {k: "dropped", l: "Dropped", num: true}],
     d.ports || [], "No port data", undefined, { sortAll: true, order: { k: "idx", dir: 1 } });
 }
@@ -149,7 +149,7 @@ function clients() {
     {k: "where", l: "Connected to"}, {k: "sec", l: "Security (24 h)", s: r => r.sec, desc: true, f: (v, r) => secBadge(r)}, {k: "ssid", l: "SSID", f: (v, r) => v ? `${LG.esc(v)}${r.radio ? `<div class="small muted">${LG.esc(r.radio)}${r.channel ? " ch " + r.channel : ""}</div>` : ""}` : ""},
     {k: "network", l: "Network", f: (v, r) => `${LG.esc(v || "")}${r.vlan ? `<span class="small muted"> vlan ${r.vlan}</span>` : ""}`},
     {k: "signal", l: "Signal", num: true, f: sig}, {k: "satisfaction", l: "Experience", num: true, f: pct},
-    {k: "traffic", l: "Traffic", num: true, f: (v, r) => v ? `${LG.bytes(r.rx_bytes || 0)} ↓ ${LG.bytes(r.tx_bytes || 0)} ↑` : ""},
+    {k: "traffic", l: "Traffic", num: true, f: (v, r) => v ? `${LG.size(r.rx_bytes || 0)} ↓ ${LG.size(r.tx_bytes || 0)} ↑` : ""},
     {k: "uptime", l: "Connected", num: true, f: dur},
   ], rows, D.configured ? "No clients" : "UniFi not configured", r => { if (r.ip) location.href = LG.drillUrl({ ip: r.ip, hours }); },
   { sortAll: true, order: null });

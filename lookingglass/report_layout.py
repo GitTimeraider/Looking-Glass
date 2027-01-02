@@ -7,7 +7,7 @@ A standard report (reports.build_report) stores its query results by name; repor
     {"kpis": [{"l": label, "v": value, "prev": value before | None}],
      "sections": [{"title", "cols": [{"k", "l", "num", "fmt"}], "rows": [...], "note"}]}
 
-fmt: "" | "num" | "bytes" | "time" | "pct" | "country".
+fmt: "" | "num" | "bytes" (units of 1024: backups) | "size" (units of 1000: Unraid storage, traffic) | "time" | "pct" | "country".
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ def _cols(*specs: str) -> list[dict[str, Any]]:
     for spec in specs:
         k, label, *rest = spec.split(":")
         fmt = rest[0] if rest else ""
-        out.append({"k": k, "l": label, "num": fmt in ("n", "num", "bytes", "pct"), "fmt": "num" if fmt == "n" else fmt})
+        out.append({"k": k, "l": label, "num": fmt in ("n", "num", "bytes", "size", "pct"), "fmt": "num" if fmt == "n" else fmt})
     return out
 
 
@@ -63,7 +63,7 @@ STANDARD: list[tuple[str, str, str, list[dict[str, Any]]]] = [
      _cols("client:Client", "mac:MAC", "disconnects:Disconnects:n", "roams:Roams:n", "n:Events:n")),
     ("unifi_events", "unifi", "UniFi events", _cols("action:Event", "clients:Clients:n", "n:Count:n")),
     ("unraid_storage", "unraid", "Unraid storage (now)",
-     _cols("server:Server", "grp:Array / pool", "state:Array state", "used_pct:Used %:pct", "free:Free:bytes", "disks:Disks:n",
+     _cols("server:Server", "grp:Array / pool", "state:Array state", "used_pct:Used %:pct", "free:Free:size", "disks:Disks:n",
            "errors:Errors:n", "max_temp:Max °C:n")),
     ("unraid_notifications", "unraid", "Unraid notifications",
      _cols("importance:Level", "server:Server", "subject:Notification", "n:#:n", "last:Last:time")),
@@ -149,15 +149,16 @@ def fmt_num(v: Any) -> str:
         return str(v)
 
 
-def fmt_bytes(v: Any) -> str:
+def fmt_bytes(v: Any, step: int = 1024) -> str:
+    """In the same units as the web pages: LG.bytes (1024) and LG.size (1000) in app.js."""
     try:
         n = float(v)
     except (TypeError, ValueError):
         return ""
-    for unit in ("B", "kB", "MB", "GB", "TB"):
-        if abs(n) < 1000 or unit == "TB":
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if abs(n) < step or unit == "TB":
             return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
-        n /= 1000
+        n /= step
     return ""
 
 
@@ -179,8 +180,8 @@ def cell(value: Any, fmt: str = "", tz: str = "UTC") -> str:
     """One table cell as plain text (PDF, mail)."""
     if isinstance(value, (list, tuple)):
         return ", ".join(str(x) for x in value if x is not None)
-    if fmt == "bytes":
-        return fmt_bytes(value)
+    if fmt in ("bytes", "size"):
+        return fmt_bytes(value, 1000 if fmt == "size" else 1024)
     if fmt == "time":
         return fmt_time(value, tz)
     if fmt == "pct":

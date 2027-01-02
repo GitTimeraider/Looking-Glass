@@ -272,7 +272,7 @@ def test_unraid_array_as_a_whole_or_with_its_disks():
 def test_used_of_size_in_bytes():
     async def body(pool):
         sid = await pool.fetchval("INSERT INTO unraid_servers (name, url, api_key) VALUES ('Tower', 'http://t', 'x') RETURNING id")
-        tb = 1e12 / 1024  # Unraid reports KiB
+        tb = 1e9  # the API reports kilobytes of 1000 bytes
         await db.set_snapshot(f"unraid:{sid}:storage", {"groups": [
             {"name": "array", "used": 6 * tb, "size": 12 * tb, "members": [{"name": "disk1", "fsUsed": str(2 * tb), "fsSize": str(4 * tb)},
                                                                           {"name": "parity", "fsUsed": None, "fsSize": None}]},

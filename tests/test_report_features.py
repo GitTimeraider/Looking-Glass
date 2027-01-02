@@ -51,7 +51,7 @@ def test_layout_of_a_standard_report():
 
 def test_cells_and_change():
     assert rl.cell(1234567) == "1,234,567" and rl.cell(12.34) == "12.3" and rl.cell(None) == ""
-    assert rl.cell(1_500_000, "bytes") == "1.5 MB" and rl.cell(41.6, "pct") == "42%"
+    assert rl.cell(1_500_000, "size") == "1.5 MB" and rl.cell(750 * 2 ** 30, "bytes") == "750.0 GB" and rl.cell(41.6, "pct") == "42%"
     assert rl.cell(["a", "b"]) == "a, b" and rl.cell(True) == "yes"
     assert rl.cell("2026-12-09T23:30:00+00:00", "time", "Europe/Amsterdam") == "2026-12-10 00:30"
     assert rl.change(150, 100) == "+50%" and rl.change(50, 100) == "-50%" and rl.change(100, 100) == "±0%"
