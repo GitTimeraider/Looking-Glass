@@ -21,15 +21,9 @@
 {% block scripts %}
 <script>
 let tab = "forecast", picked = null, disk = null;
-// decimal units, as sizes are entered in the settings, printed on disks and shown by Unraid: 12 TB stays 12 TB
-const size = v => {
-  const u = ["B", "KB", "MB", "GB", "TB", "PB"]; let n = 0;
-  while (v >= 999.95 && n < u.length - 1) { v /= 1000; n++; }
-  return Math.round(v * 10) / 10 + " " + u[n];
-};
 const used = i => i.used_bytes === null || !i.total_bytes ? amount(i.used, i) :
-  `${size(i.used_bytes)} <span class="small muted">of ${size(i.total_bytes)} (${Math.round(i.used_bytes / i.total_bytes * 1000) / 10}%)</span>`;
-const amount = (v, i) => v === null || v === undefined ? "–" : i.unit === "%" ? (Math.round(v * 100) / 100) + "%" : (v < 0 ? "-" : "") + size(Math.abs(v));
+  `${LG.size(i.used_bytes)} <span class="small muted">of ${LG.size(i.total_bytes)} (${Math.round(i.used_bytes / i.total_bytes * 1000) / 10}%)</span>`;
+const amount = (v, i) => v === null || v === undefined ? "–" : i.unit === "%" ? (Math.round(v * 100) / 100) + "%" : (v < 0 ? "-" : "") + LG.size(Math.abs(v));
 const STATUS = { full: ["critical", "full"], growing: ["warn", "growing"], stable: ["ok", "stable"], shrinking: ["ok", "shrinking"], learning: ["info", "learning"], unmeasured: ["info", "not measured"] };
 const HIDDEN = { opnsense: "OPNsense disks", array: "Unraid array", pools: "Unraid pools", disks: "single Unraid disks", shares: "Unraid shares", database: "Looking Glass database", repositories: "backup repositories" };
 const day = t => new Date(t).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "2-digit" });

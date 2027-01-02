@@ -42,7 +42,7 @@ day does not move it, and freeing a lot of space at once starts a new trend. A f
 
 Looking Glass cannot see how much room the database and a repository have. Enter it under **Settings › Capacity & disks ›
 Sizes**, e.g. `database = 50 GB` or `b2-offsite = 2 TB` (the repository's name in Backrest); without it only the growth is shown.
-The page counts like disk makers and Unraid do (1 TB = 1000 GB), so 12 TB stays 12 TB; a size entered in TiB is shown in TB.
+This page, *Backups* and *Unraid* count like disk makers and Unraid do (1 TB = 1000 GB), so 12 TB stays 12 TB; a size entered in TiB is shown in TB.
 
 The Unraid array, pools, disks and shares show how much is used of their size, as last read from the server.
 

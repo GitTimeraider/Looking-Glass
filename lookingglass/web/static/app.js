@@ -147,6 +147,13 @@ const LG = {
     while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
     return v.toFixed(i ? 1 : 0) + " " + u[i];
   },
+  // disks and backups: units of 1000, as printed on disks, shown by Unraid and entered in the settings (memory: bytes)
+  size(v) {
+    if (v === null || v === undefined || isNaN(v)) return "–";
+    const u = ["B", "KB", "MB", "GB", "TB", "PB"]; let i = 0; v = Number(v);
+    while (v >= 999.95 && i < u.length - 1) { v /= 1000; i++; }
+    return Math.round(v * 10) / 10 + " " + u[i];
+  },
   bps(v) {
     if (v === null || v === undefined) return "–";
     const u = ["bps", "Kbps", "Mbps", "Gbps"]; let i = 0;
