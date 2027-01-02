@@ -142,7 +142,7 @@ QUERIES: dict[str, str] = {
                              "AND severity <= 4 AND ts > now() - make_interval(secs => $1) GROUP BY 1, 2 ORDER BY 3 DESC, 4 DESC LIMIT 15",
     # the latest state (not older than the period, at least a day): sizes are in kB
     "unraid_storage": "SELECT s.name server, g->>'name' grp, g->>'kind' kind, sn.data->>'state' state, "
-                      "(g->>'used_pct')::float8 used_pct, (g->>'free')::float8 * 1024 free, (g->>'disks')::int disks, "
+                      "(g->>'used_pct')::float8 used_pct, (g->>'free')::float8 * 1000 free, (g->>'disks')::int disks, "
                       "(g->>'errors')::int errors, (g->>'max_temp')::float8 max_temp FROM snapshots sn "
                       "JOIN unraid_servers s ON sn.key = 'unraid:' || s.id || ':storage' "
                       "CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(sn.data->'groups') = 'array' "

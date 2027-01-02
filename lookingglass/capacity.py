@@ -102,7 +102,7 @@ async def _unraid_bytes() -> dict[tuple[str, str], tuple[float, float]]:
     def add(kind: str, key: str, used: Any, size: Any) -> None:
         try:
             if float(size or 0) > 0 and used is not None:
-                out[(kind, key)] = (float(used) * 1024, float(size) * 1024)  # Unraid counts in KiB
+                out[(kind, key)] = (float(used) * 1000, float(size) * 1000)  # the API's kilobytes are units of 1000
         except (TypeError, ValueError):
             pass
     for r in await db.pool().fetch("SELECT s.id, a.data storage, b.data shares FROM unraid_servers s "
