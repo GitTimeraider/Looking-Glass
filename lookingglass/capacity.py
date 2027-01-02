@@ -95,10 +95,36 @@ async def collect() -> None:
     await pool.execute("DELETE FROM capacity_daily WHERE day < current_date - 400")
 
 
+async def _unraid_bytes() -> dict[tuple[str, str], tuple[float, float]]:
+    """(kind, key) -> (used, size) in bytes of the Unraid array, pools, disks and shares, as last read from the servers."""
+    out: dict[tuple[str, str], tuple[float, float]] = {}
+
+    def add(kind: str, key: str, used: Any, size: Any) -> None:
+        try:
+            if float(size or 0) > 0 and used is not None:
+                out[(kind, key)] = (float(used) * 1024, float(size) * 1024)  # Unraid counts in KiB
+        except (TypeError, ValueError):
+            pass
+    for r in await db.pool().fetch("SELECT s.id, a.data storage, b.data shares FROM unraid_servers s "
+                                   "LEFT JOIN snapshots a ON a.key = 'unraid:' || s.id || ':storage' "
+                                   "LEFT JOIN snapshots b ON b.key = 'unraid:' || s.id || ':shares'"):
+        for g in (r["storage"] or {}).get("groups") or []:
+            add("pools", f"{r['id']}:{g.get('name')}", g.get("used"), g.get("size"))
+            for m in g.get("members") or []:
+                add("disks", f"{r['id']}:{m.get('name') or m.get('device') or '?'}", m.get("fsUsed"), m.get("fsSize"))
+        for sh in r["shares"] if isinstance(r["shares"], list) else []:
+            try:
+                add("shares", f"{r['id']}:{sh.get('name')}", sh.get("used"), float(sh.get("used") or 0) + float(sh.get("free") or 0))
+            except (TypeError, ValueError, AttributeError):
+                continue
+    return out
+
+
 async def items(s: Settings, kinds: set[str] | None = None) -> list[dict[str, Any]]:
     """What can fill up, with its trend; the most urgent first. ``kinds``: other types than the ones the page shows."""
     pool = db.pool()
     servers = {str(r["id"]): r["name"] for r in await pool.fetch("SELECT id, name FROM unraid_servers")}
+    sizes = await _unraid_bytes()
     limits = capacity_limits(s.capacity_limits)
     ignore = {x.lower() for x in lines(s.capacity_ignore)}
     alerting = set(lines(s.capacity_alert_kinds))
@@ -129,6 +155,8 @@ async def items(s: Settings, kinds: set[str] | None = None) -> list[dict[str, An
         ignored = name.lower() in ignore or key.lower() in ignore or rest.lower() in ignore and bool(rest)
         base = {"kind": kind, "kind_label": "Unraid array" if shown_as(kind, key) == "array" else KINDS[kind][0], "key": key, "name": name, "unit": "%" if pct else "bytes", "total": total,
                 "ignored": ignored, "alerts": kind in alerting}
+        # next to the percentage, for the page; None where only the percentage is known (OPNsense)
+        base["used_bytes"], base["total_bytes"] = sizes.get((kind, key), (None, None)) if pct else (pts[-1][1] if pts else None, total)
         if not pts:
             out.append({**base, "used": None, "used_pct": None, "days": 0, "status": "unmeasured", "per_day": None, "eta_days": None,
                         "full_on": None, "measured": None, "points": []})
