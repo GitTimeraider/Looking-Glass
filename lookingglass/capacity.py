@@ -211,4 +211,4 @@ async def run_once(s: Settings) -> dict[str, Any]:
 def _amount(v: float, item: dict[str, Any]) -> str:
     if item["unit"] == "%":
         return f"{v:.2f}%"
-    return f"{v / 1e9:.2f} GB" if v >= 1e8 else f"{v / 1e6:.1f} MB"
+    return f"{v / 2 ** 30:.2f} GB" if v >= 2 ** 30 / 10 else f"{v / 2 ** 20:.1f} MB"  # as the page shows it

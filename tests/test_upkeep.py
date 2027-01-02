@@ -210,7 +210,8 @@ def test_forecast():
 
 
 def test_capacity_sizes():
-    assert feature_config.capacity_limits("database = 50 GB\nB2 = 1,5 TiB") == {"database": 50e9, "b2": 1.5 * 2 ** 40}
+    assert feature_config.capacity_limits("database = 50 GB\nB2 = 1,5 TiB") == {"database": 50 * 2 ** 30, "b2": 1.5 * 2 ** 40}
+    assert feature_config.capacity_limits("a = 12 TB") == feature_config.capacity_limits("a = 12 TiB")
     for bad in ("database", "x = 5", "= 5 GB", "x = 0 GB"):
         with pytest.raises(ValueError):
             feature_config.capacity_limits(bad)
@@ -283,7 +284,7 @@ def test_used_of_size_in_bytes():
         s = Settings(capacity_kinds="opnsense, array, pools, disks, shares, database", capacity_limits="database = 12 TB")
         got = {i["name"]: (i["used_bytes"], i["total_bytes"]) for i in await capacity.items(s)}
         assert got["Tower: array"] == pytest.approx((6e12, 12e12)) and got["Tower: disk1"] == pytest.approx((2e12, 4e12))
-        assert got["Tower: media"] == pytest.approx((1e12, 4e12)) and got["Database"] == (5e9, 12e12)
+        assert got["Tower: media"] == pytest.approx((1e12, 4e12)) and got["Database"] == (5e9, 12 * 2 ** 40)
         assert got["Tower: cache"] == got["/"] == (None, None)
     run(body)
 
@@ -336,7 +337,7 @@ def test_every_backrest_repository_is_listed():
         async def size(repo, days, gb):
             await pool.execute(
                 "INSERT INTO backup_runs (source, ext_id, kind, repo, status, started, data) VALUES ('backrest', $1, 'stats', $2, 'success', "
-                "now() - make_interval(days => $3), $4)", f"{repo}{days}", repo, days, {"stats": {"total_size": int(gb * 1e9)}})
+                "now() - make_interval(days => $3), $4)", f"{repo}{days}", repo, days, {"stats": {"total_size": int(gb * 2 ** 30)}})
         for d in range(20):
             await size("Daily", d, 100 - d)
         for d in (100, 70, 40):
@@ -349,7 +350,7 @@ def test_every_backrest_repository_is_listed():
         assert got["new"]["status"] == "unmeasured" and got["new"]["used"] is None
         assert got["Daily"]["eta_days"] == pytest.approx(10, abs=.1)
         m = got["monthly"]  # 160 GB 40 days ago, 1 GB a day: full today
-        assert m["status"] == "growing" and m["used"] == 160e9 and m["eta_days"] == pytest.approx(0, abs=.1)
+        assert m["status"] == "growing" and m["used"] == 160 * 2 ** 30 and m["eta_days"] == pytest.approx(0, abs=.1)
         await pool.execute("DELETE FROM snapshots")
     run(body)
 

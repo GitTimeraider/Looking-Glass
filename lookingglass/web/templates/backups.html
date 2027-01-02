@@ -79,7 +79,7 @@ document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => showTab
 
 /* ---- formatting ---- */
 const kpi = (l, v, c = "", title = "") => `<div class="card kpi ${c}"${title ? ` title="${LG.esc(title)}"` : ""}><div class="v">${v}</div><div class="l">${l}</div></div>`;
-const rate = v => v === null || v === undefined || !isFinite(v) ? "–" : LG.size(v) + "/s";
+const rate = v => v === null || v === undefined || !isFinite(v) ? "–" : LG.bytes(v) + "/s";
 const dur = s => { if (s === null || s === undefined) return "–"; s = Math.round(Number(s));
   const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
   return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : m ? `${m}m ${x}s` : `${x}s`; };  // from a day on: days + hours
@@ -104,7 +104,7 @@ function progress(p, started) {
   const mails = !p.total_bytes;  // Bichon: progress in mails, no byte counts
   return `<div class="bar"><i style="width:${pct}%"></i></div><div class="small muted">${Math.round(pct)}%` +
     (mails ? ` · ${LG.num(p.files_done)} / ${LG.num(p.total_files)} mails</div>` :
-    ` · ${LG.size(p.bytes_done)} of ${LG.size(p.total_bytes)} · ${LG.num(p.files_done)} / ${LG.num(p.total_files)} files` +
+    ` · ${LG.bytes(p.bytes_done)} of ${LG.bytes(p.total_bytes)} · ${LG.num(p.files_done)} / ${LG.num(p.total_files)} files` +
     `${speed ? ` · ${rate(speed)}` : ""}${eta ? ` · about ${dur(eta)} left` : ""}</div>`);
 }
 /* remove a run from the list (e.g. already deleted in the tool): a "remove" link in every run table */
@@ -178,13 +178,13 @@ async function loadMain() {
     {k: "last_good", l: "Last successful", desc: true, f: when}, {k: "next_run", l: "Next run", f: until},
     {k: "ok", l: `Runs (${days}d)`, s: r => (r.ok || 0) + (r.warned || 0) + (r.failed || 0), f: (v, r) => `<span class="state-RUNNING">${r.ok || 0}</span>` +
       (r.warned ? ` · <span class="state-PAUSED">${r.warned} warn</span>` : "") + (r.failed ? ` · <span class="state-EXITED">${r.failed} failed</span>` : "")},
-    {k: "avg_duration", l: "Avg duration", num: true, f: dur}, {k: "last_size", l: "Size", num: true, f: v => v ? LG.size(v) : ""},
+    {k: "avg_duration", l: "Avg duration", num: true, f: dur}, {k: "last_size", l: "Size", num: true, f: v => v ? LG.bytes(v) : ""},
   ], M.jobs, "No backup jobs yet - connect a backup tool under Settings › Backrest or Settings › Bichon", undefined, { sortAll: true, order: null });
   LG.table("#m-recent", [
     {k: "started", l: "Started", desc: true, f: LG.time}, {k: "source", l: "Tool", f: LG.src},
     {k: "kind", l: "Task"}, {k: "job", l: "Job / repository", f: (v, r) => LG.esc(v || r.repo)},
     {k: "status", l: "Result", f: status}, {k: "duration_s", l: "Duration", num: true, f: dur},
-    {k: "bytes_added", l: "New data", num: true, f: v => v === null ? "" : LG.size(v)},
+    {k: "bytes_added", l: "New data", num: true, f: v => v === null ? "" : LG.bytes(v)},
     {k: "message", l: "Message", f: v => v ? `<span class="small">${LG.esc(v.slice(0, 200))}</span>` : ""},
     rmCol,
   ], M.recent.slice(0, 30), `No runs in the last ${days} days`, undefined, { sortAll: true, order: { k: "started", dir: -1 } });
@@ -222,9 +222,9 @@ function drawBackrest() {
     kpi("Success rate", pctOf(good.length, done.length), done.length && good.length < done.length ? "warn" : done.length ? "ok" : "") +
     kpi("Avg processing speed", rate(speed), "", "all data scanned ÷ all backup time in the period") +
     kpi("Avg upload speed", rate(upload), "", "all new data added ÷ all backup time in the period") +
-    kpi("New data", LG.size(sum(good, "bytes_added"))) +
+    kpi("New data", LG.bytes(sum(good, "bytes_added"))) +
     kpi("Avg duration", dur(timed.length ? sum(timed, "duration_s") / timed.length : null)) +
-    (stats.length ? kpi("Repository size", LG.size(sum(stats, "total_size")), "", "stored (after compression and deduplication), from the latest stats run") +
+    (stats.length ? kpi("Repository size", LG.bytes(sum(stats, "total_size")), "", "stored (after compression and deduplication), from the latest stats run") +
       kpi("Snapshots", LG.num(sum(stats, "snapshots"))) : "");
   // running now
   const running = runs.filter(r => r.status === "running");
@@ -237,15 +237,15 @@ function drawBackrest() {
   runChart("c-speed", per("speed_bps", timed), rate);
   runChart("c-upload", per("added_bps", timed), rate);
   runChart("c-duration", per("duration_s"), dur);
-  runChart("c-added", per("bytes_added"), v => LG.size(v));
-  runChart("c-scanned", per("bytes_processed"), v => LG.size(v));
+  runChart("c-added", per("bytes_added"), v => LG.bytes(v));
+  runChart("c-scanned", per("bytes_processed"), v => LG.bytes(v));
   const size = {}, snaps = {};
   for (const s of B.repo_stats.filter(s => repos.some(r => r.id === s.repo))) {
     if (s.total_size !== null) (size[s.repo + " (stored)"] = size[s.repo + " (stored)"] || []).push({ x: ms(s.t), y: s.total_size });
     if (s.uncompressed) (size[s.repo + " (original)"] = size[s.repo + " (original)"] || []).push({ x: ms(s.t), y: s.uncompressed });
     if (s.snapshots !== null) (snaps[s.repo] = snaps[s.repo] || []).push({ x: ms(s.t), y: s.snapshots });
   }
-  runChart("c-size", size, v => LG.size(v));
+  runChart("c-size", size, v => LG.bytes(v));
   runChart("c-snaps", snaps, v => Math.round(v));
   const byDay = {};
   for (const r of done) { const d = new Date(r.started), k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}|${r.status}`; byDay[k] = (byDay[k] || 0) + 1; }
@@ -267,8 +267,8 @@ function drawBackrest() {
     {k: "dur", l: "Avg / max duration", num: true, s: r => (perJob[r.id] || {}).avg_duration, f: (v, r) => { const j = perJob[r.id] || {}; return j.avg_duration ? `${dur(j.avg_duration)} / ${dur(j.max_duration)}` : "–"; }},
     {k: "speed", l: "Avg speed", num: true, s: r => (perJob[r.id] || {}).speed_bps, f: (v, r) => rate((perJob[r.id] || {}).speed_bps)},
     {k: "upload", l: "Avg upload", num: true, s: r => (perJob[r.id] || {}).added_bps, f: (v, r) => rate((perJob[r.id] || {}).added_bps)},
-    {k: "added", l: "New data", num: true, s: r => (perJob[r.id] || {}).added, f: (v, r) => LG.size((perJob[r.id] || {}).added || 0)},
-    {k: "size", l: "Size", num: true, s: r => (perJob[r.id] || {}).last_size, f: (v, r) => { const x = (perJob[r.id] || {}).last_size; return x ? LG.size(x) : ""; }},
+    {k: "added", l: "New data", num: true, s: r => (perJob[r.id] || {}).added, f: (v, r) => LG.bytes((perJob[r.id] || {}).added || 0)},
+    {k: "size", l: "Size", num: true, s: r => (perJob[r.id] || {}).last_size, f: (v, r) => { const x = (perJob[r.id] || {}).last_size; return x ? LG.bytes(x) : ""; }},
     {k: "snaps", l: "Snapshots", num: true, s: r => (sumPlans[r.id] || {}).snapshots, f: (v, r) => LG.num((sumPlans[r.id] || {}).snapshots ?? null)},
   ], cfg.plans.filter(p => !plan || p.id === plan), B.configured ? "No plans in Backrest" : "Backrest not configured", undefined, { sortAll: true, order: null });
   // repositories
@@ -277,8 +277,8 @@ function drawBackrest() {
     return t ? `${status(t.status)} ${when(t.started)}${t.status === "error" && t.message ? `<div class="small muted">${LG.esc(t.message.slice(0, 150))}</div>` : ""}` : `<span class="muted">–</span>`; };
   LG.table("#b-repos", [
     {k: "id", l: "Repository", f: (v, r) => `<b>${LG.esc(v)}</b><div class="mono small muted">${LG.esc(r.uri)}</div>`},
-    {k: "size", l: "Stored", num: true, s: r => (st[r.id] || {}).total_size, f: (v, r) => (st[r.id] || {}).total_size ? LG.size(st[r.id].total_size) : "–"},
-    {k: "orig", l: "Original", num: true, s: r => (st[r.id] || {}).uncompressed, f: (v, r) => (st[r.id] || {}).uncompressed ? LG.size(st[r.id].uncompressed) : "–"},
+    {k: "size", l: "Stored", num: true, s: r => (st[r.id] || {}).total_size, f: (v, r) => (st[r.id] || {}).total_size ? LG.bytes(st[r.id].total_size) : "–"},
+    {k: "orig", l: "Original", num: true, s: r => (st[r.id] || {}).uncompressed, f: (v, r) => (st[r.id] || {}).uncompressed ? LG.bytes(st[r.id].uncompressed) : "–"},
     {k: "ratio", l: "Compression", num: true, s: r => (st[r.id] || {}).ratio, f: (v, r) => (st[r.id] || {}).ratio ? st[r.id].ratio.toFixed(2) + "×" : "–"},
     {k: "snaps", l: "Snapshots", num: true, s: r => (st[r.id] || {}).snapshots, f: (v, r) => LG.num((st[r.id] || {}).snapshots ?? null)},
     {k: "stats", l: "Stats from", s: r => (st[r.id] || {}).t, desc: true, f: (v, r) => (st[r.id] || {}).t ? when(st[r.id].t) : `<span class="muted">no stats run yet</span>`},
@@ -293,8 +293,8 @@ function drawBackrest() {
     {k: "started", l: "Started", desc: true, f: LG.time}, {k: "job", l: "Plan"},
     {k: "status", l: "Result", f: (v, r) => status(v) + (v === "running" ? progress((r.data || {}).progress, r.started) : "")},
     {k: "duration_s", l: "Duration", num: true, f: dur},
-    {k: "bytes_processed", l: "Scanned", num: true, f: v => v === null ? "" : LG.size(v)},
-    {k: "bytes_added", l: "New data", num: true, f: v => v === null ? "" : LG.size(v)},
+    {k: "bytes_processed", l: "Scanned", num: true, f: v => v === null ? "" : LG.bytes(v)},
+    {k: "bytes_added", l: "New data", num: true, f: v => v === null ? "" : LG.bytes(v)},
     {k: "files_new", l: "Files new / changed / total", num: true, f: (v, r) => r.files_total === null ? "" : `${LG.num(v)} / ${LG.num(r.files_changed)} / ${LG.num(r.files_total)}`},
     {k: "speed_bps", l: "Speed", num: true, f: rate}, {k: "added_bps", l: "Upload", num: true, f: rate},
     {k: "snapshot_id", l: "Snapshot", f: v => v ? `<span class="mono small">${LG.esc(v.slice(0, 8))}</span>` : ""},
@@ -346,8 +346,8 @@ function drawBichon() {
     (acc ? kpi("Mails", LG.num(A.emails ?? null)) + kpi("Sync interval", A.interval_min ? A.interval_min + " min" : "none")
          : kpi("Accounts", S.accounts.length, "", Object.entries(T.accounts || {}).map(([k, v]) => `${v} ${k}`).join(", ")) +
            kpi("Mails archived", LG.num(T.emails ?? null)) + kpi("Attachments", LG.num(T.attachments ?? null)) +
-           kpi("Mail storage", T.storage_bytes != null ? LG.size(T.storage_bytes) : "–") +
-           kpi("Search index", T.index_bytes != null ? LG.size(T.index_bytes) : "–")) +
+           kpi("Mail storage", T.storage_bytes != null ? LG.bytes(T.storage_bytes) : "–") +
+           kpi("Search index", T.index_bytes != null ? LG.bytes(T.index_bytes) : "–")) +
     kpi(`Syncs (${days}d)`, LG.num(done.length)) + kpi("Failed", n("error"), n("error") ? "bad" : "") +
     kpi("Partial", n("warning"), n("warning") ? "warn" : "", "finished, but not every folder could be archived") +
     kpi("Success rate", pctOf(good, done.length), done.length && good < done.length ? "warn" : done.length ? "ok" : "") +
@@ -365,7 +365,7 @@ function drawBichon() {
     const y = acc ? (s.accounts || {})[acc] : s.emails;
     if (y !== null && y !== undefined) (mails[acc || "all accounts"] = mails[acc || "all accounts"] || []).push({ x: ms(s.t), y: Number(y) });
   }
-  runChart("c-xsize", size, v => LG.size(v));
+  runChart("c-xsize", size, v => LG.bytes(v));
   runChart("c-xmails", mails, v => LG.num(Math.round(v)));
   const per = (k, rows) => { const o = {}; for (const r of rows) if (r[k] !== null && r[k] !== undefined && r.started)
     (o[r.job || "?"] = o[r.job || "?"] || []).push({ x: ms(r.started), y: Number(r[k]) }); return o; };

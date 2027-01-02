@@ -21,9 +21,11 @@
 {% block scripts %}
 <script>
 let tab = "forecast", picked = null, disk = null;
+// Unraid: units of 1000, as its own web UI; backups and the database: units of 1024, as on the Backups page and for the sizes in the settings
+const size = (v, i) => i.unit === "%" ? LG.size(v) : LG.bytes(v).replace(".0 ", " ");
 const used = i => i.used_bytes === null || !i.total_bytes ? amount(i.used, i) :
-  `${LG.size(i.used_bytes)} <span class="small muted">of ${LG.size(i.total_bytes)} (${Math.round(i.used_bytes / i.total_bytes * 1000) / 10}%)</span>`;
-const amount = (v, i) => v === null || v === undefined ? "–" : i.unit === "%" ? (Math.round(v * 100) / 100) + "%" : (v < 0 ? "-" : "") + LG.size(Math.abs(v));
+  `${size(i.used_bytes, i)} <span class="small muted">of ${size(i.total_bytes, i)} (${Math.round(i.used_bytes / i.total_bytes * 1000) / 10}%)</span>`;
+const amount = (v, i) => v === null || v === undefined ? "–" : i.unit === "%" ? (Math.round(v * 100) / 100) + "%" : (v < 0 ? "-" : "") + size(Math.abs(v), i);
 const STATUS = { full: ["critical", "full"], growing: ["warn", "growing"], stable: ["ok", "stable"], shrinking: ["ok", "shrinking"], learning: ["info", "learning"], unmeasured: ["info", "not measured"] };
 const HIDDEN = { opnsense: "OPNsense disks", array: "Unraid array", pools: "Unraid pools", disks: "single Unraid disks", shares: "Unraid shares", database: "Looking Glass database", repositories: "backup repositories" };
 const day = t => new Date(t).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "2-digit" });
